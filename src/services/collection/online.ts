@@ -1,13 +1,22 @@
 import type { CollectionType } from "@/types/collection";
-import { fetchAlbum } from "@/apis/album/qobuz";
-import { fetchPlaylist } from "@/apis/playlist/qobuz";
+import { fetchAlbum as fetchQobuzAlbum } from "@/apis/album/qobuz";
+import { fetchPlaylist as fetchQobuzPlaylist } from "@/apis/playlist/qobuz";
+import { fetchAlbum as fetchTidalAlbum } from "@/apis/album/tidal";
+import { fetchPlaylist as fetchTidalPlaylist } from "@/apis/playlist/tidal";
 import type { LoadCollectionOptions } from "./types";
 
-export const loadQobuzCollection = async (
+const providers = {
+  qobuz: { fetchAlbum: fetchQobuzAlbum, fetchPlaylist: fetchQobuzPlaylist },
+  tidal: { fetchAlbum: fetchTidalAlbum, fetchPlaylist: fetchTidalPlaylist },
+};
+
+export const loadOnlineCollection = async (
+  source: keyof typeof providers,
   type: CollectionType,
   id: string,
   options: LoadCollectionOptions,
 ): Promise<void> => {
+  const { fetchAlbum, fetchPlaylist } = providers[source];
   const originalId = decodeURIComponent(id);
   const fallbackName = options.fallbackName ?? originalId;
 
@@ -21,7 +30,7 @@ export const loadQobuzCollection = async (
     options.onUpdate({
       id: result.album.id ?? originalId,
       type,
-      source: "qobuz",
+      source,
       title: result.album.name || fallbackName,
       cover: result.album.cover,
       creator: result.album.artist,
@@ -42,7 +51,7 @@ export const loadQobuzCollection = async (
     options.onUpdate({
       id: result.playlist.id ?? originalId,
       type,
-      source: "qobuz",
+      source,
       title: result.playlist.name || fallbackName,
       cover: result.playlist.cover,
       description: result.playlist.description,

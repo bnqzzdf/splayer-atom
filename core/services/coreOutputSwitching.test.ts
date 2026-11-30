@@ -17,17 +17,30 @@ const nativeOutputSwitch = outputSwitch.split("const state = player.getStatus().
 const stopUpnpForSwitch =
   sessionSource.split("const stopUpnpOutputForSwitch = async (")[1]?.split("\n};")[0] ?? "";
 
+const prepareNativeSwitch =
+  sessionSource.split("const prepareNativeOutputSwitch = async (")[1]?.split("\n};")[0] ?? "";
+const switchTrackGuard =
+  sessionSource.split("const assertOutputSwitchTrackUnchanged = (")[1]?.split("\n};")[0] ?? "";
+const outputReload =
+  sessionSource.split("const reloadOutputTrack = async (")[1]?.split("\n};")[0] ?? "";
+
 test("Core resolves and materializes the current canonical Track before a Diretta switch", () => {
-  const resolveIndex = nativeOutputSwitch.indexOf("resolvePlaybackSource(item.track)");
-  const materializeIndex = nativeOutputSwitch.indexOf(
-    "materializeDirectInput(previousResolved.source)",
+  const resolveIndex = prepareNativeSwitch.indexOf("resolvePlaybackSource(item.track)");
+  assert.ok(resolveIndex >= 0);
+  assert.ok(
+    prepareNativeSwitch.indexOf("materializeSwitchTarget(previousResolved)") > resolveIndex,
   );
+  assert.match(sessionSource, /materializeDirectInput\(resolved\.source\)/);
+  assert.match(switchTrackGuard, /loadGeneration === playbackGeneration/);
+  assert.match(switchTrackGuard, /queue\[index\]\?\.track\.id === currentTrackId/);
+  assert.match(switchTrackGuard, /discardDirectInput\(managedDirectInput\)/);
+
+  const prepareIndex = nativeOutputSwitch.indexOf("await prepareNativeOutputSwitch(deviceId)");
+  const identityGuardIndex = nativeOutputSwitch.indexOf("assertOutputSwitchTrackUnchanged(");
   const stopIndex = nativeOutputSwitch.indexOf("player.stop()");
   const switchIndex = nativeOutputSwitch.indexOf("player.setOutputDevice(deviceId ?? undefined)");
-  assert.ok(resolveIndex >= 0);
-  const identityGuardIndex = nativeOutputSwitch.indexOf("loadGeneration !== playbackGeneration");
-  assert.ok(materializeIndex > resolveIndex);
-  assert.ok(identityGuardIndex > materializeIndex);
+  assert.ok(prepareIndex >= 0);
+  assert.ok(identityGuardIndex > prepareIndex);
   assert.ok(stopIndex > identityGuardIndex);
   assert.ok(switchIndex > stopIndex);
 });
@@ -36,10 +49,11 @@ test("Core output switching restores old output and playback when the switch its
   assert.match(outputSwitch, /player\.setOutputDevice\(previousPreference \?\? undefined\)/);
   assert.match(
     outputSwitch,
-    /resolvedOverride: previousResolved,\s*preserveListenBrainzSession: true/,
+    /reloadOutputTrack\(previousResolved, resumePositionMs, state === "playing"\)/,
   );
-  assert.match(outputSwitch, /if \(resumePositionMs > 0\) await seek\(resumePositionMs\)/);
-  assert.match(outputSwitch, /if \(state === "playing"\) await play\(\)/);
+  assert.match(outputReload, /resolvedOverride: resolved,\s*preserveListenBrainzSession: true/);
+  assert.match(outputReload, /if \(resumePositionMs > 0\) await seek\(resumePositionMs\)/);
+  assert.match(outputReload, /if \(resumePlaying\) await play\(\)/);
 });
 
 test("Core output switching ignores an unavailable previous UPnP renderer", () => {
@@ -66,9 +80,8 @@ test("Core applies pause-on-device-switch policy when restoring playback on the 
   assert.match(outputSwitch, /!isLocalDirectOutput\(deviceId\)/);
   assert.match(
     outputSwitch,
-    /resolvedOverride: targetResolved,\s*preserveListenBrainzSession: true/,
+    /reloadOutputTrack\(targetResolved, resumePositionMs, shouldResumePlaying\)/,
   );
-  assert.match(outputSwitch, /if \(shouldResumePlaying\) await play\(\)/);
 });
 
 test("native output selection never owns source reload or resume", () => {

@@ -6,10 +6,9 @@ const read = (path: string): string => readFileSync(new URL(path, import.meta.ur
 
 const coreStatsSource = read("./headlessPlayStats.ts");
 const playerLoadSource = read("./playerLoad.ts");
-const directGaplessSource = read("./directGapless.ts");
+const gaplessSource = read("./gapless.ts");
 const nodePlayerSource = read("./corePlayerEvents.ts");
 const statsTypesSource = read("../../shared/types/stats.ts");
-const rendererStatsSource = read("../../src/core/player/stats.ts");
 const rendererPlayerSource = read("../../src/core/player/index.ts");
 const rendererEventsSource = read("../../src/core/player/events.ts");
 const statsClientSource = read("../../src/core/statsClient.ts");
@@ -27,12 +26,10 @@ test("Node Core owns the play statistics lifecycle", () => {
   assert.doesNotMatch(coreStatsSource, /isHeadlessMode/);
 
   assert.match(playerLoadSource, /beginCorePlayStats\(/);
-  assert.match(directGaplessSource, /beginCorePlayStats\(/);
+  assert.match(gaplessSource, /beginCorePlayStats\(/);
   assert.match(nodePlayerSource, /onCorePlayerState\(state\)/);
   assert.match(nodePlayerSource, /onCorePlayerEnded\(\)/);
-  assert.match(coreStatsSource, /export const shutdownCorePlayStats/);
 
-  assert.doesNotMatch(rendererStatsSource, /Date\.now|window\.api\.stats|watch\(/);
   assert.doesNotMatch(rendererPlayerSource, /installPlayStats/);
   assert.doesNotMatch(rendererEventsSource, /playStats\.onTrackEnded/);
 });

@@ -12,7 +12,7 @@ const childSource = read(new URL("./listenbrainzChild.ts", import.meta.url));
 const eventsSource = read(new URL("./corePlayerEvents.ts", import.meta.url));
 const playerLoadSource = read(new URL("./playerLoad.ts", import.meta.url));
 const playbackSessionSource = read(new URL("./playbackSession.ts", import.meta.url));
-const directGaplessSource = read(new URL("./directGapless.ts", import.meta.url));
+const gaplessSource = read(new URL("./gapless.ts", import.meta.url));
 const coreSettingsSource = read(new URL("./coreSettings.ts", import.meta.url));
 const routesSource = read(new URL("../atom/headless/routes.ts", import.meta.url));
 const coreEntrySource = read(new URL("../core-node/index.ts", import.meta.url));
@@ -47,7 +47,7 @@ test("ListenBrainz reuses the authoritative normal and Direct track boundaries",
     playerLoadSource,
     /listenbrainz\.onTrackLoaded\(authoritative, durationMs, autoPlay\)/,
   );
-  assert.match(directGaplessSource, /listenbrainz\.onTrackLoaded\(track, durationMs, true\)/);
+  assert.match(gaplessSource, /listenbrainz\.onTrackLoaded\(track, durationMs, true\)/);
   assert.match(serviceSource, /createPlayProgress<ListenSession>/);
   assert.match(serviceSource, /Math\.min\(durationSec \/ 2, 240\) \* 1000/);
   assert.match(serviceSource, /thresholdTimer = setTimeout\([\s\S]*progress\.tick\(\)/);
@@ -70,14 +70,13 @@ test("same-track Core reloads preserve the current ListenBrainz listen session",
     playbackSessionSource,
     /sourceRecovery: true,[\s\S]{0,120}preserveListenBrainzSession: true/,
   );
-  const outputReloads = playbackSessionSource.match(
-    /resolvedOverride: (?:previousResolved|targetResolved)/g,
+  const outputReload =
+    playbackSessionSource.split("const reloadOutputTrack = async (")[1]?.split("\n};")[0] ?? "";
+  assert.match(outputReload, /resolvedOverride: resolved,\s*preserveListenBrainzSession: true/);
+  assert.match(
+    playbackSessionSource,
+    /resolvedOverride: targetResolved,\s*preserveListenBrainzSession: true/,
   );
-  const preservedOutputReloads = playbackSessionSource.match(
-    /resolvedOverride: (?:previousResolved|targetResolved),\s*preserveListenBrainzSession: true/g,
-  );
-  assert.ok((outputReloads?.length ?? 0) >= 2);
-  assert.equal(preservedOutputReloads?.length, outputReloads?.length);
 });
 
 test("ListenBrainz durable I/O and network work live only in the child process", () => {

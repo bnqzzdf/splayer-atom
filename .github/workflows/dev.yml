@@ -57,9 +57,6 @@ jobs:
           sudo apt-get install --no-install-recommends -y \
             libasound2-dev pkg-config clang libarchive-tools
 
-      - name: Remove local npm mirror config
-        run: rm -f .npmrc
-
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 

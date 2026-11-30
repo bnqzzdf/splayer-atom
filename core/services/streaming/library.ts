@@ -1,19 +1,11 @@
 import type { StreamingLibrarySnapshot, StreamingSearchResult } from "@shared/types/streaming";
-import { deleteTracksByServer, getTracks, searchTracks } from "@main/database/streaming/tracks";
-import { deleteAlbumsByServer, getAlbums } from "@main/database/streaming/albums";
-import { deleteArtistsByServer, getArtists } from "@main/database/streaming/artists";
-import { deletePlaylistsByServer, getPlaylists } from "@main/database/streaming/playlists";
-
-/**
- * 删除指定服务器的全部流媒体数据
- * @param serverId - 服务器 ID
- */
-export const deleteLibraryByServer = (serverId: string): void => {
-  deletePlaylistsByServer(serverId);
-  deleteTracksByServer(serverId);
-  deleteAlbumsByServer(serverId);
-  deleteArtistsByServer(serverId);
-};
+import {
+  getAlbums,
+  getArtists,
+  getPlaylists,
+  getTracks,
+  searchTracks,
+} from "@main/database/streaming";
 
 /**
  * 读取一个服务器当前已经写入 SQLite 的完整媒体快照

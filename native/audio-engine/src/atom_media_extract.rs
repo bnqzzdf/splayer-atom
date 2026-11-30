@@ -1,4 +1,6 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+use audio_engine_core::media_extract::DsdExtractResult;
 
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
@@ -108,17 +110,16 @@ pub async fn extract_cue_wav(
     })
 }
 
-/// Atom UPnP 使用的离线 DSD CUE -> DSF 提取。
-#[napi]
-pub async fn extract_cue_dsf(
-    cue_path: String,
+async fn extract_dsd(
+    source_path: String,
     track_num: u32,
     output_path: String,
+    extract: fn(&Path, u16, &Path) -> anyhow::Result<DsdExtractResult>,
 ) -> Result<JsDsdExtractResult> {
     let track_num = u16::try_from(track_num).map_err(napi_error)?;
     let result = tokio::task::spawn_blocking(move || {
-        audio_engine_core::media_extract::extract_cue_track_to_dsf(
-            &PathBuf::from(cue_path),
+        extract(
+            &PathBuf::from(source_path),
             track_num,
             &PathBuf::from(output_path),
         )
@@ -132,6 +133,22 @@ pub async fn extract_cue_dsf(
         bits_per_channel: result.bits_per_channel as f64,
         duration_ms: result.duration_ms as f64,
     })
+}
+
+/// Atom UPnP 使用的离线 DSD CUE -> DSF 提取。
+#[napi]
+pub async fn extract_cue_dsf(
+    cue_path: String,
+    track_num: u32,
+    output_path: String,
+) -> Result<JsDsdExtractResult> {
+    extract_dsd(
+        cue_path,
+        track_num,
+        output_path,
+        audio_engine_core::media_extract::extract_cue_track_to_dsf,
+    )
+    .await
 }
 
 /// Atom UPnP 使用的离线 SACD stereo track -> DSF 提取。
@@ -141,47 +158,27 @@ pub async fn extract_sacd_dsf(
     track_num: u32,
     output_path: String,
 ) -> Result<JsDsdExtractResult> {
-    let track_num = u16::try_from(track_num).map_err(napi_error)?;
-    let result = tokio::task::spawn_blocking(move || {
-        audio_engine_core::media_extract::extract_sacd_track_to_dsf(
-            &PathBuf::from(iso_path),
-            track_num,
-            &PathBuf::from(output_path),
-        )
-    })
+    extract_dsd(
+        iso_path,
+        track_num,
+        output_path,
+        audio_engine_core::media_extract::extract_sacd_track_to_dsf,
+    )
     .await
-    .map_err(napi_error)?
-    .map_err(napi_error)?;
-    Ok(JsDsdExtractResult {
-        sample_rate: result.sample_rate,
-        channels: result.channels,
-        bits_per_channel: result.bits_per_channel as f64,
-        duration_ms: result.duration_ms as f64,
-    })
 }
 
-/// Atom UPnP 使用的离线 SACD stereo track -> DST 压缩 DFF 提取；不执行 DST 解码。
+/// Atom UPnP 透传 SACD DST 压缩帧时保留原始编码。
 #[napi]
 pub async fn extract_sacd_dff(
     iso_path: String,
     track_num: u32,
     output_path: String,
 ) -> Result<JsDsdExtractResult> {
-    let track_num = u16::try_from(track_num).map_err(napi_error)?;
-    let result = tokio::task::spawn_blocking(move || {
-        audio_engine_core::media_extract::extract_sacd_track_to_dsdiff(
-            &PathBuf::from(iso_path),
-            track_num,
-            &PathBuf::from(output_path),
-        )
-    })
+    extract_dsd(
+        iso_path,
+        track_num,
+        output_path,
+        audio_engine_core::media_extract::extract_sacd_track_to_dsdiff,
+    )
     .await
-    .map_err(napi_error)?
-    .map_err(napi_error)?;
-    Ok(JsDsdExtractResult {
-        sample_rate: result.sample_rate,
-        channels: result.channels,
-        bits_per_channel: result.bits_per_channel as f64,
-        duration_ms: result.duration_ms as f64,
-    })
 }

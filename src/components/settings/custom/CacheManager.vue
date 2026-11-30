@@ -10,14 +10,18 @@ import IconLucideImage from "~icons/lucide/image";
 import IconLucideUserRound from "~icons/lucide/user-round";
 import IconLucideImagePlus from "~icons/lucide/image-plus";
 import IconLucideMusic from "~icons/lucide/music";
+import IconLucideMic2 from "~icons/lucide/mic-2";
+import IconLucideFileText from "~icons/lucide/file-text";
+import IconLucideSearch from "~icons/lucide/search";
 import IconLucideDatabase from "~icons/lucide/database";
 import { useCacheStats } from "@/composables/useCacheStats";
 import { cacheClient } from "@/core/cacheClient";
-import type { CacheCategory } from "@shared/types/cache";
+import type { CacheCategory, CacheKind } from "@shared/types/cache";
 import CoreDirectoryPicker from "@/web/CoreDirectoryPicker.vue";
 
 defineOptions({ inheritAttrs: false });
 
+const props = defineProps<{ kind: CacheKind }>();
 const { t } = useI18n();
 const { stats, cacheDir, loading, clearingId, clearingKind, load, refresh, setCacheDir } =
   useCacheStats();
@@ -28,10 +32,16 @@ const iconMap: Record<string, Component> = {
   artists: IconLucideUserRound,
   backgrounds: IconLucideImagePlus,
   songs: IconLucideMusic,
+  lyric: IconLucideMic2,
+  lyricTTML: IconLucideFileText,
+  lyricMatch: IconLucideSearch,
 };
 
-const fileStats = computed(() => stats.value.filter((stat) => stat.kind === "file"));
-const totalSize = computed(() => fileStats.value.reduce((sum, stat) => sum + stat.size, 0));
+const categoryStats = computed(() => stats.value.filter((stat) => stat.kind === props.kind));
+const totalSize = computed(() => categoryStats.value.reduce((sum, stat) => sum + stat.size, 0));
+const clearAllKey = computed(() =>
+  props.kind === "file" ? "settings.fileClearAll" : "settings.dbClearAll",
+);
 
 onMounted(load);
 
@@ -87,15 +97,16 @@ const requestClear = async (id: CacheCategory): Promise<void> => {
 };
 
 const requestClearAll = async (): Promise<void> => {
+  const kind = props.kind;
   const confirmed = await dialog.confirm({
-    title: t("settings.fileClearAll.confirmTitle"),
-    content: t("settings.fileClearAll.confirmDesc"),
+    title: t(`${clearAllKey.value}.confirmTitle`),
+    content: t(`${clearAllKey.value}.confirmDesc`),
     type: "error",
   });
   if (!confirmed) return;
-  clearingKind.value = "file";
+  clearingKind.value = kind;
   try {
-    await cacheClient.clearAllByKind("file");
+    await cacheClient.clearAllByKind(kind);
     await refresh();
   } finally {
     clearingKind.value = null;
@@ -105,36 +116,41 @@ const requestClearAll = async (): Promise<void> => {
 
 <template>
   <div class="flex flex-col gap-3">
-    <!-- 缓存目录 -->
-    <div
-      class="rounded-xl bg-surface-panel border border-solid border-outline-variant/15 px-4 py-3.5 flex items-center justify-between gap-4"
-    >
-      <div class="min-w-0 flex-1">
-        <div class="text-base">{{ t("settings.cacheDir.label") }}</div>
-        <div class="text-sm text-on-surface-variant/70 mt-0.5 truncate font-mono" :title="cacheDir">
-          {{ cacheDir || "—" }}
+    <template v-if="kind === 'file'">
+      <!-- 缓存目录 -->
+      <div
+        class="rounded-xl bg-surface-panel border border-solid border-outline-variant/15 px-4 py-3.5 flex items-center justify-between gap-4"
+      >
+        <div class="min-w-0 flex-1">
+          <div class="text-base">{{ t("settings.cacheDir.label") }}</div>
+          <div
+            class="text-sm text-on-surface-variant/70 mt-0.5 truncate font-mono"
+            :title="cacheDir"
+          >
+            {{ cacheDir || "—" }}
+          </div>
+        </div>
+        <div class="shrink-0 flex items-center gap-2">
+          <SButton
+            variant="ghost"
+            circle
+            :title="t('settings.cacheDir.reset')"
+            @click="handleResetDir"
+          >
+            <template #icon><IconLucideRotateCcw /></template>
+          </SButton>
+          <SButton variant="secondary" @click="handlePickDir">
+            {{ t("settings.cacheDir.change") }}
+          </SButton>
         </div>
       </div>
-      <div class="shrink-0 flex items-center gap-2">
-        <SButton
-          variant="ghost"
-          circle
-          :title="t('settings.cacheDir.reset')"
-          @click="handleResetDir"
-        >
-          <template #icon><IconLucideRotateCcw /></template>
-        </SButton>
-        <SButton variant="secondary" @click="handlePickDir">
-          {{ t("settings.cacheDir.change") }}
-        </SButton>
-      </div>
-    </div>
-    <CoreDirectoryPicker
-      v-model:open="corePickerOpen"
-      :title="t('settings.cacheDir.change')"
-      :initial-path="cacheDir"
-      @select="setCoreDir"
-    />
+      <CoreDirectoryPicker
+        v-model:open="corePickerOpen"
+        :title="t('settings.cacheDir.change')"
+        :initial-path="cacheDir"
+        @select="setCoreDir"
+      />
+    </template>
 
     <!-- 占用情况 -->
     <div
@@ -160,7 +176,7 @@ const requestClearAll = async (): Promise<void> => {
       </div>
       <SDivider />
       <div class="flex flex-col">
-        <template v-for="(stat, idx) in fileStats" :key="stat.id">
+        <template v-for="(stat, idx) in categoryStats" :key="stat.id">
           <div class="px-4 py-2.5 flex items-center gap-3">
             <component
               :is="iconMap[stat.id] ?? IconLucideDatabase"
@@ -186,7 +202,7 @@ const requestClearAll = async (): Promise<void> => {
               <template #icon><IconLucideTrash2 /></template>
             </SButton>
           </div>
-          <SDivider v-if="idx < fileStats.length - 1" />
+          <SDivider v-if="idx < categoryStats.length - 1" />
         </template>
       </div>
     </div>
@@ -196,19 +212,19 @@ const requestClearAll = async (): Promise<void> => {
       class="rounded-xl bg-surface-panel border border-solid border-outline-variant/15 px-4 py-3.5 flex items-center justify-between gap-4"
     >
       <div class="min-w-0 flex-1">
-        <div class="text-base">{{ t("settings.fileClearAll.label") }}</div>
+        <div class="text-base">{{ t(`${clearAllKey}.label`) }}</div>
         <div class="text-sm text-on-surface-variant/70 mt-0.5">
-          {{ t("settings.fileClearAll.description") }}
+          {{ t(`${clearAllKey}.description`) }}
         </div>
       </div>
       <SButton
         type="error"
         variant="secondary"
-        :loading="clearingKind === 'file'"
+        :loading="clearingKind === kind"
         :disabled="totalSize === 0"
         @click="requestClearAll"
       >
-        {{ t("settings.fileClearAll.button") }}
+        {{ t(`${clearAllKey}.button`) }}
       </SButton>
     </div>
   </div>

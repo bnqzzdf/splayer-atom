@@ -6,6 +6,7 @@ const read = (path: string): string => readFileSync(new URL(path, import.meta.ur
 
 const qmModulesSource = read("../apis/qqmusic/modules/index.ts");
 const qmLeaderboardSource = read("../apis/qqmusic/modules/leaderboard.ts");
+const qmSongSource = read("../apis/qqmusic/core/song.ts");
 const qmToplistSource = read("../apis/qqmusic/modules/toplist.ts");
 const kgModulesSource = read("../apis/kugou/modules/index.ts");
 const kgRankSource = read("../apis/kugou/modules/rank.ts");
@@ -27,8 +28,9 @@ test("QM leaderboard reads the web toplist payload that actually carries songmid
   // 因此必须走 Web 榜单接口并解开 songlist[].data 这一层。
   assert.match(qmLeaderboardSource, /fcg_v8_toplist_cp\.fcg/);
   assert.match(qmLeaderboardSource, /\.map\(\(entry\) => entry\?\.data \?\?/);
-  assert.match(qmLeaderboardSource, /mid: item\.songmid \?\? ""/);
-  assert.match(qmLeaderboardSource, /mediaMid: item\.strMediaMid \?\? ""/);
+  assert.match(qmLeaderboardSource, /\.map\(normalizeQmWebSong\)/);
+  assert.match(qmSongSource, /mid: item\.songmid \?\? ""/);
+  assert.match(qmSongSource, /mediaMid: item\.strMediaMid \?\? ""/);
   // 缺 songmid 的条目要被丢掉，不能产出无法播放的 Track
   assert.match(qmLeaderboardSource, /Boolean\(item\?\.songmid\)/);
   // 封面统一升级 https，避免混合内容拦截

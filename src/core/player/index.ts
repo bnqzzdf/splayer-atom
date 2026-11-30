@@ -27,7 +27,6 @@ import * as playback from "@/services/playback";
 import * as lyricLoader from "@/services/lyric/loader";
 import * as autoClose from "@/services/autoClose";
 import {
-  disposeNextTrackPreload,
   installNextTrackPreloadWatchers,
   scheduleNextTrackPreload,
 } from "@/services/nextTrackPreloader";
@@ -182,19 +181,6 @@ export const seek = async (posMs: number): Promise<void> => {
   seekTarget = null;
   playback.setSeeking(false);
   handleError(result.error ?? "UNKNOWN");
-};
-
-/**
- * 标记一次非渲染层发起的 seek
- * @param posMs - 目标位置（毫秒）
- */
-export const markSeek = (posMs: number): void => {
-  const status = useStatusStore();
-  if (status.trackLoading) return;
-  playback.setSeeking(true);
-  status.position = posMs;
-  playback.setCurrentTime(posMs);
-  seekTarget = posMs;
 };
 
 /**
@@ -628,41 +614,6 @@ export const playNow = async (item: Track, context?: PlaybackContext): Promise<v
   if (insertedIndex < 0) return;
   applySessionResult(await sessionClient.selectSessionIndex(insertedIndex, true, true));
 };
-
-/** 将本地音频路径转换为可交给 Core 的轻量 Track。 */
-export const createLocalTrack = (filePath: string): Track => {
-  const fileName = filePath.split(/[/\\]/).pop() || filePath;
-  return {
-    id: `local:${filePath}`,
-    title: fileName.replace(/\.[^/.]+$/, ""),
-    artists: [],
-    source: "local",
-    path: filePath,
-    duration: 0,
-  };
-};
-
-/** 将一组外部本地文件交给 Core 替换队列并从首项开始播放。 */
-export const playFiles = async (filePaths: string[]): Promise<void> => {
-  if (filePaths.length === 0) return;
-  await playFrom(filePaths.map(createLocalTrack), 0, {
-    originId: "local-files",
-    originType: "track",
-    originName: "本地文件",
-  });
-};
-
-/**
- * 移动队列中的歌曲位置，自动调整 playIndex
- * @param fromIndex - 原位置
- * @param toIndex - 目标位置
- */
-export const moveInQueue = async (fromIndex: number, toIndex: number): Promise<void> => {
-  applySessionResult(await sessionClient.moveSessionQueue(fromIndex, toIndex));
-};
-
-let unsubscribeCoreProjection: (() => void) | null = null;
-let unsubscribeLyricOffset: (() => void) | null = null;
 let initialized = false;
 
 /** 初始化播放器 */
@@ -685,19 +636,14 @@ export const initPlayer = async (): Promise<void> => {
     autoClose.applySnapshot(session.autoClose);
   }
 
-  unsubscribeCoreProjection?.();
-  unsubscribeCoreProjection = subscribeCorePlayerProjection(handleEvent);
-  unsubscribeLyricOffset?.();
-  unsubscribeLyricOffset = subscribeCoreControlEvent(
-    "lyricOffset",
-    ({ trackId, source, offsetMs }) => {
-      const media = useMediaStore();
-      if (media.track?.id !== trackId) return;
-      if (!isSameLyricOffsetSource(media.activeLyric, source)) return;
-      status.lyricOffsetMs = offsetMs;
-      media.updateLyricIndex(playback.getCurrentTime() + offsetMs);
-    },
-  );
+  subscribeCorePlayerProjection(handleEvent);
+  subscribeCoreControlEvent("lyricOffset", ({ trackId, source, offsetMs }) => {
+    const media = useMediaStore();
+    if (media.track?.id !== trackId) return;
+    if (!isSameLyricOffsetSource(media.activeLyric, source)) return;
+    status.lyricOffsetMs = offsetMs;
+    media.updateLyricIndex(playback.getCurrentTime() + offsetMs);
+  });
 
   await refreshDevices();
   const media = useMediaStore();
@@ -738,18 +684,4 @@ export const initPlayer = async (): Promise<void> => {
 
   installNextTrackPreloadWatchers();
   scheduleNextTrackPreload();
-};
-
-/** 清理事件订阅 */
-export const disposePlayer = (): void => {
-  initialized = false;
-  disposeNextTrackPreload();
-  if (unsubscribeCoreProjection) {
-    unsubscribeCoreProjection();
-    unsubscribeCoreProjection = null;
-  }
-  if (unsubscribeLyricOffset) {
-    unsubscribeLyricOffset();
-    unsubscribeLyricOffset = null;
-  }
 };

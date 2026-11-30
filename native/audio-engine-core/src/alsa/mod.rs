@@ -1,6 +1,8 @@
 pub mod device;
 pub mod direct_dsd;
 pub mod direct_pcm;
+mod direct_preparer;
+mod direct_writer;
 pub mod dsd;
 pub mod format;
 pub mod output;

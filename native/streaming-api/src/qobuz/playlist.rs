@@ -2,6 +2,7 @@ use serde_json::Value;
 use std::collections::HashMap;
 
 use super::QobuzClient;
+use crate::catalog_params::{catalog_id, required_id};
 use crate::error::StreamingError;
 
 impl QobuzClient {
@@ -10,19 +11,7 @@ impl QobuzClient {
         &self,
         params: &HashMap<String, Value>,
     ) -> Result<Value, StreamingError> {
-        let playlist_id = params
-            .get("playlist_id")
-            .or_else(|| params.get("id"))
-            .and_then(|v| {
-                v.as_str()
-                    .map(ToString::to_string)
-                    .or_else(|| v.as_u64().map(|n| n.to_string()))
-            })
-            .unwrap_or_default();
-
-        if playlist_id.is_empty() {
-            return Err(StreamingError::InvalidParam("Missing playlist_id".into()));
-        }
+        let playlist_id = required_id(catalog_id(params, "playlist_id"), "playlist_id")?;
 
         let mut req_params = HashMap::new();
         req_params.insert("playlist_id".to_string(), playlist_id);

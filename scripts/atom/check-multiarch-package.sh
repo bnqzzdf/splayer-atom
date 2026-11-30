@@ -7,6 +7,7 @@ die() { echo "[MultiArchCheck] FAIL: $*" >&2; exit 1; }
 ok() { echo "[MultiArchCheck] PASS: $*"; }
 
 [ $# -eq 1 ] || { echo "用法: check-multiarch-package.sh <package.tar.gz>" >&2; exit 2; }
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 PKG=$1
 [ -f "$PKG" ] || die "包不存在: $PKG"
 PKG_NAME=${PKG##*/}
@@ -74,25 +75,7 @@ assert runtime["capabilities"]["diretta"] is expect_diretta
 assert runtime["direttaCpuVariant"] == (None if not expect_diretta else variant)
 assert runtime["nodeBundled"] is True
 PY
-    python3 - "$TOP/variants/$variant/native/build.json" "$ARCH" "$variant" <<'PY' || exit 1
-import json
-import sys
-
-path, arch, variant = sys.argv[1:]
-with open(path, encoding="utf-8") as handle:
-    build = json.load(handle)
-expect_arch = "arm64" if arch == "aarch64" else "x64"
-expect_diretta = variant != "v1"
-assert build["platform"] == "linux", path
-assert build["arch"] == expect_arch, (path, build["arch"], expect_arch)
-assert build["diretta"] is expect_diretta, (path, build["diretta"], expect_diretta)
-if expect_diretta:
-    assert build["direttaCpuVariant"] == variant, path
-    assert build["direttaSdkRelease"] == 148, path
-else:
-    assert build["direttaCpuVariant"] is None, path
-    assert build["direttaSdkRelease"] is None, path
-PY
+    python3 "$SCRIPT_DIR/check-multiarch-build.py" "$TOP/variants/$variant/native/build.json" "$ARCH" "$variant" || exit 1
     ok "variant $variant ELF + runtime.json + build.json"
 done
 

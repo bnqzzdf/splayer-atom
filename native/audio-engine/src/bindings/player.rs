@@ -1026,12 +1026,6 @@ impl AudioPlayer {
         self.inner.lock().position()
     }
 
-    /// 获取总时长（秒）
-    #[napi]
-    pub fn get_duration(&self) -> f64 {
-        self.inner.lock().duration()
-    }
-
     /// 获取当前播放状态快照
     #[napi]
     pub fn get_status(&self) -> JsPlayerStatus {
@@ -1055,12 +1049,6 @@ impl AudioPlayer {
             .into_napi()
     }
 
-    /// 获取音量归一化开关状态
-    #[napi]
-    pub fn get_normalization_enabled(&self) -> bool {
-        self.inner.lock().normalization_enabled()
-    }
-
     /// 启用/禁用 Processed PCM 最终削波保护。
     #[napi]
     pub fn set_clipping_protection_enabled(&self, enabled: bool) -> Result<()> {
@@ -1070,22 +1058,10 @@ impl AudioPlayer {
             .into_napi()
     }
 
-    /// 获取 Processed PCM 最终削波保护开关。
-    #[napi]
-    pub fn get_clipping_protection_enabled(&self) -> bool {
-        self.inner.lock().clipping_protection_enabled()
-    }
-
     /// 启用/禁用 10 频段均衡器
     #[napi]
     pub fn set_equalizer_enabled(&self, enabled: bool) -> Result<()> {
         self.inner.lock().set_equalizer_enabled(enabled).into_napi()
-    }
-
-    /// 获取均衡器开关状态
-    #[napi]
-    pub fn get_equalizer_enabled(&self) -> bool {
-        self.inner.lock().equalizer_enabled()
     }
 
     /// 更新均衡器各频段增益（dB），长度必须为 10，范围 [-15, 15]
@@ -1095,17 +1071,6 @@ impl AudioPlayer {
         self.inner.lock().set_equalizer_bands(&bands).into_napi()
     }
 
-    /// 获取均衡器各频段当前增益（dB）
-    #[napi]
-    pub fn get_equalizer_bands(&self) -> Vec<f64> {
-        self.inner
-            .lock()
-            .equalizer_bands()
-            .iter()
-            .map(|v| *v as f64)
-            .collect()
-    }
-
     /// 设置前级增益（dB），范围 [-12, 12]
     #[napi]
     pub fn set_preamp_gain(&self, preamp_db: f64) -> Result<()> {
@@ -1113,12 +1078,6 @@ impl AudioPlayer {
             .lock()
             .set_preamp_gain(preamp_db as f32)
             .into_napi()
-    }
-
-    /// 获取前级增益（dB）
-    #[napi]
-    pub fn get_preamp_gain(&self) -> f64 {
-        self.inner.lock().preamp_gain() as f64
     }
 
     /// 返回 load 时缓存的原始封面数据（用于 SMTC / 全屏播放器）。
@@ -1230,17 +1189,5 @@ impl AudioPlayer {
     #[napi]
     pub fn get_speed(&self) -> f64 {
         self.inner.lock().speed() as f64
-    }
-
-    /// 获取当前音调（半音）
-    #[napi]
-    pub fn get_pitch(&self) -> i32 {
-        self.inner.lock().pitch() as i32
-    }
-
-    /// 获取"音调同步"开关状态
-    #[napi]
-    pub fn get_pitch_sync(&self) -> bool {
-        self.inner.lock().pitch_sync()
     }
 }

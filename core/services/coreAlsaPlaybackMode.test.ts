@@ -61,7 +61,7 @@ test("ALSA mode switch rejects Native DSD before releasing the old runtime", () 
 test("ALSA direct switch prepares remote bytes before stop and commits preference only after reload", () => {
   const flow =
     session.split("export const setAlsaPlaybackMode = async")[1]?.split("/** 当前 Native")[0] ?? "";
-  const materializeIndex = flow.indexOf("materializeDirectInput(resolved.source)");
+  const materializeIndex = flow.indexOf("await materializeSwitchTarget(resolved)");
   const stopIndex = flow.indexOf("player.stop()");
   const nativeModeIndex = flow.indexOf("player.setAlsaPlaybackMode(targetMode)");
   const loadIndex = flow.indexOf("await loadIndex(index, false");

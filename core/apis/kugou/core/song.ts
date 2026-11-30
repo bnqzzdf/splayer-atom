@@ -1,14 +1,3 @@
-/**
- * KG 歌曲归一化
- *
- * 酷狗有几套「歌曲数组」结构，字段名并不统一：
- * - `special/song`（歌单）：用 `singername` + `album_name`
- * - `rank/song`、`m.kugou.com` 首页与 `newsong/index`：用 `authors[]`，没有 `album_name`
- *
- * 本文件负责后一种（`authors[]` 家族）。榜单、新歌首发共用同一份实现，
- * 避免「榜单能播、新歌不能播」这类因字段差异造成的偏差。
- */
-
 import { decodeName, fillCover } from "./config";
 import type { KGSong, Quality } from "./types";
 
@@ -40,13 +29,13 @@ export interface KGRawAuthorSong {
 }
 
 /** 从 `歌手A - 歌名` 形式的 filename 中拆出歌手 */
-const artistFromFilename = (filename: string): string => {
+export const artistFromFilename = (filename: string): string => {
   const parts = filename.split(" - ");
   return parts.length > 1 ? decodeName(parts[0].trim()) : "";
 };
 
 /** 从 `歌手A - 歌名` 形式的 filename 中拆出歌名 */
-const songNameFromFilename = (filename: string): string => {
+export const songNameFromFilename = (filename: string): string => {
   const parts = filename.split(" - ");
   return parts.length > 1 ? decodeName(parts.slice(1).join(" - ").trim()) : decodeName(filename);
 };
@@ -117,13 +106,109 @@ export const normalizeKgAuthorSong = (raw: KGRawAuthorSong, fallbackCover?: stri
   };
 };
 
-/**
- * 批量归一化
- * @param songs - 酷狗原始歌曲数组
- * @param fallbackCover - 兜底封面
- * @returns KGSong 数组
- */
-export const normalizeKgAuthorSongs = (
-  songs: KGRawAuthorSong[] | undefined,
-  fallbackCover?: string,
-): KGSong[] => (songs ?? []).map((song) => normalizeKgAuthorSong(song, fallbackCover));
+export interface KgMobileSong {
+  hash?: string;
+  audio_id?: number;
+  album_audio_id?: number;
+  songname?: string;
+  filename?: string;
+  singername?: string;
+  album_id?: string | number;
+  album_name?: string;
+  duration?: number;
+  filesize?: number;
+  "320hash"?: string;
+  "320filesize"?: number;
+  sqhash?: string;
+  sqfilesize?: number;
+  hires_hash?: string;
+  hires_filesize?: number;
+  reshash?: string;
+  resfilesize?: number;
+  pay_type?: number;
+  pay_type_320?: number;
+  pay_type_sq?: number;
+  privilege?: number;
+  feetype?: number;
+  pkg_price?: number;
+  price?: number;
+  trans_param?: {
+    union_cover?: string;
+    pay_block_tpl?: number;
+  };
+}
+
+export const formatMobileArtist = (name: string | undefined): string => {
+  if (!name) return "";
+  return decodeName(name)
+    .split(/、|,|;|\//)
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .join(" / ");
+};
+
+export const normalizeKgMobileSong = (
+  raw: KgMobileSong,
+  {
+    name,
+    artist,
+    fallbackCover,
+    pay,
+  }: {
+    name: string;
+    artist: string;
+    fallbackCover?: string;
+    pay?: KGSong["pay"];
+  },
+): KGSong => {
+  const trans = raw.trans_param ?? {};
+  const cover = fillCover(trans.union_cover || fallbackCover, 300);
+  const coverOriginal = fillCover(trans.union_cover || fallbackCover, 480);
+  const interval = raw.duration ?? 0;
+
+  const sizes: Partial<Record<Quality, number>> = {};
+  const hashes: Partial<Record<Quality, string>> = {};
+
+  if (raw.filesize && raw.hash) {
+    sizes["128k"] = raw.filesize;
+    hashes["128k"] = raw.hash;
+  }
+  if (raw["320filesize"] && raw["320hash"]) {
+    sizes["320k"] = raw["320filesize"];
+    hashes["320k"] = raw["320hash"];
+  }
+  if (raw.sqfilesize && raw.sqhash) {
+    sizes.flac = raw.sqfilesize;
+    hashes.flac = raw.sqhash;
+  }
+  const hrSize = raw.hires_filesize ?? raw.resfilesize;
+  const hrHash = raw.hires_hash ?? raw.reshash;
+  if (hrSize && hrHash) {
+    sizes.flac24bit = hrSize;
+    hashes.flac24bit = hrHash;
+  }
+
+  const artists = artist ? artist.split(" / ").map((name) => ({ id: name, name })) : [];
+
+  return {
+    id: String(raw.audio_id || raw.hash || ""),
+    audioId: raw.audio_id ?? 0,
+    albumAudioId: raw.album_audio_id,
+    hash: raw.hash ?? "",
+    name,
+    artist,
+    artists,
+    album: decodeName(raw.album_name ?? ""),
+    albumId: raw.album_id ?? "",
+    cover,
+    coverOriginal,
+    interval,
+    duration: interval * 1000,
+    qualities: Object.keys(hashes) as Quality[],
+    hashes,
+    sizes,
+    pay: pay ?? {
+      payplay: raw.pay_type ?? 0,
+    },
+  };
+};

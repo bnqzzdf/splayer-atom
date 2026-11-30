@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use reqwest::StatusCode;
 use serde_json::{json, Value};
 use tokio::sync::RwLock;
 
@@ -59,7 +60,69 @@ fn refresh_token_form<'a>(
     form
 }
 
+fn login_token_response(body: Value, client_id: &str) -> Value {
+    let access_token = body
+        .get("access_token")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let refresh_token = body
+        .get("refresh_token")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let expires_in = body
+        .get("expires_in")
+        .and_then(Value::as_u64)
+        .unwrap_or(86400);
+
+    let user = body.get("user");
+    let user_id = user
+        .and_then(|u| u.get("userId"))
+        .map(|v| v.to_string())
+        .unwrap_or_default();
+    let username = user
+        .and_then(|u| u.get("username").or_else(|| u.get("email")))
+        .and_then(Value::as_str)
+        .unwrap_or("TIDAL User");
+    let country_code = user
+        .and_then(|u| u.get("countryCode"))
+        .and_then(Value::as_str)
+        .unwrap_or("US");
+
+    json!({
+        "status": "success",
+        "accessToken": access_token,
+        "refreshToken": refresh_token,
+        "expiresIn": expires_in,
+        "expiresAt": now_secs() + expires_in,
+        "userId": user_id,
+        "username": username,
+        "countryCode": country_code,
+        "clientId": client_id,
+        "raw": body
+    })
+}
+
 impl TidalClient {
+    async fn post_auth_form(
+        &self,
+        endpoint: &str,
+        form: &[(&str, &str)],
+    ) -> Result<(StatusCode, Value), StreamingError> {
+        let response = self
+            .http
+            .post(format!("{TIDAL_AUTH_BASE}/{endpoint}"))
+            .header("User-Agent", TIDAL_USER_AGENT)
+            .form(form)
+            .send()
+            .await?;
+        let status = response.status();
+        let body = response
+            .json()
+            .await
+            .map_err(|error| StreamingError::Parse(error.to_string()))?;
+        Ok((status, body))
+    }
+
     /// 第一步（官方移动端 PKCE 流程）：生成高音质授权 URL
     pub async fn auth_authorize(
         &self,
@@ -179,20 +242,7 @@ impl TidalClient {
             ("redirect_uri", redirect_uri),
         ];
 
-        let token_url = format!("{}/token", TIDAL_AUTH_BASE);
-        let resp = self
-            .http
-            .post(&token_url)
-            .header("User-Agent", TIDAL_USER_AGENT)
-            .form(&form_params)
-            .send()
-            .await?;
-
-        let status = resp.status();
-        let body: Value = resp
-            .json()
-            .await
-            .map_err(|e| StreamingError::Parse(e.to_string()))?;
+        let (status, body) = self.post_auth_form("token", &form_params).await?;
 
         if !status.is_success() {
             let msg = body
@@ -207,45 +257,7 @@ impl TidalClient {
             });
         }
 
-        let access_token = body
-            .get("access_token")
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        let refresh_token = body
-            .get("refresh_token")
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        let expires_in = body
-            .get("expires_in")
-            .and_then(Value::as_u64)
-            .unwrap_or(86400);
-
-        let user = body.get("user");
-        let user_id = user
-            .and_then(|u| u.get("userId"))
-            .map(|v| v.to_string())
-            .unwrap_or_default();
-        let username = user
-            .and_then(|u| u.get("username").or_else(|| u.get("email")))
-            .and_then(Value::as_str)
-            .unwrap_or("TIDAL User");
-        let country_code = user
-            .and_then(|u| u.get("countryCode"))
-            .and_then(Value::as_str)
-            .unwrap_or("US");
-
-        Ok(json!({
-            "status": "success",
-            "accessToken": access_token,
-            "refreshToken": refresh_token,
-            "expiresIn": expires_in,
-            "expiresAt": now_secs() + expires_in,
-            "userId": user_id,
-            "username": username,
-            "countryCode": country_code,
-            "clientId": client_id,
-            "raw": body
-        }))
+        Ok(login_token_response(body, client_id))
     }
 
     /// 设备码授权第一步：获取 device_code 与 user_code
@@ -259,22 +271,9 @@ impl TidalClient {
             .and_then(Value::as_str)
             .unwrap_or(TIDAL_DEFAULT_CLIENT_ID);
 
-        let url = format!("{}/device_authorization", TIDAL_AUTH_BASE);
         let form = [("client_id", client_id), ("scope", TIDAL_SCOPE)];
 
-        let resp = self
-            .http
-            .post(&url)
-            .header("User-Agent", TIDAL_USER_AGENT)
-            .form(&form)
-            .send()
-            .await?;
-
-        let status = resp.status();
-        let mut body: Value = resp
-            .json()
-            .await
-            .map_err(|e| StreamingError::Parse(e.to_string()))?;
+        let (status, mut body) = self.post_auth_form("device_authorization", &form).await?;
 
         if !status.is_success() {
             let msg = body
@@ -332,7 +331,6 @@ impl TidalClient {
             .and_then(Value::as_str)
             .unwrap_or(TIDAL_DEFAULT_CLIENT_SECRET);
 
-        let url = format!("{}/token", TIDAL_AUTH_BASE);
         let form = [
             ("client_id", client_id),
             ("client_secret", client_secret),
@@ -341,19 +339,7 @@ impl TidalClient {
             ("scope", TIDAL_SCOPE),
         ];
 
-        let resp = self
-            .http
-            .post(&url)
-            .header("User-Agent", TIDAL_USER_AGENT)
-            .form(&form)
-            .send()
-            .await?;
-
-        let status = resp.status();
-        let body: Value = resp
-            .json()
-            .await
-            .map_err(|e| StreamingError::Parse(e.to_string()))?;
+        let (status, body) = self.post_auth_form("token", &form).await?;
 
         if status.as_u16() == 400 {
             if let Some(err) = body.get("error").and_then(Value::as_str) {
@@ -378,45 +364,7 @@ impl TidalClient {
             });
         }
 
-        let access_token = body
-            .get("access_token")
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        let refresh_token = body
-            .get("refresh_token")
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        let expires_in = body
-            .get("expires_in")
-            .and_then(Value::as_u64)
-            .unwrap_or(86400);
-
-        let user = body.get("user");
-        let user_id = user
-            .and_then(|u| u.get("userId"))
-            .map(|v| v.to_string())
-            .unwrap_or_default();
-        let username = user
-            .and_then(|u| u.get("username").or_else(|| u.get("email")))
-            .and_then(Value::as_str)
-            .unwrap_or("TIDAL User");
-        let country_code = user
-            .and_then(|u| u.get("countryCode"))
-            .and_then(Value::as_str)
-            .unwrap_or("US");
-
-        Ok(json!({
-            "status": "success",
-            "accessToken": access_token,
-            "refreshToken": refresh_token,
-            "expiresIn": expires_in,
-            "expiresAt": now_secs() + expires_in,
-            "userId": user_id,
-            "username": username,
-            "countryCode": country_code,
-            "clientId": client_id,
-            "raw": body
-        }))
+        Ok(login_token_response(body, client_id))
     }
 
     /// 刷新 Access Token
@@ -449,20 +397,7 @@ impl TidalClient {
         // 细节与实测报错见 refresh_token_form 的文档注释。
         let form_params = refresh_token_form(client_id, refresh_token, client_secret);
 
-        let url = format!("{}/token", TIDAL_AUTH_BASE);
-        let resp = self
-            .http
-            .post(&url)
-            .header("User-Agent", TIDAL_USER_AGENT)
-            .form(&form_params)
-            .send()
-            .await?;
-
-        let status = resp.status();
-        let body: Value = resp
-            .json()
-            .await
-            .map_err(|e| StreamingError::Parse(e.to_string()))?;
+        let (status, body) = self.post_auth_form("token", &form_params).await?;
 
         if !status.is_success() {
             let msg = body

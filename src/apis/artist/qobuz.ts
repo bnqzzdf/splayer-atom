@@ -141,16 +141,3 @@ export const fetchArtist = async (
 
   return { artist, tracks, albums, playlists };
 };
-
-/**
- * 收藏 / 取消收藏歌手
- * @param id 歌手 id
- * @param subscribe true 收藏，false 取消
- */
-export const subscribeArtist = async (id: string, subscribe: boolean): Promise<void> => {
-  if (subscribe) {
-    await qobuzCall("favorite_create", { id, type: "artist" });
-  } else {
-    await qobuzCall("favorite_delete", { id, type: "artist" });
-  }
-};

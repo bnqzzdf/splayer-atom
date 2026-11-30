@@ -17,7 +17,7 @@ import {
   saveSessionCookies,
 } from "@main/database/sessions";
 import { store } from "@main/store";
-import { buildCacheKey, cacheClear, cacheGet, cacheSet } from "./core/cache";
+import { buildCacheKey, ProviderResponseCache } from "../common/responseCache";
 import { cookieToJson } from "./core/cookie";
 import { getAnonymousToken, getDeviceId, setAnonymousToken, setDeviceId } from "./core/device";
 import { createRequest } from "./core/request";
@@ -25,6 +25,8 @@ import { resetXeapiKey } from "./core/xeapi";
 import { modules } from "./modules";
 import { neteaseLog } from "@main/utils/logger";
 import type { Query } from "./core/option";
+
+const cache = new ProviderResponseCache<{ status: number; body: unknown }>();
 
 /** 会变更登录态的接口：响应里若带 set-cookie，才值得写回 SQLite */
 const SESSION_MUTATING: ReadonlySet<string> = new Set([
@@ -122,7 +124,7 @@ export const getNeteaseCookies = (): Record<string, string> => ({ ...loadSession
 
 export const mergeNeteaseCookies = (patch: Record<string, string>): void => {
   persistSession({ ...loadSession(), ...patch });
-  cacheClear();
+  cache.clear();
 };
 
 export const clearNeteaseCookies = (): void => {
@@ -130,7 +132,7 @@ export const clearNeteaseCookies = (): void => {
   setAnonymousToken("");
   resetXeapiKey();
   clearSessionCookies("netease");
-  cacheClear();
+  cache.clear();
 };
 
 /** set-cookie 数组 → 扁平对象（只取 key=value，忽略 Path/Domain/Max-Age 等属性） */
@@ -166,7 +168,7 @@ export const ensureNeteaseAnonymousSession = async (): Promise<void> => {
       MUSIC_A: token,
       deviceId: getDeviceId(),
     });
-    cacheClear();
+    cache.clear();
     neteaseLog.info("游客会话初始化成功");
   })().finally(() => {
     anonymousSessionPromise = null;
@@ -199,7 +201,7 @@ export const callNetease = async (
   const cacheable = !NON_CACHEABLE.has(name);
   const cacheKey = cacheable ? buildCacheKey(name, params) : "";
   if (cacheable) {
-    const hit = cacheGet(cacheKey);
+    const hit = cache.get(cacheKey);
     if (hit) return hit;
   }
 
@@ -228,12 +230,12 @@ export const callNetease = async (
     }
     if (Object.keys(patch).length) {
       persistSession({ ...loadSession(), ...patch });
-      cacheClear();
+      cache.clear();
     }
   }
 
   const value = { status: res.status, body: res.body };
-  if (cacheable && res.status === 200) cacheSet(cacheKey, value);
+  if (cacheable && res.status === 200) cache.set(cacheKey, value);
 
   return value;
 };

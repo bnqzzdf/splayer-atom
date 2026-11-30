@@ -69,30 +69,18 @@ export declare class AudioPlayer {
   getFadeDuration(): number
   /** 获取当前播放位置（秒） */
   getPosition(): number
-  /** 获取总时长（秒） */
-  getDuration(): number
   /** 获取当前播放状态快照 */
   getStatus(): JsPlayerStatus
   /** 启用/禁用音量归一化（实时响度均衡） */
   setNormalizationEnabled(enabled: boolean): void
-  /** 获取音量归一化开关状态 */
-  getNormalizationEnabled(): boolean
   /** 启用/禁用 Processed PCM 最终削波保护。 */
   setClippingProtectionEnabled(enabled: boolean): void
-  /** 获取 Processed PCM 最终削波保护开关。 */
-  getClippingProtectionEnabled(): boolean
   /** 启用/禁用 10 频段均衡器 */
   setEqualizerEnabled(enabled: boolean): void
-  /** 获取均衡器开关状态 */
-  getEqualizerEnabled(): boolean
   /** 更新均衡器各频段增益（dB），长度必须为 10，范围 [-15, 15] */
   setEqualizerBands(gainsDb: Array<number>): void
-  /** 获取均衡器各频段当前增益（dB） */
-  getEqualizerBands(): Array<number>
   /** 设置前级增益（dB），范围 [-12, 12] */
   setPreampGain(preampDb: number): void
-  /** 获取前级增益（dB） */
-  getPreampGain(): number
   /**
    * 返回 load 时缓存的原始封面数据（用于 SMTC / 全屏播放器）。
    * 封面在 load 阶段从已打开的 FFmpeg 上下文一次性提取，不再重复打开文件。
@@ -118,10 +106,6 @@ export declare class AudioPlayer {
   setPitchSync(sync: boolean): void
   /** 获取当前播放速度 */
   getSpeed(): number
-  /** 获取当前音调（半音） */
-  getPitch(): number
-  /** 获取"音调同步"开关状态 */
-  getPitchSync(): boolean
 }
 
 /** 取消正在进行的扫描任务 */

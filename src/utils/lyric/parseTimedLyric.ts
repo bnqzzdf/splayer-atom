@@ -24,7 +24,7 @@ const TIMING_RE = /\((\d+),(\d+)\)/;
  * QRC 格式中文本与时间标记交替出现：`text(start,dur)text(start,dur)...`
  * 文本可包含任意字符（含 `(` 和 `)`），只有 `(` 后紧跟数字才是时间标记
  */
-const parseWords = (rest: string): LyricWord[] => {
+const parseQRCWords = (rest: string): LyricWord[] => {
   const words: LyricWord[] = [];
   let pos = 0;
 
@@ -81,24 +81,36 @@ const extractFromXml = (text: string): string => {
   return text;
 };
 
-/** 解析 QRC 歌词 */
-export const parseQRC = (text: string, detectBackground = true): LyricLine[] => {
-  const content = extractFromXml(text);
+/** 字级：(起始毫秒, 时长毫秒, 0)文字 */
+const YRC_WORD_RE = /\((\d+),(\d+),\d+\)([^(]*)/g;
+
+const parseYRCWords = (rest: string): LyricWord[] => {
+  YRC_WORD_RE.lastIndex = 0;
+  const words: LyricWord[] = [];
+  let match: RegExpExecArray | null;
+  while ((match = YRC_WORD_RE.exec(rest)) !== null) {
+    const start = parseInt(match[1], 10);
+    const dur = parseInt(match[2], 10);
+    words.push({ word: match[3], startTime: start, endTime: start + dur });
+  }
+  return words;
+};
+
+const parseTimedLines = (
+  text: string,
+  parseWords: (rest: string) => LyricWord[],
+  detectBackground: boolean,
+): LyricLine[] => {
   const lines: LyricLine[] = [];
 
-  for (const raw of content.split("\n")) {
+  for (const raw of text.split("\n")) {
     const trimmed = raw.trim();
-    if (!trimmed) continue;
-
     const header = LINE_HEADER_RE.exec(trimmed);
     if (!header) continue;
 
     const lineStart = parseInt(header[1], 10);
     const lineDur = parseInt(header[2], 10);
-    const rest = trimmed.slice(header[0].length);
-
-    const words = parseWords(rest);
-
+    const words = parseWords(trimmed.slice(header[0].length));
     if (words.length === 0) continue;
 
     const line: LyricLine = {
@@ -111,7 +123,6 @@ export const parseQRC = (text: string, detectBackground = true): LyricLine[] => 
       isDuet: false,
     };
     lines.push(line);
-    // 行内尾随和声「主歌词（和声）」拆成紧随的背景行
     if (!line.isBG) {
       const bg = splitTrailingBackground(line, detectBackground);
       if (bg) lines.push(bg);
@@ -120,3 +131,9 @@ export const parseQRC = (text: string, detectBackground = true): LyricLine[] => 
 
   return lines;
 };
+
+export const parseQRC = (text: string, detectBackground = true): LyricLine[] =>
+  parseTimedLines(extractFromXml(text), parseQRCWords, detectBackground);
+
+export const parseYRC = (text: string, detectBackground = true): LyricLine[] =>
+  parseTimedLines(text, parseYRCWords, detectBackground);

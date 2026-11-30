@@ -17,18 +17,14 @@ import { wsHandlers } from "./ws";
 import { createDynamicCacheRoute } from "./cacheRoute";
 import { createRequestGuard } from "./requestGuard";
 
-let runningServer: Server | null = null;
-let runningWss: WebSocketServer | null = null;
-let runningPort: number | null = null;
-let runningHost: string | null = null;
-let lastError: { code: string; message: string } | null = null;
-
-export interface CoreServerStatus {
+interface CoreServerStatus {
   listening: boolean;
   host: string | null;
   port: number | null;
   error: { code: string; message: string } | null;
 }
+
+let activeStatus: CoreServerStatus | null = null;
 
 const getLanAddress = (): string | null => {
   const candidates: string[] = [];
@@ -45,18 +41,11 @@ const getLanAddress = (): string | null => {
   );
 };
 
-export const getServerStatus = (): CoreServerStatus => ({
-  listening: runningServer !== null,
-  host: runningHost,
-  port: runningPort,
-  error: lastError,
-});
-
 /** 启动 Core Control 与 Web Control 服务。 */
 export const startServer = (): Promise<CoreServerStatus> =>
   new Promise((resolve) => {
-    if (runningServer) {
-      resolve(getServerStatus());
+    if (activeStatus) {
+      resolve(activeStatus);
       return;
     }
 
@@ -113,54 +102,14 @@ export const startServer = (): Promise<CoreServerStatus> =>
       try {
         server.close();
       } catch {}
-      runningServer = null;
-      runningWss = null;
-      runningPort = null;
-      runningHost = null;
-      lastError = error;
-      resolve(getServerStatus());
+      resolve({ listening: false, host: null, port: null, error });
     });
 
     server.once("listening", () => {
       if (settled) return;
       settled = true;
-      runningServer = server;
-      runningWss = wss;
-      runningPort = port;
-      runningHost = getLanAddress() ?? "0.0.0.0";
-      lastError = null;
+      activeStatus = { listening: true, host: getLanAddress() ?? hostname, port, error: null };
       serverLog.info(`Core HTTP/WS 已启动: http://${hostname}:${port}`);
-      resolve(getServerStatus());
+      resolve(activeStatus);
     });
   });
-
-export const stopServer = (): Promise<void> => {
-  if (!runningServer) return Promise.resolve();
-  const server = runningServer;
-  const wss = runningWss;
-  runningServer = null;
-  runningWss = null;
-  runningPort = null;
-  runningHost = null;
-  return new Promise((resolve) => {
-    for (const client of wss?.clients ?? []) {
-      client.close(1001, "Core server stopping");
-    }
-    const forceCloseTimer = setTimeout(() => {
-      for (const client of wss?.clients ?? []) client.terminate();
-    }, 1000);
-    forceCloseTimer.unref?.();
-    wss?.close();
-    server.close((error) => {
-      clearTimeout(forceCloseTimer);
-      if (error) serverLog.warn("Core HTTP/WS 关闭异常:", error);
-      else serverLog.info("Core HTTP/WS 已关闭");
-      resolve();
-    });
-  });
-};
-
-export const restartServer = async (): Promise<CoreServerStatus> => {
-  await stopServer();
-  return startServer();
-};

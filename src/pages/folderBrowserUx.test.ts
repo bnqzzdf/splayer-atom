@@ -61,8 +61,8 @@ test("Folder presentation supports list/grid without changing route semantics", 
 test("Folder display sorting stays route-aware and keeps navigation state isolated", () => {
   assert.ok(foldersSource.includes("sort: currentSort.value"));
   assert.ok(foldersSource.includes("order: currentOrder.value"));
-  assert.ok(foldersSource.includes("currentSort.value !== loadedSort.value"));
-  assert.ok(foldersSource.includes("currentOrder.value !== loadedOrder.value"));
+  assert.ok(foldersSource.includes("currentSort.value === loadedSort.value"));
+  assert.ok(foldersSource.includes("currentOrder.value === loadedOrder.value"));
   assert.ok(foldersSource.includes("browseGeneration++"));
   assert.ok(foldersSource.includes("explicitFocusPath"));
   assert.ok(folderClientSource.includes('if (sort) params.set("sort", sort)'));

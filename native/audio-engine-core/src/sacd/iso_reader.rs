@@ -46,11 +46,4 @@ impl IsoReader {
         self.file.read_exact(&mut buf[..target_bytes])?;
         Ok(target_bytes)
     }
-
-    /// 在指定字节偏移处读取数据
-    pub fn read_bytes_at(&mut self, offset: u64, buf: &mut [u8]) -> std::io::Result<usize> {
-        self.file.seek(SeekFrom::Start(offset))?;
-        self.file.read_exact(buf)?;
-        Ok(buf.len())
-    }
 }

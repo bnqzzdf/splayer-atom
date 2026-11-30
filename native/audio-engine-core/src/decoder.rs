@@ -132,17 +132,10 @@ impl ProcessedStageHandle {
     }
 }
 
-/// 统一结束解码线程；panic 属于源错误，但仍需结束 source 迭代
-fn finish_decode_thread(shared: &Shared, panicked: bool) {
-    if panicked {
+fn run_decode_safely(shared: &Shared, decode: impl FnOnce()) {
+    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(decode)).is_err() {
         shared.mark_decode_failed();
     }
-    shared.mark_eof();
-}
-
-fn run_decode_safely(shared: &Shared, decode: impl FnOnce()) {
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(decode));
-    finish_decode_thread(shared, result.is_err());
 }
 
 impl DecoderData {
@@ -181,12 +174,6 @@ impl DecoderData {
     /// 获取网络中断句柄，恢复解码时绑定到新的共享状态
     pub fn cancel_handle(&self) -> Option<HttpCancelHandle> {
         self.cancel_handle.clone()
-    }
-
-    /// 输出设备格式变化后重建播放重采样器
-    pub fn reconfigure_player_output(&mut self, sample_rate: u32, channels: u16) -> Result<()> {
-        self.player_resampler = build_player_resampler(&self.reader, sample_rate, channels)?;
-        Ok(())
     }
 }
 
@@ -331,13 +318,9 @@ fn spawn_decode_chain(
             };
             let mut next_boundary = None;
             loop {
-                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                run_decode_safely(&shared, || {
                     run_decoding_loop(&mut data, &shared, next_boundary.take());
-                }));
-                if result.is_err() {
-                    shared.mark_decode_failed();
-                    break;
-                }
+                });
                 if shared.is_stopping() || shared.is_decode_failed() {
                     break;
                 }
@@ -357,7 +340,7 @@ fn spawn_decode_chain(
                 data = staged.data;
             }
             stage_handle.close();
-            finish_decode_thread(&shared, false);
+            shared.mark_eof();
             if dsp_handle.join().is_err() {
                 shared.mark_decode_failed();
                 shared.mark_output_eof();
@@ -792,6 +775,7 @@ mod tests {
         let shared = Shared::new(48_000, DEFAULT_OUTPUT_CHANNELS);
 
         run_decode_safely(&shared, || panic!("模拟解码 panic"));
+        shared.mark_eof();
 
         assert!(shared.is_decode_failed());
         assert!(shared.pop_decoded().is_none());
@@ -804,6 +788,7 @@ mod tests {
         let shared = Shared::new(48_000, DEFAULT_OUTPUT_CHANNELS);
 
         run_decode_safely(&shared, || {});
+        shared.mark_eof();
 
         assert!(!shared.is_decode_failed());
         assert!(shared.pop_decoded().is_none());

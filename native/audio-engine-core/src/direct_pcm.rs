@@ -1,17 +1,18 @@
 use std::cell::UnsafeCell;
 use std::collections::VecDeque;
 use std::ffi::{c_void, CStr, CString};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::ptr::{self, NonNull};
 use std::slice;
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, AtomicU8, AtomicUsize, Ordering};
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::{mpsc, Arc};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use anyhow::{anyhow, bail, ensure, Context, Result};
 use ffmpeg_audio::sys;
 
+use crate::direct_staging::DirectStaging;
 use crate::direct_storage::DirectStorage;
 
 const AV_CODEC_PROP_LOSSLESS_BIT: i32 = 1 << 2;
@@ -1081,11 +1082,6 @@ enum DirectPcmCommand {
         position_secs: f64,
         response: mpsc::SyncSender<Result<f64>>,
     },
-    ReplaceLocal {
-        path: PathBuf,
-        require_diretta_integer: bool,
-        response: mpsc::SyncSender<Result<DirectPcmFormat>>,
-    },
 }
 
 struct DirectPcmRing {
@@ -1556,107 +1552,6 @@ struct StagedPcmSource {
     remaining_frames: Option<u64>,
 }
 
-type StagedPcmEntry = (u64, StagedPcmSource);
-
-/// 下一首预备态完全独立于当前 Direct producer。
-/// 队列编辑只会在后台准备/替换这里的 candidate；producer 仅在自然边界消费。
-struct DirectPcmStaging {
-    epoch: AtomicU64,
-    candidate: Mutex<Option<StagedPcmEntry>>,
-}
-
-impl DirectPcmStaging {
-    fn new() -> Self {
-        Self {
-            epoch: AtomicU64::new(0),
-            candidate: Mutex::new(None),
-        }
-    }
-
-    fn stage(
-        &self,
-        path: &Path,
-        current_format: DirectPcmFormat,
-        require_diretta_integer: bool,
-        duration_micros: u64,
-        generation: u64,
-        start_frame75: Option<u64>,
-        end_frame75: Option<u64>,
-    ) -> Result<bool> {
-        // 每次新预载先使旧 generation 失效；慢 I/O/解码发生在调用线程，不进入 producer。
-        let epoch = self.epoch.fetch_add(1, Ordering::AcqRel).wrapping_add(1);
-        let candidate = prepare_staged_pcm_source(
-            path,
-            current_format,
-            require_diretta_integer,
-            duration_micros,
-            generation,
-            start_frame75,
-            end_frame75,
-        )?;
-        ensure!(
-            !require_diretta_integer || diretta_integer_source(candidate.format),
-            "Diretta Source Direct 需要可输出的 integer PCM"
-        );
-        if self.epoch.load(Ordering::Acquire) != epoch {
-            return Ok(false);
-        }
-        let previous = {
-            let mut slot = self
-                .candidate
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            if self.epoch.load(Ordering::Acquire) != epoch {
-                return Ok(false);
-            }
-            slot.replace((epoch, candidate))
-        };
-        // decoder/frame 的析构也留在后台调用线程，绝不占用当前 producer。
-        drop(previous);
-        Ok(true)
-    }
-
-    fn cancel(&self) {
-        self.epoch.fetch_add(1, Ordering::AcqRel);
-        let previous = self
-            .candidate
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .take();
-        drop(previous);
-    }
-
-    /// 只允许在当前音源自然结束的边界调用。
-    fn take_current(&self) -> Option<StagedPcmEntry> {
-        let epoch = self.epoch.load(Ordering::Acquire);
-        let entry = self
-            .candidate
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .take();
-        match entry {
-            Some((entry_epoch, candidate)) if entry_epoch == epoch => {
-                Some((entry_epoch, candidate))
-            }
-            _ => None,
-        }
-    }
-
-    /// 边界处 slot 暂不可写时，把仍有效的 candidate 放回等待下一轮。
-    fn restore(&self, entry: StagedPcmEntry) {
-        if self.epoch.load(Ordering::Acquire) != entry.0 {
-            return;
-        }
-        let mut slot = self
-            .candidate
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if self.epoch.load(Ordering::Acquire) == entry.0 && slot.is_none() {
-            *slot = Some(entry);
-        }
-    }
-}
-
 fn prepare_staged_pcm_source(
     path: &Path,
     current_format: DirectPcmFormat,
@@ -1739,69 +1634,6 @@ fn install_staged_pcm_slot(
     Ok((staged.decoder, staged.format, staged.remaining_frames))
 }
 
-fn replace_pcm_ring(
-    path: &Path,
-    ring: &DirectPcmRing,
-    current_format: DirectPcmFormat,
-    require_diretta_integer: bool,
-) -> Result<(DirectPcmDecoder, DirectPcmFormat)> {
-    let mut decoder = if require_diretta_integer {
-        DirectPcmDecoder::open_diretta(path)?
-    } else {
-        DirectPcmDecoder::open_local(path)?
-    };
-    let mut prepared = DirectPcmFrame::new()?;
-    ensure!(
-        decoder.read_frame(&mut prepared)?,
-        "Source Direct handoff 音源没有可播放 PCM frame"
-    );
-    let new_format = prepared.format()?;
-    ensure!(
-        same_pcm_transport(current_format, new_format),
-        "[Direct] 新音源 PCM wire format 与当前 Diretta connection 不一致"
-    );
-    ensure!(
-        !require_diretta_integer || diretta_integer_source(new_format),
-        "Diretta Source Direct 需要可输出的 integer PCM"
-    );
-
-    if new_format.memory_path.needs_repack() {
-        let max_samples_per_channel = decoder
-            .frame_samples_hint()
-            .max(prepared.samples_per_channel());
-        let max_samples = max_samples_per_channel
-            .checked_mul(usize::from(new_format.channels))
-            .context("Source Direct handoff repack 预分配长度溢出")?;
-        prepared.preallocate_repack(new_format.sample_format, max_samples)?;
-        prepared.repack_planar(new_format.sample_format, prepared.sample_offset)?;
-    }
-
-    ring.reset_for_transition();
-    let first_slot = &ring.slots[0];
-    first_slot.state.store(SLOT_FILLING, Ordering::Relaxed);
-    let first_frame = unsafe { &mut *first_slot.frame.get() }.writable(DirectPcmFrame::new)?;
-    std::mem::swap(first_frame, &mut prepared);
-    if new_format.memory_path.needs_repack() {
-        let max_samples_per_channel = decoder
-            .frame_samples_hint()
-            .max(first_frame.samples_per_channel());
-        let max_samples = max_samples_per_channel
-            .checked_mul(usize::from(new_format.channels))
-            .context("Source Direct handoff slot 预分配长度溢出")?;
-        for slot in ring.slots.iter().skip(1) {
-            let frame = unsafe { &mut *slot.frame.get() }.writable(DirectPcmFrame::new)?;
-            frame.preallocate_repack(new_format.sample_format, max_samples)?;
-        }
-    }
-    ring.publish_payload(first_slot, first_frame)?;
-    ring.exact_integer.store(
-        exact_integer_source(&decoder, new_format),
-        Ordering::Release,
-    );
-    first_slot.state.store(SLOT_READY, Ordering::Release);
-    Ok((decoder, new_format))
-}
-
 #[derive(Clone)]
 pub struct DirectPcmMonitor {
     ring: Arc<DirectPcmRing>,
@@ -1842,7 +1674,7 @@ impl DirectPcmMonitor {
 
 #[derive(Clone)]
 pub struct DirectPcmStageHandle {
-    staging: Arc<DirectPcmStaging>,
+    staging: Arc<DirectStaging<StagedPcmSource>>,
     format: DirectPcmFormat,
     require_diretta_integer: bool,
 }
@@ -1863,15 +1695,22 @@ impl DirectPcmStageHandle {
         let duration_micros = (duration_secs * 1_000_000.0)
             .round()
             .clamp(0.0, u64::MAX as f64) as u64;
-        self.staging.stage(
-            path,
-            self.format,
-            self.require_diretta_integer,
-            duration_micros,
-            generation,
-            start_frame75,
-            end_frame75,
-        )
+        self.staging.stage(|| {
+            let candidate = prepare_staged_pcm_source(
+                path,
+                self.format,
+                self.require_diretta_integer,
+                duration_micros,
+                generation,
+                start_frame75,
+                end_frame75,
+            )?;
+            ensure!(
+                !self.require_diretta_integer || diretta_integer_source(candidate.format),
+                "Diretta Source Direct 需要可输出的 integer PCM"
+            );
+            Ok(candidate)
+        })
     }
 
     pub fn cancel(&self) {
@@ -1883,7 +1722,7 @@ pub struct DirectPcmSource {
     ring: Arc<DirectPcmRing>,
     format: DirectPcmFormat,
     control_tx: mpsc::Sender<DirectPcmCommand>,
-    staging: Arc<DirectPcmStaging>,
+    staging: Arc<DirectStaging<StagedPcmSource>>,
     producer: Option<JoinHandle<()>>,
 }
 
@@ -1972,7 +1811,7 @@ impl DirectPcmSource {
         first_slot.state.store(SLOT_READY, Ordering::Release);
 
         let (control_tx, control_rx) = mpsc::channel();
-        let staging = Arc::new(DirectPcmStaging::new());
+        let staging = Arc::new(DirectStaging::new());
         let producer_ring = Arc::clone(&ring);
         let producer_staging = Arc::clone(&staging);
         let producer = thread::Builder::new()
@@ -2035,32 +1874,6 @@ impl DirectPcmSource {
                                 }
                             }
                             next_slot = 1 % producer_ring.slots.len();
-                            continue;
-                        }
-                        Ok(DirectPcmCommand::ReplaceLocal {
-                            path,
-                            require_diretta_integer,
-                            response,
-                        }) => {
-                            let result = replace_pcm_ring(
-                                &path,
-                                &producer_ring,
-                                active_format,
-                                require_diretta_integer,
-                            );
-                            match result {
-                                Ok((new_decoder, new_format)) => {
-                                    decoder = new_decoder;
-                                    active_format = new_format;
-                                    remaining_frames = None;
-                                    producer_staging.cancel();
-                                    let _ = response.send(Ok(new_format));
-                                    next_slot = 1 % producer_ring.slots.len();
-                                }
-                                Err(error) => {
-                                    let _ = response.send(Err(error));
-                                }
-                            }
                             continue;
                         }
                         Err(mpsc::TryRecvError::Disconnected) => return,
@@ -2129,28 +1942,12 @@ impl DirectPcmSource {
                                 return;
                             }
                         };
-                    if remaining_frames == Some(0) {
-                        if let Some(entry) = producer_staging.take_current() {
-                            match install_staged_pcm_slot(entry.1, &producer_ring, slot) {
-                                Ok((new_decoder, new_format, new_remaining)) => {
-                                    decoder = new_decoder;
-                                    active_format = new_format;
-                                    remaining_frames = new_remaining;
-                                    producer_ring.finished.store(false, Ordering::Release);
-                                    next_slot = (next_slot + 1) % producer_ring.slots.len();
-                                }
-                                Err(_) => {
-                                    slot.state.store(SLOT_FREE, Ordering::Release);
-                                    producer_ring.failed.store(true, Ordering::Release);
-                                }
-                            }
-                        } else {
-                            slot.state.store(SLOT_FREE, Ordering::Release);
-                            producer_ring.finished.store(true, Ordering::Release);
-                        }
-                        continue;
-                    }
-                    match decoder.read_frame(frame) {
+                    let decoded = if remaining_frames == Some(0) {
+                        Ok(false)
+                    } else {
+                        decoder.read_frame(frame)
+                    };
+                    match decoded {
                         Ok(true) => {
                             let frame_format = match frame.format() {
                                 Ok(value) => value,
@@ -2327,34 +2124,6 @@ impl DirectPcmSource {
             .recv()
             .context("等待 Source Direct PCM CUE seek 结果失败")?
     }
-
-    fn replace_local_with_policy(
-        &mut self,
-        path: &Path,
-        require_diretta_integer: bool,
-    ) -> Result<DirectPcmFormat> {
-        let (response_tx, response_rx) = mpsc::sync_channel(0);
-        self.control_tx
-            .send(DirectPcmCommand::ReplaceLocal {
-                path: path.to_owned(),
-                require_diretta_integer,
-                response: response_tx,
-            })
-            .context("提交 Source Direct PCM handoff 失败")?;
-        let format = response_rx
-            .recv()
-            .context("等待 Source Direct PCM handoff 结果失败")??;
-        self.format = format;
-        Ok(format)
-    }
-
-    pub fn replace_local_while_paused(&mut self, path: &Path) -> Result<DirectPcmFormat> {
-        self.replace_local_with_policy(path, false)
-    }
-
-    pub fn replace_local_diretta_while_paused(&mut self, path: &Path) -> Result<DirectPcmFormat> {
-        self.replace_local_with_policy(path, true)
-    }
 }
 
 /// # Safety
@@ -2439,6 +2208,8 @@ fn ffmpeg_error(code: i32, action: &str) -> anyhow::Error {
 
 #[cfg(test)]
 mod tests {
+    const WAVPACK16: &str = "d3Zwa2YAAAAQBAAACAAAAAAAAAAIAAAAMRi8BMKPq/ECAVdWAwAEBJzucu4A/mr9BQZSBlIGfgaWA5YCUgOKFgAA///+/2Gq/v/f/0/+3W/9/7v9/9+X/v/9/5jz+//3Sfj/9x9z+P/3/4N2AwBBUEVUQUdFWNAHAAA8AAAAAQAAAAAAAKAAAAAAAAAAAAwAAAAAAAAAZW5jb2RlcgBMYXZmNjIuMy4xMDBBUEVUQUdFWNAHAAA8AAAAAQAAAAAAAIAAAAAAAAAAAA==";
+
     use std::fs;
     use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -2596,7 +2367,7 @@ mod tests {
     }
 
     #[test]
-    fn diretta_lossy_staging_and_handoff_preserve_pcm_wire_format() {
+    fn diretta_lossy_staging_preserves_pcm_wire_format() {
         let mp3 = TempAudioFile::from_bytes(
             "mp3",
             include_bytes!("../tests/fixtures/lossy-stereo-44100.mp3"),
@@ -2606,19 +2377,13 @@ mod tests {
             include_bytes!("../tests/fixtures/lossy-stereo-44100.m4a"),
         );
         for fixture in [&mp3, &aac] {
-            let (mut source, _) =
-                DirectPcmSource::open_diretta_local_at(&fixture.path, 0.0).unwrap();
+            let (source, _) = DirectPcmSource::open_diretta_local_at(&fixture.path, 0.0).unwrap();
             let format = source.format();
             let stage = source.diretta_stage_handle();
             assert!(stage
                 .stage_local(&fixture.path, 0.25, 1, None, None)
                 .unwrap());
-            assert_eq!(
-                source
-                    .replace_local_diretta_while_paused(&fixture.path)
-                    .unwrap(),
-                format
-            );
+            assert_eq!(source.staging.take_current().unwrap().1.format, format);
             assert!(source.diretta_integer_source());
             assert!(!source.exact_integer_source());
         }
@@ -2703,12 +2468,6 @@ mod tests {
 
         source.seek_segment_while_paused(1, Some(2), 0.0).unwrap();
         let expected: Vec<i32> = cue.iter().map(|&s| i32::from(s) << 16).collect();
-        assert_eq!(read_wire(&source, expected.len()), expected);
-
-        source
-            .replace_local_diretta_while_paused(&next.path)
-            .unwrap();
-        let expected: Vec<i32> = next_samples.iter().map(|&s| i32::from(s) << 16).collect();
         assert_eq!(read_wire(&source, expected.len()), expected);
     }
 
@@ -2968,7 +2727,6 @@ mod tests {
     #[test]
     fn alac_and_wavpack_16_are_bit_perfect_after_planar_repack() {
         const ALAC16: &str = "AAAAHGZ0eXBNNEEgAAACAE00QSBpc29taXNvMgAAAAhmcmVlAAAAMG1kYXQgABIAAAARAAD//5+OYHP//gACAAAAVVJkrZ3/8gAOCAH4AOphFaHAAAACqm1vb3YAAABsbXZoZAAAAAAAAAAAAAAAAAAAA+gAAAABAAEAAAEAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAHVdHJhawAAAFx0a2hkAAAAAwAAAAAAAAAAAAAAAQAAAAAAAAABAAAAAAAAAAAAAAABAQAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAJGVkdHMAAAAcZWxzdAAAAAAAAAABAAAAAQAAAAAAAQAAAAABTW1kaWEAAAAgbWRoZAAAAAAAAAAAAAAAAAAArEQAAAAIVcQAAAAAAC1oZGxyAAAAAAAAAABzb3VuAAAAAAAAAAAAAAAAU291bmRIYW5kbGVyAAAAAPhtaW5mAAAAEHNtaGQAAAAAAAAAAAAAACRkaW5mAAAAHGRyZWYAAAAAAAAAAQAAAAx1cmwgAAAAAQAAALxzdGJsAAAAWHN0c2QAAAAAAAAAAQAAAEhhbGFjAAAAAAAAAAEAAAAAAAAAAAACABAAAAAArEQAAAAAACRhbGFjAAAAAAAAEAAAECgKDgIAAAAAQAQAFYiAAACsRAAAABhzdHRzAAAAAAAAAAEAAAABAAAACAAAABxzdHNjAAAAAAAAAAEAAAABAAAAAQAAAAEAAAAUc3RzegAAAAAAAAAoAAAAAQAAABRzdGNvAAAAAAAAAAEAAAAsAAAAYXVkdGEAAABZbWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAbWRpcmFwcGwAAAAAAAAAAAAAAAAsaWxzdAAAACSpdG9vAAAAHGRhdGEAAAABAAAAAExhdmY2Mi4zLjEwMA==";
-        const WAVPACK16: &str = "d3Zwa2YAAAAQBAAACAAAAAAAAAAIAAAAMRi8BMKPq/ECAVdWAwAEBJzucu4A/mr9BQZSBlIGfgaWA5YCUgOKFgAA///+/2Gq/v/f/0/+3W/9/7v9/9+X/v/9/5jz+//3Sfj/9x9z+P/3/4N2AwBBUEVUQUdFWNAHAAA8AAAAAQAAAAAAAKAAAAAAAAAAAAwAAAAAAAAAZW5jb2RlcgBMYXZmNjIuMy4xMDBBUEVUQUdFWNAHAAA8AAAAAQAAAAAAAIAAAAAAAAAAAA==";
         let expected = [
             -32768_i16, 32767, -12345, 12345, -1, 1, 0, 42, -22222, 22222, -7, 7, 1024, -1024,
             30000, -30000,
@@ -3115,7 +2873,6 @@ mod tests {
 
     #[test]
     fn planar_source_preallocates_repack_slots_and_callback_borrows_the_same_buffer() {
-        const WAVPACK16: &str = "d3Zwa2YAAAAQBAAACAAAAAAAAAAIAAAAMRi8BMKPq/ECAVdWAwAEBJzucu4A/mr9BQZSBlIGfgaWA5YCUgOKFgAA///+/2Gq/v/f/0/+3W/9/7v9/9+X/v/9/5jz+//3Sfj/9x9z+P/3/4N2AwBBUEVUQUdFWNAHAAA8AAAAAQAAAAAAAKAAAAAAAAAAAAwAAAAAAAAAZW5jb2RlcgBMYXZmNjIuMy4xMDBBUEVUQUdFWNAHAAA8AAAAAQAAAAAAAIAAAAAAAAAAAA==";
         let encoded = base64::engine::general_purpose::STANDARD
             .decode(WAVPACK16)
             .expect("解码 WavPack fixture 失败");
@@ -3305,63 +3062,17 @@ mod tests {
     }
 
     #[test]
-    fn same_wire_format_handoff_keeps_callback_context_across_packed_and_planar_pcm() {
-        const WAVPACK16: &str = "d3Zwa2YAAAAQBAAACAAAAAAAAAAIAAAAMRi8BMKPq/ECAVdWAwAEBJzucu4A/mr9BQZSBlIGfgaWA5YCUgOKFgAA///+/2Gq/v/f/0/+3W/9/7v9/9+X/v/9/5jz+//3Sfj/9x9z+P/3/4N2AwBBUEVUQUdFWNAHAAA8AAAAAQAAAAAAAKAAAAAAAAAAAAwAAAAAAAAAZW5jb2RlcgBMYXZmNjIuMy4xMDBBUEVUQUdFWNAHAAA8AAAAAQAAAAAAAIAAAAAAAAAAAA==";
-        let initial_samples = [100_i16, -100, 200, -200, 300, -300, 400, -400];
-        let initial_pcm: Vec<u8> = initial_samples
-            .iter()
-            .flat_map(|sample| sample.to_le_bytes())
-            .collect();
-        let initial = TempAudioFile::wav(44_100, 16, &initial_pcm);
-        let replacement_bytes = base64::engine::general_purpose::STANDARD
-            .decode(WAVPACK16)
-            .expect("解码 WavPack handoff fixture 失败");
-        let replacement = TempAudioFile::from_bytes("wv", &replacement_bytes);
-        let expected = [
-            -32768_i16, 32767, -12345, 12345, -1, 1, 0, 42, -22222, 22222, -7, 7, 1024, -1024,
-            30000, -30000,
-        ];
-        let expected_bytes: Vec<u8> = expected
-            .iter()
-            .flat_map(|sample| sample.to_le_bytes())
-            .collect();
-
-        let mut source = DirectPcmSource::open_local(&initial.path).unwrap();
-        let context = source.callback_context();
-        assert_eq!(
-            source.format().memory_path,
-            DirectPcmMemoryPath::ZeroCopyPacked
-        );
-        let new_format = source
-            .replace_local_while_paused(&replacement.path)
-            .unwrap();
-        assert_eq!(source.callback_context(), context);
-        assert_eq!(new_format.sample_rate, 44_100);
-        assert_eq!(new_format.channels, 2);
-        assert_eq!(new_format.storage_bits, 16);
-        assert_eq!(
-            new_format.memory_path,
-            DirectPcmMemoryPath::BitPerfectRepack
-        );
-
-        let mut data = ptr::null();
-        let mut len = 0_usize;
-        assert!(unsafe { direct_pcm_next_block(source.callback_context(), &mut data, &mut len) });
-        assert_eq!(unsafe { slice::from_raw_parts(data, len) }, expected_bytes);
-        unsafe { direct_pcm_release_block(source.callback_context()) };
-    }
-
-    #[test]
-    fn incompatible_pcm_handoff_fails_before_replacing_the_current_ring() {
+    fn incompatible_pcm_staging_leaves_the_current_ring_intact() {
         let initial_pcm = vec![0_u8; 64 * 4];
         let initial = TempAudioFile::wav(44_100, 16, &initial_pcm);
         let incompatible = TempAudioFile::wav(48_000, 16, &initial_pcm);
-        let mut source = DirectPcmSource::open_local(&initial.path).unwrap();
+        let source = DirectPcmSource::open_local(&initial.path).unwrap();
         let context = source.callback_context();
         let format = source.format();
 
         let error = source
-            .replace_local_while_paused(&incompatible.path)
+            .stage_handle()
+            .stage_local(&incompatible.path, 1.0, 1, None, None)
             .unwrap_err();
         assert!(error.to_string().contains("wire format"));
         assert_eq!(source.callback_context(), context);
@@ -3370,22 +3081,29 @@ mod tests {
     }
 
     #[test]
-    fn staged_pcm_handoff_is_sample_contiguous_and_marks_the_exact_boundary() {
+    fn staged_packed_to_planar_pcm_is_sample_contiguous_at_the_exact_boundary() {
         let first_samples = [-300_i16, 300, -200, 200, -100, 100, -1, 1];
-        let second_samples = [11_i16, -11, 22, -22, 33, -33, 44, -44];
         let first_pcm: Vec<u8> = first_samples
             .iter()
             .flat_map(|sample| sample.to_le_bytes())
             .collect();
+        let second_samples = [
+            -32768_i16, 32767, -12345, 12345, -1, 1, 0, 42, -22222, 22222, -7, 7, 1024, -1024,
+            30000, -30000,
+        ];
         let second_pcm: Vec<u8> = second_samples
             .iter()
             .flat_map(|sample| sample.to_le_bytes())
             .collect();
         let first = TempAudioFile::wav(44_100, 16, &first_pcm);
-        let second = TempAudioFile::wav(44_100, 16, &second_pcm);
+        let second_bytes = base64::engine::general_purpose::STANDARD
+            .decode(WAVPACK16)
+            .expect("解码 WavPack staging fixture 失败");
+        let second = TempAudioFile::from_bytes("wv", &second_bytes);
         let source = DirectPcmSource::open_local(&first.path).unwrap();
         source.set_duration(1.0);
         let monitor = source.monitor();
+        let context = source.callback_context();
         source
             .stage_handle()
             .stage_local(&second.path, 2.0, 7, None, None)
@@ -3409,6 +3127,7 @@ mod tests {
         let mut expected = first_pcm;
         expected.extend_from_slice(&second_pcm);
         assert_eq!(collected, expected);
+        assert_eq!(source.callback_context(), context);
         assert_eq!(monitor.transition_count(), 1);
         assert_eq!(monitor.boundary_generation(), 7);
         assert_eq!(monitor.duration(), 2.0);

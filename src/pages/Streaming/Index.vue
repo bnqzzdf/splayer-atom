@@ -225,12 +225,10 @@ const handleMoreMenu = (key: string): void => {
     </div>
     <!-- 子路由 -->
     <div v-else class="flex-1 min-h-0">
-      <router-view v-slot="{ Component }">
-        <KeepAlive
-          :max="4"
-          :include="['StreamingSongs', 'StreamingAlbums', 'StreamingArtists', 'StreamingPlaylists']"
-        >
-          <component :is="Component" />
+      <router-view v-slot="{ Component, route: tabRoute }">
+        <KeepAlive :max="4" :include="['StreamingSongs', 'StreamingLibraryGrid']">
+          <!-- 三个封面页共用组件，按路由保留各自的滚动状态。 -->
+          <component :is="Component" :key="tabRoute.name ?? undefined" />
         </KeepAlive>
       </router-view>
     </div>

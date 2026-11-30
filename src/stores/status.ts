@@ -9,7 +9,6 @@ import type {
 import type { Platform } from "@shared/types/platform";
 import type { ContentScope } from "@/types/collection";
 export type { RepeatMode, ShuffleMode } from "@shared/types/player";
-export type { SortField, SortOrder } from "@/types/list";
 import * as queue from "./queue";
 
 export const useStatusStore = defineStore(

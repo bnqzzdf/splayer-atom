@@ -13,7 +13,6 @@ import { useMediaStore } from "@/stores/media";
 import * as queue from "@/stores/queue";
 
 let pendingCover: HTMLImageElement | null = null;
-let stopContextWatch: (() => void) | null = null;
 
 /** 提前解码封面图片，仅利用 Chromium 渲染引擎缓存。 */
 const preloadCover = async (url: string): Promise<void> => {
@@ -33,7 +32,7 @@ const preloadCover = async (url: string): Promise<void> => {
 };
 
 /** 作废 renderer 展示资源预载。 */
-export const invalidateNextTrackPreload = (): void => {
+const invalidateNextTrackPreload = (): void => {
   if (pendingCover) {
     pendingCover.src = "";
     pendingCover = null;
@@ -75,10 +74,9 @@ export const scheduleNextTrackPreload = (): void => {
 
 /** 安装展示资源预载上下文监听。 */
 export const installNextTrackPreloadWatchers = (): void => {
-  if (stopContextWatch) return;
   const settings = useSettingsStore();
   const status = useStatusStore();
-  stopContextWatch = watch(
+  watch(
     () => [
       settings.system.player.preloadNextTrack,
       settings.system.player.fuckDjMode,
@@ -100,11 +98,4 @@ export const installNextTrackPreloadWatchers = (): void => {
     scheduleNextTrackPreload,
     { flush: "post" },
   );
-};
-
-/** 清理展示资源预载上下文监听。 */
-export const disposeNextTrackPreload = (): void => {
-  stopContextWatch?.();
-  stopContextWatch = null;
-  invalidateNextTrackPreload();
 };

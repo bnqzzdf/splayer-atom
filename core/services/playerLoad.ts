@@ -6,7 +6,13 @@ import {
 } from "@main/atom/directInput";
 import { ErrorCode } from "@shared/types/errors";
 import type { LyricFormat } from "@shared/types/lyrics";
-import type { IpcResponse, LoadOptions, LoadResult, MediaInfo } from "@shared/types/player";
+import type {
+  AudioQuality,
+  IpcResponse,
+  LoadOptions,
+  LoadResult,
+  MediaInfo,
+} from "@shared/types/player";
 import type { JsMusicMetadata } from "@splayer/audio-engine";
 import { getPlayer } from "@main/services/engine";
 import { beginCorePlayStats } from "@main/services/headlessPlayStats";
@@ -37,13 +43,7 @@ export const nextPlayerLoadSeq = (): number => ++loadSeq;
 /** 判断异步结果是否仍属于当前播放 generation。 */
 export const isCurrentPlayerLoadSeq = (seq: number): boolean => seq === loadSeq;
 
-/** 把 native 本地 metadata 投影为可补齐轻量 Track 的展示字段，不建立新的 library authority。 */
-export const localMediaInfoFromNativeMetadata = (meta: JsMusicMetadata): MediaInfo => ({
-  title: meta.title,
-  artists: parseArtists(meta.artist ?? ""),
-  album: parseAlbum(meta.album ?? ""),
-  duration: toMs(meta.duration),
-  cover: toCacheUrl(meta.cover),
+export const trackDetailFromNativeMetadata = (meta: JsMusicMetadata) => ({
   quality: {
     sampleRate: meta.originalSampleRate,
     channels: meta.channels,
@@ -51,6 +51,24 @@ export const localMediaInfoFromNativeMetadata = (meta: JsMusicMetadata): MediaIn
     bitRate: meta.bitRate,
     codec: meta.codec,
   },
+  embeddedLyric: meta.embeddedLyric,
+  externalLyrics: meta.externalLyrics.map((item) => ({
+    path: item.path,
+    format: item.format as LyricFormat,
+  })),
+});
+
+/** 把 native 本地 metadata 投影为可补齐轻量 Track 的展示字段，不建立新的 library authority。 */
+export const localMediaInfoFromNativeMetadata = (
+  meta: JsMusicMetadata,
+  quality: AudioQuality,
+): MediaInfo => ({
+  title: meta.title,
+  artists: parseArtists(meta.artist ?? ""),
+  album: parseAlbum(meta.album ?? ""),
+  duration: toMs(meta.duration),
+  cover: toCacheUrl(meta.cover),
+  quality,
 });
 
 /** 判断原生错误是否为设备错误。 */
@@ -162,22 +180,10 @@ export const loadPlayerSource = async (
       listenbrainz.onTrackLoaded(authoritative, durationMs, autoPlay);
     }
 
-    const quality = {
-      sampleRate: meta.originalSampleRate,
-      channels: meta.channels,
-      bitsPerSample: meta.bitsPerSample,
-      bitRate: meta.bitRate,
-      codec: meta.codec,
-    };
+    const detail = trackDetailFromNativeMetadata(meta);
+    const { quality } = detail;
     const data: LoadResult = {
-      detail: {
-        quality,
-        embeddedLyric: meta.embeddedLyric,
-        externalLyrics: meta.externalLyrics.map((item) => ({
-          path: item.path,
-          format: item.format as LyricFormat,
-        })),
-      },
+      detail,
       mediaInfo: {
         title: isRemote ? displayTitle : meta.title || displayTitle,
         artists: isRemote ? authoritative?.artists : parseArtists(meta.artist ?? ""),

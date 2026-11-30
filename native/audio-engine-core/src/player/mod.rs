@@ -11,7 +11,7 @@ use crate::audio_output::{AudioOutput, OutputFailureCallback};
 use crate::decoder;
 use crate::direct_runtime::DirectStageHandle;
 use crate::direct_runtime::{DirectMonitor, DirectPlayback};
-use crate::equalizer::{Equalizer, EQ_BAND_COUNT};
+use crate::equalizer::Equalizer;
 use crate::playback::PlaybackHandle;
 use crate::shared::Shared;
 use crate::tempo::StretchProcessor;
@@ -732,11 +732,6 @@ impl InnerPlayer {
         Ok(())
     }
 
-    /// 获取所有频段当前增益（dB）
-    pub fn equalizer_bands(&self) -> [f32; EQ_BAND_COUNT] {
-        self.equalizer.lock().band_gains_db()
-    }
-
     /// 设置前级增益（dB，自动 clamp 到 ±12）
     pub fn set_preamp_gain(&mut self, db: f32) -> Result<()> {
         if db.abs() > f32::EPSILON {
@@ -744,11 +739,6 @@ impl InnerPlayer {
         }
         self.equalizer.lock().set_preamp_db(db);
         Ok(())
-    }
-
-    /// 获取前级增益（dB）
-    pub fn preamp_gain(&self) -> f32 {
-        self.equalizer.lock().preamp_db()
     }
 
     /// 设置播放速度（自动 clamp 到 [0.5, 2.0]）
@@ -811,11 +801,6 @@ impl InnerPlayer {
         self.tempo.lock().speed()
     }
 
-    /// 获取当前音调（半音）
-    pub fn pitch(&self) -> i8 {
-        self.tempo.lock().pitch()
-    }
-
     /// 获取"音调同步"开关
     pub fn pitch_sync(&self) -> bool {
         self.tempo.lock().pitch_sync()
@@ -825,6 +810,7 @@ impl InnerPlayer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::equalizer::EQ_BAND_COUNT;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[test]

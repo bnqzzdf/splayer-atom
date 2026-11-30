@@ -64,8 +64,3 @@ export const onCorePlayerState = (state: PlayerState): void => {
 export const onCorePlayerEnded = (): void => {
   finalize();
 };
-
-/** Core 停止前刷出最后一段有效播放统计。 */
-export const shutdownCorePlayStats = (): void => {
-  finalize();
-};

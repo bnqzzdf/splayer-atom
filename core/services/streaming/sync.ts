@@ -1,9 +1,12 @@
 import type { StreamingRuntimeConfig } from "@shared/types/streaming";
 import { isDbOpen } from "@main/database";
-import { upsertTracks, deleteStaleTracks } from "@main/database/streaming/tracks";
-import { upsertAlbums, deleteStaleAlbums } from "@main/database/streaming/albums";
-import { upsertArtists, deleteStaleArtists } from "@main/database/streaming/artists";
-import { deleteStalePlaylists, upsertPlaylists } from "@main/database/streaming/playlists";
+import {
+  deleteStaleLibrary,
+  upsertAlbums,
+  upsertArtists,
+  upsertPlaylists,
+  upsertTracks,
+} from "@main/database/streaming";
 import { streamingLog } from "@main/utils/logger";
 import { publishCoreControlEvent } from "@main/services/coreControlEvents";
 import type { StreamingAdapter } from "./adapters/types";
@@ -44,14 +47,7 @@ const syncServer = async (
         limit,
       });
       if (cancelledServers.has(config.id)) return false;
-      upsertTracks(
-        songs.map((track) => ({
-          serverId: config.id,
-          remoteId: track.originalId!,
-          track,
-          generation,
-        })),
-      );
+      upsertTracks(config.id, generation, songs);
       songCount += songs.length;
       if (firstBatch) {
         firstBatch = false;
@@ -68,35 +64,20 @@ const syncServer = async (
         limit: SONG_BATCH_SIZE,
       });
       if (cancelledServers.has(config.id)) return false;
-      upsertAlbums(
-        albums.flatMap((album) =>
-          album.id ? [{ serverId: config.id, remoteId: album.id, album, generation }] : [],
-        ),
-      );
+      upsertAlbums(config.id, generation, albums);
       albumCount += albums.length;
       if (albums.length < SONG_BATCH_SIZE) break;
     }
 
     const artists = await adapter.listArtists(config);
     if (cancelledServers.has(config.id)) return false;
-    upsertArtists(
-      artists.flatMap((artist) =>
-        artist.id ? [{ serverId: config.id, remoteId: artist.id, artist, generation }] : [],
-      ),
-    );
+    upsertArtists(config.id, generation, artists);
 
     const playlists = await adapter.listPlaylists(config);
     if (cancelledServers.has(config.id)) return false;
-    upsertPlaylists(
-      playlists.flatMap((playlist) =>
-        playlist.id ? [{ serverId: config.id, remoteId: playlist.id, playlist, generation }] : [],
-      ),
-    );
+    upsertPlaylists(config.id, generation, playlists);
 
-    deleteStaleTracks(config.id, generation);
-    deleteStaleAlbums(config.id, generation);
-    deleteStaleArtists(config.id, generation);
-    deleteStalePlaylists(config.id, generation);
+    deleteStaleLibrary(config.id, generation);
     notifyLibraryUpdated(config.id);
     streamingLog.info(
       `${config.type} 媒体库同步完成 [${config.name}]: 歌曲 ${songCount}，专辑 ${albumCount}，歌手 ${artists.length}，歌单 ${playlists.length}`,

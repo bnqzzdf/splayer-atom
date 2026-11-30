@@ -295,8 +295,7 @@ export interface IpcResponse<T = void> {
   error?: string;
 }
 
-/** Diretta 下一首 staging 结果 */
-export interface DirectStageResult {
+export interface PlaybackStageResult {
   staged: boolean;
   /** 本地音源提前探测到的 detail；只读 metadata，不进入 normal playback pipeline */
   detail?: TrackDetail;

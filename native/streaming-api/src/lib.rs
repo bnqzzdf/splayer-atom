@@ -8,6 +8,7 @@ pub mod provider;
 pub mod qobuz;
 pub mod tidal;
 
+mod catalog_params;
 mod napi;
 
 pub use error::StreamingError;

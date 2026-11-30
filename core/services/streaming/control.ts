@@ -25,7 +25,8 @@ import {
   testStreamingConnection,
   withStreamingAdapter,
 } from "./connection";
-import { deleteLibraryByServer, getLibrarySnapshot, searchLibrary } from "./library";
+import { deleteLibraryByServer } from "@main/database/streaming";
+import { getLibrarySnapshot, searchLibrary } from "./library";
 import { cancelStreamingSync, queueStreamingSync } from "./sync";
 import { publishCoreControlEvent } from "@main/services/coreControlEvents";
 

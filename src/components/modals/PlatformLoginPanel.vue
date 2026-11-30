@@ -12,9 +12,9 @@ import QrLoginPanel from "@/components/modals/QrLoginPanel.vue";
 import LoginCookieDialog from "@/components/modals/LoginCookieDialog.vue";
 import { toast } from "@/composables/useToast";
 import { useProviderSessionsStore } from "@/stores/providerSessions";
-import { useUserStore } from "@/stores/user";
-import { getPlatformAccountAdapter, type QrLoginAdapter } from "@/apis/login/platform";
-import type { Platform, PlatformProfile } from "@shared/types/platform";
+import { usePlatformAccount } from "@/composables/usePlatformAccount";
+import { getPlatformAccountAdapter } from "@/apis/login/platform";
+import type { Platform } from "@shared/types/platform";
 
 const props = defineProps<{
   platform: Platform;
@@ -25,36 +25,23 @@ const emit = defineEmits<{ success: [] }>();
 
 const { t } = useI18n();
 const providerSessions = useProviderSessionsStore();
-const user = useUserStore();
 
 const adapter = computed(() => getPlatformAccountAdapter(props.platform));
 const platformName = computed(() => adapter.value.displayName);
 
-const profile = ref<PlatformProfile | null>(null);
-const selectedQrKey = ref("");
+const refreshSession = () => providerSessions.refresh().catch(() => {});
+const {
+  profile,
+  selectedQrKey,
+  qrOptions,
+  activeQrAdapter,
+  refreshProfile,
+  syncNeteaseStore,
+  syncAccountProfile,
+} = usePlatformAccount(() => props.platform, adapter, "", "platform-login", refreshSession);
 const cookieOpen = ref(false);
 const confirmOpen = ref(false);
 const loggingOut = ref(false);
-
-/** 扫码方式（QM 有 QQ / 微信两种，其余平台只有一种） */
-const qrOptions = computed(() => adapter.value.qrLoginOptions ?? []);
-const activeQrAdapter = computed<QrLoginAdapter | null>(() => {
-  const options = qrOptions.value;
-  if (options.length > 0) {
-    return (options.find((o) => o.key === selectedQrKey.value) ?? options[0]).adapter;
-  }
-  return adapter.value.qrLogin ?? null;
-});
-
-/** 拉当前账号资料；失败按未登录处理（面板本来就只为登录服务） */
-const refreshProfile = async (): Promise<void> => {
-  try {
-    profile.value = await adapter.value.fetchProfile();
-  } catch (error) {
-    console.warn(`[platform-login] ${props.platform} fetch profile failed`, error);
-    profile.value = null;
-  }
-};
 
 // 只在页签可见时取数：五个平台一起打接口既慢又没必要
 watch(
@@ -73,23 +60,8 @@ watch(
   },
 );
 
-/**
- * 网易的账号态有两处投影：providerSessions（Core 侧）与 user store（头像栏、首页读它）。
- * 登录 / 退出后都要把 store 拉回同步，否则头像栏会停在旧状态。
- */
-const syncNeteaseStore = async (): Promise<void> => {
-  if (props.platform !== "netease") return;
-  try {
-    await user.fetchStatus();
-  } catch (error) {
-    console.warn("[platform-login] netease store sync failed", error);
-  }
-};
-
 const handleQrSuccess = async (): Promise<void> => {
-  await providerSessions.refresh().catch(() => {});
-  await syncNeteaseStore();
-  await refreshProfile();
+  await syncAccountProfile();
   toast.success(
     t("settings.platformLogin.toast.loginSuccess", {
       name: platformName.value,
@@ -101,9 +73,7 @@ const handleQrSuccess = async (): Promise<void> => {
 
 /** 手动 Cookie 成功：提示由 LoginCookieDialog 自己给，这里只同步状态 */
 const handleCookieSuccess = async (): Promise<void> => {
-  await providerSessions.refresh().catch(() => {});
-  await syncNeteaseStore();
-  await refreshProfile();
+  await syncAccountProfile();
   emit("success");
 };
 
@@ -113,7 +83,7 @@ const handleLogout = async (): Promise<void> => {
   try {
     await adapter.value.logout();
     profile.value = null;
-    await providerSessions.refresh().catch(() => {});
+    await refreshSession();
     await syncNeteaseStore();
     toast.success(t("settings.platformLogin.toast.logoutDone", { name: platformName.value }));
     emit("success");

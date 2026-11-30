@@ -5,9 +5,9 @@ import LoginCookieDialog from "@/components/modals/LoginCookieDialog.vue";
 import { toast } from "@/composables/useToast";
 import { providerClient } from "@/core/providerClient";
 import { useProviderSessionsStore } from "@/stores/providerSessions";
-import { useUserStore } from "@/stores/user";
-import { getPlatformAccountAdapter, type QrLoginAdapter } from "@/apis/login/platform";
-import type { Platform, PlatformProfile } from "@shared/types/platform";
+import { usePlatformAccount } from "@/composables/usePlatformAccount";
+import { getPlatformAccountAdapter } from "@/apis/login/platform";
+import type { Platform } from "@shared/types/platform";
 
 /**
  * 在线平台账号行。
@@ -20,7 +20,6 @@ const props = defineProps<{ platform: Platform }>();
 
 const { t } = useI18n();
 const providerSessions = useProviderSessionsStore();
-const user = useUserStore();
 
 const isStreaming = computed(() => props.platform === "qobuz" || props.platform === "tidal");
 /**
@@ -54,19 +53,6 @@ const refreshSession = async (): Promise<void> => {
   }
 };
 
-/**
- * 网易的账号态有两处投影：providerSessions（Core 侧）与 user store（头像栏、首页读它）。
- * 扫码 / Cookie 登录与退出都要把 store 拉回同步，否则头像栏会停在旧状态。
- */
-const syncNeteaseStore = async (): Promise<void> => {
-  if (props.platform !== "netease") return;
-  try {
-    await user.fetchStatus();
-  } catch (error) {
-    console.warn("[provider-account] netease store sync failed", error);
-  }
-};
-
 /** ---------- 托管式（Qobuz / TIDAL） ---------- */
 const dialogOpen = ref(false);
 const disconnecting = ref(false);
@@ -97,39 +83,22 @@ watch(dialogOpen, (open) => {
   if (!open) void refreshSession();
 });
 
-/** ---------- 账号式（QM / KG） ---------- */
-const profile = ref<PlatformProfile | null>(null);
+const {
+  profile,
+  qrOptions,
+  selectedQrKey,
+  selectedQrOption,
+  activeQrAdapter,
+  refreshProfile,
+  syncNeteaseStore,
+  syncAccountProfile,
+} = usePlatformAccount(() => props.platform, adapter, "qq", "platform-account", refreshSession);
 const qrModalOpen = ref(false);
 const cookieModalOpen = ref(false);
 const confirmOpen = ref(false);
-const selectedQrKey = ref("qq");
-
-const qrOptions = computed(() => adapter.value?.qrLoginOptions ?? []);
-
-const activeQrAdapter = computed<QrLoginAdapter | null>(() => {
-  const options = qrOptions.value;
-  if (options.length > 0) {
-    return (options.find((o) => o.key === selectedQrKey.value) ?? options[0]).adapter;
-  }
-  return adapter.value?.qrLogin ?? null;
-});
-
-const currentQrTitle = computed(() => {
-  const options = qrOptions.value;
-  if (options.length === 0) return "";
-  const hit = options.find((o) => o.key === selectedQrKey.value) ?? options[0];
-  return t(hit.labelKey);
-});
-
-const refreshProfile = async (): Promise<void> => {
-  if (!adapter.value) return;
-  try {
-    profile.value = await adapter.value.fetchProfile();
-  } catch (error) {
-    console.warn(`[platform-account] ${props.platform} fetch profile failed`, error);
-    profile.value = null;
-  }
-};
+const currentQrTitle = computed(() =>
+  selectedQrOption.value ? t(selectedQrOption.value.labelKey) : "",
+);
 
 watch(
   () => `${props.platform}:${String(session.value.authenticated)}`,
@@ -146,9 +115,7 @@ const openQrModal = (key?: string): void => {
 };
 
 const handleQrSuccess = async (): Promise<void> => {
-  await refreshSession();
-  await syncNeteaseStore();
-  await refreshProfile();
+  await syncAccountProfile();
   qrModalOpen.value = false;
   toast.success(
     t("settings.platformLogin.toast.loginSuccess", {
@@ -156,13 +123,6 @@ const handleQrSuccess = async (): Promise<void> => {
       user: profile.value?.nickname || accountName.value,
     }),
   );
-};
-
-/** 手动 Cookie 登录成功：与扫码登录走同一套状态同步 */
-const handleCookieSuccess = async (): Promise<void> => {
-  await refreshSession();
-  await syncNeteaseStore();
-  await refreshProfile();
 };
 
 const handleLogout = async (): Promise<void> => {
@@ -328,7 +288,7 @@ const loggedIn = computed(() =>
     :open="cookieModalOpen"
     :platform="props.platform"
     @update:open="(v: boolean) => (cookieModalOpen = v)"
-    @success="handleCookieSuccess"
+    @success="syncAccountProfile"
   />
 
   <SDialog

@@ -3,7 +3,6 @@
 //! 纯 Rust 移植自 ISO/IEC 14496-3 DST 算术解码规范。
 
 pub const AC_BITS: usize = 8;
-pub const AC_PROBS: usize = 1 << AC_BITS; // 256
 
 /// 算术解码器状态机
 pub struct ArithmeticDecoder<'a> {

@@ -65,13 +65,6 @@ export const upsert = (task: DownloadTask): void => {
     );
 };
 
-/** 按 id 查 */
-export const findById = (taskId: string): DownloadTask | null => {
-  const raw = getDb().prepare("SELECT * FROM download_tasks WHERE task_id = ?").get(taskId) as
-    RawRow | undefined;
-  return raw ? toTask(raw) : null;
-};
-
 /** 列出全部任务，最新在前 */
 export const listAll = (): DownloadTask[] => {
   const rows = getDb()

@@ -1,8 +1,7 @@
 import type { LyricFormat, LyricInput, LyricLine } from "@shared/types/lyrics";
 import { DEFAULT_LYRIC_FORMAT_ORDER } from "@shared/types/lyrics";
 import { parseLRC } from "./parseLRC";
-import { parseQRC } from "./parseQRC";
-import { parseYRC } from "./parseYRC";
+import { parseQRC, parseYRC } from "./parseTimedLyric";
 import { parseKRC } from "./parseKRC";
 import { parseTTML } from "./parseTTML";
 import { parseLyS } from "./parseLyS";

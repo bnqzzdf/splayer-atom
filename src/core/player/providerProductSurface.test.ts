@@ -47,22 +47,15 @@ test("Atom formal renderer exposes authenticated Core-managed online search prov
   // 搜索分发必须真正接到 QM / KG 适配器，而不是抛 "not yet supported"。
   assert.match(searchApiSource, /import \* as qqmusic from "\.\/qqmusic"/);
   assert.match(searchApiSource, /import \* as kugou from "\.\/kugou"/);
-  assert.match(
-    searchApiSource,
-    /if \(platform === "qqmusic"\) return qqmusic\.songs\(keyword, offset, limit\)/,
-  );
-  assert.match(
-    searchApiSource,
-    /if \(platform === "kugou"\) return kugou\.songs\(keyword, offset, limit\)/,
-  );
-  assert.match(
-    searchApiSource,
-    /if \(platform === "qqmusic"\) return qqmusic\.playlists\(keyword, offset, limit\)/,
-  );
-  assert.match(
-    searchApiSource,
-    /if \(platform === "kugou"\) return kugou\.albums\(keyword, offset, limit\)/,
-  );
+  assert.match(searchApiSource, /const providers = \{ netease, qqmusic, kugou, qobuz, tidal \}/);
+  for (const category of ["songs", "albums", "artists", "playlists"]) {
+    assert.match(
+      searchApiSource,
+      new RegExp(
+        `getProvider\\(platform, "${category}"\\)\\.${category}\\(keyword, offset, limit\\)`,
+      ),
+    );
+  }
   assert.match(pluginPlaybackSource, /qqmusic: "tx"/);
   assert.match(pluginPlaybackSource, /kugou: "kg"/);
 });

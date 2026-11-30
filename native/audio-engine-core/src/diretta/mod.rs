@@ -277,13 +277,6 @@ mod imp {
                 .seek_segment_while_paused(start_frame75, end_frame75, position_secs)
         }
 
-        pub fn replace_local_source_while_paused(
-            &mut self,
-            path: &Path,
-        ) -> Result<DirectPcmFormat> {
-            self.source.replace_local_diretta_while_paused(path)
-        }
-
         pub fn monitor(&self) -> DirectPcmMonitor {
             self.source.monitor()
         }
@@ -430,13 +423,6 @@ mod imp {
         ) -> Result<f64> {
             self.source
                 .seek_segment_while_paused(start_frame75, end_frame75, position_secs)
-        }
-
-        pub fn replace_local_source_while_paused(
-            &mut self,
-            path: &Path,
-        ) -> Result<DirectDsdFormat> {
-            self.source.replace_local_while_paused(path)
         }
 
         pub fn monitor(&self) -> DirectDsdMonitor {

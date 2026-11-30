@@ -6,7 +6,7 @@ const read = (url: URL): string => readFileSync(url, "utf8");
 const preloader = read(new URL("./playbackPreloader.ts", import.meta.url));
 const session = read(new URL("./playbackSession.ts", import.meta.url));
 const events = read(new URL("./corePlayerEvents.ts", import.meta.url));
-const processedGapless = read(new URL("./processedGapless.ts", import.meta.url));
+const gapless = read(new URL("./gapless.ts", import.meta.url));
 const binding = read(new URL("../../native/audio-engine/src/bindings/player.rs", import.meta.url));
 const decoder = read(new URL("../../native/audio-engine-core/src/decoder.rs", import.meta.url));
 const writer = read(
@@ -49,15 +49,16 @@ test("processed boundary is committed only from DAC-side played timeline", () =>
 });
 
 test("processed gapless boundary updates source and statistics without creating a second runtime", () => {
-  assert.match(processedGapless, /commitProcessedGaplessBoundary/);
-  assert.match(processedGapless, /beginCorePlayStats/);
-  assert.match(processedGapless, /neteaseScrobble\.onTrackLoaded/);
-  assert.match(processedGapless, /listenbrainz\.onTrackLoaded/);
-  assert.doesNotMatch(processedGapless, /new AudioPlayer|AudioOutput|OutputRegistry/);
+  assert.match(gapless, /commitProcessedGaplessBoundary/);
+  assert.match(gapless, /completeGaplessBoundary\(source, durationMs, track, context, false\)/);
+  assert.match(gapless, /beginCorePlayStats/);
+  assert.match(gapless, /neteaseScrobble\.onTrackLoaded/);
+  assert.match(gapless, /listenbrainz\.onTrackLoaded/);
+  assert.doesNotMatch(gapless, /new AudioPlayer|AudioOutput|OutputRegistry/);
 });
 
 test("processed gapless preserves staged media metadata for lightweight local queue Tracks", () => {
-  assert.match(processedGapless, /mediaInfo: localMediaInfoFromNativeMetadata\(meta\)/);
+  assert.match(gapless, /mediaInfo: localMediaInfoFromNativeMetadata\(meta, detail\.quality\)/);
   assert.match(preloader, /processedMediaInfo: prepared\.processedMediaInfo/);
   assert.match(
     session,

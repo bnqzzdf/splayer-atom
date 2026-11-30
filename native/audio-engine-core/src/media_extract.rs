@@ -62,6 +62,20 @@ fn publish_output(part: &Path, output: &Path) -> Result<()> {
     })
 }
 
+fn write_extracted_output<T>(output: &Path, write: impl FnOnce(&Path) -> Result<T>) -> Result<T> {
+    let part = prepare_output(output)?;
+    match write(&part) {
+        Ok(value) => {
+            publish_output(&part, output)?;
+            Ok(value)
+        }
+        Err(error) => {
+            let _ = fs::remove_file(&part);
+            Err(error)
+        }
+    }
+}
+
 fn cue_frame_to_sample(frame75: u64, sample_rate: u32) -> Result<u64> {
     let numerator = frame75
         .checked_mul(u64::from(sample_rate))
@@ -319,8 +333,7 @@ pub fn extract_cue_track_to_wav(
         .iter()
         .find(|track| track.track_num == track_num)
         .context("CUE 轨道不存在")?;
-    let part = prepare_output(output_path)?;
-    let result = (|| -> Result<CueWavResult> {
+    write_extracted_output(output_path, |part| {
         let mut decoder = DirectPcmDecoder::open_local(&track.physical_path)?;
         let mut frame = DirectPcmFrame::new()?;
 
@@ -354,7 +367,7 @@ pub fn extract_cue_track_to_wav(
             format.sample_rate == sample_rate,
             "CUE 母版 seek 后 sample rate 与 codec context 不一致"
         );
-        let mut writer = WavWriter::create(&part, format)?;
+        let mut writer = WavWriter::create(part, format)?;
         let mut written_samples = 0_u64;
 
         loop {
@@ -411,17 +424,7 @@ pub fn extract_cue_track_to_wav(
             samples_per_channel: written_samples,
             duration_ms,
         })
-    })();
-    match result {
-        Ok(value) => {
-            publish_output(&part, output_path)?;
-            Ok(value)
-        }
-        Err(error) => {
-            let _ = fs::remove_file(&part);
-            Err(error)
-        }
-    }
+    })
 }
 
 const DSF_BLOCK_SIZE: usize = 4096;
@@ -803,8 +806,7 @@ pub fn extract_cue_track_to_dsf(
         .unwrap_or_default()
         .to_ascii_lowercase();
 
-    let part = prepare_output(output_path)?;
-    let result = (|| -> Result<DsdExtractResult> {
+    write_extracted_output(output_path, |part| {
         let (sample_rate, total_bits, source_kind) = match extension.as_str() {
             "dsf" => {
                 let reader = DsfReader::open(&track.physical_path)?;
@@ -829,7 +831,7 @@ pub fn extract_cue_track_to_dsf(
             total_bits,
         )?;
         let bits_per_channel = end_bits - start_bits;
-        let mut writer = DsfWriter::create(&part, sample_rate, bits_per_channel)?;
+        let mut writer = DsfWriter::create(part, sample_rate, bits_per_channel)?;
         match source_kind {
             0 => {
                 let reader = DsfReader::open(&track.physical_path)?;
@@ -865,17 +867,33 @@ pub fn extract_cue_track_to_dsf(
             bits_per_channel,
             duration_ms,
         })
-    })();
-    match result {
-        Ok(value) => {
-            publish_output(&part, output_path)?;
-            Ok(value)
-        }
-        Err(error) => {
-            let _ = fs::remove_file(&part);
-            Err(error)
-        }
-    }
+    })
+}
+
+fn sacd_bits_per_channel(reader: &SacdTrackReader) -> Result<u64> {
+    ensure!(reader.channels == 2, "UPnP SACD 仅支持双声道");
+    let sample_rate = reader.sample_rate;
+    ensure!(
+        sample_rate % 75 == 0,
+        "SACD sample rate 不能映射 75fps 轨道边界"
+    );
+    u64::from(reader.total_frames)
+        .checked_mul(u64::from(sample_rate) / 75)
+        .context("SACD expected bit count 溢出")
+}
+
+fn sacd_extract_result(sample_rate: u32, bits_per_channel: u64) -> Result<DsdExtractResult> {
+    let duration_ms = bits_per_channel
+        .checked_mul(1000)
+        .and_then(|value| value.checked_add(u64::from(sample_rate) / 2))
+        .context("SACD duration 溢出")?
+        / u64::from(sample_rate);
+    Ok(DsdExtractResult {
+        sample_rate,
+        channels: 2,
+        bits_per_channel,
+        duration_ms,
+    })
 }
 
 /// 复用现有 stereo SACD reader，把一个完整轨道写成双声道 DSF。
@@ -885,18 +903,10 @@ pub fn extract_sacd_track_to_dsf(
     output_path: &Path,
 ) -> Result<DsdExtractResult> {
     let mut reader = SacdTrackReader::open_track(iso_path, track_num)?;
-    ensure!(reader.channels == 2, "UPnP SACD 仅支持双声道");
     let sample_rate = reader.sample_rate;
-    ensure!(
-        sample_rate % 75 == 0,
-        "SACD sample rate 不能映射 75fps 轨道边界"
-    );
-    let bits_per_channel = u64::from(reader.total_frames)
-        .checked_mul(u64::from(sample_rate) / 75)
-        .context("SACD expected bit count 溢出")?;
-    let part = prepare_output(output_path)?;
-    let result = (|| -> Result<DsdExtractResult> {
-        let mut writer = DsfWriter::create(&part, sample_rate, bits_per_channel)?;
+    let bits_per_channel = sacd_bits_per_channel(&reader)?;
+    write_extracted_output(output_path, |part| {
+        let mut writer = DsfWriter::create(part, sample_rate, bits_per_channel)?;
         let mut buffer = vec![0_u8; 128 * 1024];
         loop {
             let read = reader.read_interleaved_dsd(&mut buffer)?;
@@ -906,28 +916,8 @@ pub fn extract_sacd_track_to_dsf(
             writer.write(&buffer[..read])?;
         }
         writer.finish()?;
-        let duration_ms = bits_per_channel
-            .checked_mul(1000)
-            .and_then(|value| value.checked_add(u64::from(sample_rate) / 2))
-            .context("SACD duration 溢出")?
-            / u64::from(sample_rate);
-        Ok(DsdExtractResult {
-            sample_rate,
-            channels: 2,
-            bits_per_channel,
-            duration_ms,
-        })
-    })();
-    match result {
-        Ok(value) => {
-            publish_output(&part, output_path)?;
-            Ok(value)
-        }
-        Err(error) => {
-            let _ = fs::remove_file(&part);
-            Err(error)
-        }
-    }
+        sacd_extract_result(sample_rate, bits_per_channel)
+    })
 }
 
 /// 复用现有 stereo SACD reader，把完整轨道写成 DST 压缩 DFF；不执行 DST 解码。
@@ -937,19 +927,11 @@ pub fn extract_sacd_track_to_dsdiff(
     output_path: &Path,
 ) -> Result<DsdExtractResult> {
     let mut reader = SacdTrackReader::open_track_raw(iso_path, track_num)?;
-    ensure!(reader.channels == 2, "UPnP SACD 仅支持双声道");
     let sample_rate = reader.sample_rate;
-    ensure!(
-        sample_rate % 75 == 0,
-        "SACD sample rate 不能映射 75fps 轨道边界"
-    );
-    let bits_per_channel = u64::from(reader.total_frames)
-        .checked_mul(u64::from(sample_rate) / 75)
-        .context("SACD expected bit count 溢出")?;
-    let part = prepare_output(output_path)?;
-    let result = (|| -> Result<DsdExtractResult> {
+    let bits_per_channel = sacd_bits_per_channel(&reader)?;
+    write_extracted_output(output_path, |part| {
         let mut writer =
-            DsdiffWriter::create(&part, sample_rate, reader.channels, reader.track.is_dst)?;
+            DsdiffWriter::create(part, sample_rate, reader.channels, reader.track.is_dst)?;
         let mut frame_count = 0_u32;
         while let Some(frame) = reader.next_raw_frame()? {
             writer.write_frame(&frame)?;
@@ -960,26 +942,6 @@ pub fn extract_sacd_track_to_dsdiff(
             "SACD DSDIFF 帧数与轨道声明不一致"
         );
         writer.finish(frame_count)?;
-        let duration_ms = bits_per_channel
-            .checked_mul(1000)
-            .and_then(|value| value.checked_add(u64::from(sample_rate) / 2))
-            .context("SACD duration 溢出")?
-            / u64::from(sample_rate);
-        Ok(DsdExtractResult {
-            sample_rate,
-            channels: 2,
-            bits_per_channel,
-            duration_ms,
-        })
-    })();
-    match result {
-        Ok(value) => {
-            publish_output(&part, output_path)?;
-            Ok(value)
-        }
-        Err(error) => {
-            let _ = fs::remove_file(&part);
-            Err(error)
-        }
-    }
+        sacd_extract_result(sample_rate, bits_per_channel)
+    })
 }

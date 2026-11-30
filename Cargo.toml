@@ -15,7 +15,6 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "local-time"] }
 tracing-appender = "0.2"
 time = { version = "0.3", features = ["macros", "formatting"] }
-tokio = { version = "1" }
 
 [workspace.lints.clippy]
 all = { level = "deny", priority = -1 }

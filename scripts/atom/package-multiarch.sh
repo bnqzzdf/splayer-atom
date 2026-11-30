@@ -119,31 +119,13 @@ for variant in $NATIVE_VARIANTS; do
     [ -f "$src/audio-engine.node" ] || die "缺少 $variant/audio-engine.node"
     [ -f "$src/streaming-api.node" ] || die "缺少 $variant/streaming-api.node"
     [ -f "$src/build.json" ] || die "缺少 $variant/build.json"
-    python3 - "$src/build.json" "$ARCH" "$variant" <<'PY' || die "$variant/build.json 与包架构/变体不一致"
-import json
-import sys
-
-path, arch, variant = sys.argv[1:]
-with open(path, encoding="utf-8") as handle:
-    build = json.load(handle)
-expect_arch = "arm64" if arch == "aarch64" else "x64"
-expect_diretta = variant != "v1"
-assert build["platform"] == "linux", path
-assert build["arch"] == expect_arch, (path, build["arch"], expect_arch)
-assert build["diretta"] is expect_diretta, (path, build["diretta"], expect_diretta)
-if expect_diretta:
-    assert build["direttaCpuVariant"] == variant, path
-    assert build["direttaSdkRelease"] == 148, path
-else:
-    assert build["direttaCpuVariant"] is None, path
-    assert build["direttaSdkRelease"] is None, path
-PY
+    python3 "$ROOT_DIR/scripts/atom/check-multiarch-build.py" "$src/build.json" "$ARCH" "$variant" \
+        || die "$variant/build.json 与包架构/变体不一致"
     mkdir -p "$PKG_ROOT/variants/$variant/native"
     cp "$src/audio-engine.node" "$src/streaming-api.node" "$src/build.json" \
         "$PKG_ROOT/variants/$variant/native/"
     case "$variant" in
         v1) diretta=0; sdk=- ;;
-        arm64) diretta=1; sdk=148 ;;
         *) diretta=1; sdk=148 ;;
     esac
     python3 - "$WORK/base-runtime.json" "$PKG_ROOT/variants/$variant/runtime.json" \

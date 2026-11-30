@@ -223,69 +223,59 @@ fn probe_fast_with_directory_cover(
                 })
             })
             .or_else(directory_cover_thumbnail);
-        if path.to_lowercase().ends_with(".dsf") {
-            if let Ok(dsf) = crate::dsd::DsfReader::open(path) {
-                return Some(ScannedTrack {
-                    path: path.to_string(),
-                    title: dsd_tags
-                        .as_ref()
-                        .and_then(|tags| tags.title.clone())
-                        .or_else(|| {
-                            Path::new(path)
-                                .file_stem()
-                                .and_then(|s| s.to_str())
-                                .map(String::from)
-                        }),
-                    artist: dsd_tags.as_ref().and_then(|tags| tags.artist.clone()),
-                    album_artist: dsd_tags.as_ref().and_then(|tags| tags.album_artist.clone()),
-                    album: dsd_tags.as_ref().and_then(|tags| tags.album.clone()),
-                    year: dsd_tags.as_ref().and_then(|tags| tags.year),
-                    track: dsd_tags.as_ref().and_then(|tags| tags.track),
-                    disc: dsd_tags.as_ref().and_then(|tags| tags.disc),
-                    duration: dsf.duration_seconds,
-                    codec: "dsd_dsf".to_string(),
-                    sample_rate: dsf.sample_rate,
-                    bit_rate: (dsf.sample_rate as i64 * dsf.channels as i64),
-                    channels: dsf.channels as u32,
-                    bits_per_sample: 1,
-                    cover: dsd_cover,
-                    file_size: dsf.data_size,
-                    mtime: 0,
-                    ctime: 0,
-                });
-            }
-        } else if path.to_lowercase().ends_with(".dff") || path.to_lowercase().ends_with(".dsdiff")
-        {
-            if let Ok(dff) = crate::dsd::DffReader::open(path) {
-                return Some(ScannedTrack {
-                    path: path.to_string(),
-                    title: dsd_tags
-                        .as_ref()
-                        .and_then(|tags| tags.title.clone())
-                        .or_else(|| {
-                            Path::new(path)
-                                .file_stem()
-                                .and_then(|s| s.to_str())
-                                .map(String::from)
-                        }),
-                    artist: dsd_tags.as_ref().and_then(|tags| tags.artist.clone()),
-                    album_artist: dsd_tags.as_ref().and_then(|tags| tags.album_artist.clone()),
-                    album: dsd_tags.as_ref().and_then(|tags| tags.album.clone()),
-                    year: dsd_tags.as_ref().and_then(|tags| tags.year),
-                    track: dsd_tags.as_ref().and_then(|tags| tags.track),
-                    disc: dsd_tags.as_ref().and_then(|tags| tags.disc),
-                    duration: dff.duration_seconds,
-                    codec: "dsd_dff".to_string(),
-                    sample_rate: dff.sample_rate,
-                    bit_rate: (dff.sample_rate as i64 * dff.channels as i64),
-                    channels: dff.channels as u32,
-                    bits_per_sample: 1,
-                    cover: dsd_cover,
-                    file_size: dff.data_size,
-                    mtime: 0,
-                    ctime: 0,
-                });
-            }
+        let extension = path.to_ascii_lowercase();
+        let format = if extension.ends_with(".dsf") {
+            crate::dsd::DsfReader::open(path).ok().map(|reader| {
+                (
+                    "dsd_dsf",
+                    reader.duration_seconds,
+                    reader.sample_rate,
+                    reader.channels,
+                    reader.data_size,
+                )
+            })
+        } else if extension.ends_with(".dff") || extension.ends_with(".dsdiff") {
+            crate::dsd::DffReader::open(path).ok().map(|reader| {
+                (
+                    "dsd_dff",
+                    reader.duration_seconds,
+                    reader.sample_rate,
+                    reader.channels,
+                    reader.data_size,
+                )
+            })
+        } else {
+            None
+        };
+        if let Some((codec, duration, sample_rate, channels, file_size)) = format {
+            return Some(ScannedTrack {
+                path: path.to_string(),
+                title: dsd_tags
+                    .as_ref()
+                    .and_then(|tags| tags.title.clone())
+                    .or_else(|| {
+                        Path::new(path)
+                            .file_stem()
+                            .and_then(|s| s.to_str())
+                            .map(String::from)
+                    }),
+                artist: dsd_tags.as_ref().and_then(|tags| tags.artist.clone()),
+                album_artist: dsd_tags.as_ref().and_then(|tags| tags.album_artist.clone()),
+                album: dsd_tags.as_ref().and_then(|tags| tags.album.clone()),
+                year: dsd_tags.as_ref().and_then(|tags| tags.year),
+                track: dsd_tags.as_ref().and_then(|tags| tags.track),
+                disc: dsd_tags.as_ref().and_then(|tags| tags.disc),
+                duration,
+                codec: codec.to_string(),
+                sample_rate,
+                bit_rate: i64::from(sample_rate) * i64::from(channels),
+                channels: u32::from(channels),
+                bits_per_sample: 1,
+                cover: dsd_cover,
+                file_size,
+                mtime: 0,
+                ctime: 0,
+            });
         }
     }
 

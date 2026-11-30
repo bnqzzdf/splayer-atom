@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Component } from "vue";
+import { createReusableTemplate } from "@vueuse/core";
 import Sortable from "sortablejs";
 import type { SidebarPlaylistOrder } from "@/types/settings";
 import type { ContentScope } from "@/types/collection";
@@ -18,6 +19,9 @@ import { dialog } from "@/composables/useDialog";
 
 defineOptions({ inheritAttrs: false });
 
+const [DefinePlaylistRows, PlaylistRows] = createReusableTemplate<{
+  rows: { key: string; title: string }[];
+}>({ inheritAttrs: false });
 const { t } = useI18n();
 const settings = useSettingsStore();
 const status = useStatusStore();
@@ -321,6 +325,34 @@ const handleReset = async (): Promise<void> => {
 </script>
 
 <template>
+  <DefinePlaylistRows v-slot="{ rows }">
+    <div
+      v-for="row in rows"
+      :key="row.key"
+      :data-playlist-key="row.key"
+      class="flex items-center gap-3 px-2.5 py-1.5 rounded-lg bg-on-surface/4"
+    >
+      <IconLucideGripVertical
+        class="item-handle size-4 shrink-0 text-on-surface-variant/40 cursor-grab active:cursor-grabbing"
+      />
+      <span class="text-sm flex-1 min-w-0 truncate" :class="isHidden(row.key) ? 'opacity-40' : ''">
+        {{ row.title }}
+      </span>
+      <SButton variant="tertiary" :size="26" :icon-size="15" round @click="toggleHidden(row.key)">
+        <template #icon>
+          <IconLucideEyeOff v-if="isHidden(row.key)" />
+          <IconLucideEye v-else />
+        </template>
+      </SButton>
+    </div>
+    <div
+      v-if="rows.length === 0"
+      class="flex items-center justify-center h-9 rounded-lg border border-dashed border-on-surface/15 text-xs text-on-surface-variant/50"
+    >
+      {{ t("settings.sidebarCustomize.noPlaylists") }}
+    </div>
+  </DefinePlaylistRows>
+
   <SButton type="primary" variant="secondary" size="small" @click="open = true">
     {{ t("common.configure") }}
   </SButton>
@@ -502,40 +534,7 @@ const handleReset = async (): Promise<void> => {
               </SPopselect>
             </div>
             <div ref="myListEl" class="flex flex-col gap-1.5">
-              <div
-                v-for="row in myRows"
-                :key="row.key"
-                :data-playlist-key="row.key"
-                class="flex items-center gap-3 px-2.5 py-1.5 rounded-lg bg-on-surface/4"
-              >
-                <IconLucideGripVertical
-                  class="item-handle size-4 shrink-0 text-on-surface-variant/40 cursor-grab active:cursor-grabbing"
-                />
-                <span
-                  class="text-sm flex-1 min-w-0 truncate"
-                  :class="isHidden(row.key) ? 'opacity-40' : ''"
-                >
-                  {{ row.title }}
-                </span>
-                <SButton
-                  variant="tertiary"
-                  :size="26"
-                  :icon-size="15"
-                  round
-                  @click="toggleHidden(row.key)"
-                >
-                  <template #icon>
-                    <IconLucideEyeOff v-if="isHidden(row.key)" />
-                    <IconLucideEye v-else />
-                  </template>
-                </SButton>
-              </div>
-              <div
-                v-if="myRows.length === 0"
-                class="flex items-center justify-center h-9 rounded-lg border border-dashed border-on-surface/15 text-xs text-on-surface-variant/50"
-              >
-                {{ t("settings.sidebarCustomize.noPlaylists") }}
-              </div>
+              <PlaylistRows :rows="myRows" />
             </div>
           </template>
         </SCard>
@@ -574,40 +573,7 @@ const handleReset = async (): Promise<void> => {
           </div>
           <template v-if="expandedSubscribed">
             <div ref="subscribedListEl" class="flex flex-col gap-1.5">
-              <div
-                v-for="row in subscribedRows"
-                :key="row.key"
-                :data-playlist-key="row.key"
-                class="flex items-center gap-3 px-2.5 py-1.5 rounded-lg bg-on-surface/4"
-              >
-                <IconLucideGripVertical
-                  class="item-handle size-4 shrink-0 text-on-surface-variant/40 cursor-grab active:cursor-grabbing"
-                />
-                <span
-                  class="text-sm flex-1 min-w-0 truncate"
-                  :class="isHidden(row.key) ? 'opacity-40' : ''"
-                >
-                  {{ row.title }}
-                </span>
-                <SButton
-                  variant="tertiary"
-                  :size="26"
-                  :icon-size="15"
-                  round
-                  @click="toggleHidden(row.key)"
-                >
-                  <template #icon>
-                    <IconLucideEyeOff v-if="isHidden(row.key)" />
-                    <IconLucideEye v-else />
-                  </template>
-                </SButton>
-              </div>
-              <div
-                v-if="subscribedRows.length === 0"
-                class="flex items-center justify-center h-9 rounded-lg border border-dashed border-on-surface/15 text-xs text-on-surface-variant/50"
-              >
-                {{ t("settings.sidebarCustomize.noPlaylists") }}
-              </div>
+              <PlaylistRows :rows="subscribedRows" />
             </div>
           </template>
         </SCard>

@@ -55,8 +55,7 @@ pub enum DirectMonitor {
 impl DirectMonitor {
     pub fn consumed_position(&self) -> f64 {
         match self {
-            Self::AlsaPcm(value) => value.position(),
-            Self::AlsaDsd(value) => value.position(),
+            Self::AlsaPcm(value) | Self::AlsaDsd(value) => value.position(),
             #[cfg(feature = "diretta")]
             Self::DirettaPcm(value) => value.consumed_position(),
             #[cfg(feature = "diretta")]
@@ -73,16 +72,7 @@ impl DirectMonitor {
 
     pub fn failure_kind(&self) -> Option<DirectFailureKind> {
         match self {
-            Self::AlsaPcm(value) => {
-                if value.source_failed() {
-                    Some(DirectFailureKind::Source)
-                } else if value.output_failed() {
-                    Some(DirectFailureKind::Output)
-                } else {
-                    None
-                }
-            }
-            Self::AlsaDsd(value) => {
+            Self::AlsaPcm(value) | Self::AlsaDsd(value) => {
                 if value.source_failed() {
                     Some(DirectFailureKind::Source)
                 } else if value.output_failed() {
@@ -109,8 +99,7 @@ impl DirectMonitor {
 
     pub fn finished(&self) -> bool {
         match self {
-            Self::AlsaPcm(value) => value.finished(),
-            Self::AlsaDsd(value) => value.finished(),
+            Self::AlsaPcm(value) | Self::AlsaDsd(value) => value.finished(),
             #[cfg(feature = "diretta")]
             Self::DirettaPcm(value) => value.finished(),
             #[cfg(feature = "diretta")]
@@ -122,8 +111,7 @@ impl DirectMonitor {
 
     pub fn transition_count(&self) -> u64 {
         match self {
-            Self::AlsaPcm(value) => value.transition_count(),
-            Self::AlsaDsd(value) => value.transition_count(),
+            Self::AlsaPcm(value) | Self::AlsaDsd(value) => value.transition_count(),
             #[cfg(feature = "diretta")]
             Self::DirettaPcm(value) => value.transition_count(),
             #[cfg(feature = "diretta")]
@@ -135,8 +123,7 @@ impl DirectMonitor {
 
     pub fn duration(&self) -> f64 {
         match self {
-            Self::AlsaPcm(value) => value.duration(),
-            Self::AlsaDsd(value) => value.duration(),
+            Self::AlsaPcm(value) | Self::AlsaDsd(value) => value.duration(),
             #[cfg(feature = "diretta")]
             Self::DirettaPcm(value) => value.duration(),
             #[cfg(feature = "diretta")]
@@ -148,8 +135,7 @@ impl DirectMonitor {
 
     pub fn boundary_generation(&self) -> u64 {
         match self {
-            Self::AlsaPcm(value) => value.boundary_generation(),
-            Self::AlsaDsd(value) => value.boundary_generation(),
+            Self::AlsaPcm(value) | Self::AlsaDsd(value) => value.boundary_generation(),
             #[cfg(feature = "diretta")]
             Self::DirettaPcm(value) => value.boundary_generation(),
             #[cfg(feature = "diretta")]
@@ -410,63 +396,6 @@ impl DirectPlayback {
             playback.play()?;
         }
         Ok(playback)
-    }
-
-    pub fn handoff_local_while_paused(
-        &mut self,
-        source: &str,
-        duration: f64,
-    ) -> Result<DirectFormat> {
-        let path = Path::new(source);
-        let native_dsd = is_native_dsd_source(source);
-        let format = match &mut self.transport {
-            DirectTransport::AlsaPcm(value) => {
-                if native_dsd {
-                    bail!("[Direct] PCM → Native DSD 需要重新协商 ALSA transport");
-                }
-                DirectFormat::Pcm(value.replace_local_while_paused(path, duration)?)
-            }
-            DirectTransport::AlsaDsd(value) => {
-                if !native_dsd {
-                    bail!("[Direct] Native DSD → PCM 需要重新协商 ALSA transport");
-                }
-                DirectFormat::Dsd(value.replace_local_while_paused(path, duration)?)
-            }
-            #[cfg(feature = "diretta")]
-            DirectTransport::DirettaPcm(value) => {
-                if native_dsd {
-                    bail!("[Direct] PCM → Native DSD 需要重新协商 Diretta connection");
-                }
-                let format = value.replace_local_source_while_paused(path)?;
-                value.set_duration(duration);
-                DirectFormat::Pcm(format)
-            }
-            #[cfg(feature = "diretta")]
-            DirectTransport::DirettaDsd(value) => {
-                if !native_dsd {
-                    bail!("[Direct] Native DSD → PCM 需要重新协商 Diretta connection");
-                }
-                DirectFormat::Dsd(value.replace_local_source_while_paused(path)?)
-            }
-            #[cfg(test)]
-            DirectTransport::Fake(_) => self.format(),
-        };
-        self.source = source.to_owned();
-        self.duration = match &self.transport {
-            DirectTransport::AlsaPcm(value) => value.monitor().duration(),
-            DirectTransport::AlsaDsd(value) => value.monitor().duration(),
-            #[cfg(feature = "diretta")]
-            DirectTransport::DirettaPcm(_) => duration,
-            #[cfg(feature = "diretta")]
-            DirectTransport::DirettaDsd(value) => value.monitor().duration(),
-            #[cfg(test)]
-            DirectTransport::Fake(_) => duration,
-        };
-        self.seek_base = 0.0;
-        self.seek_transition_count = self.monitor().transition_count();
-        self.cue_start_frame75 = None;
-        self.cue_end_frame75 = None;
-        Ok(format)
     }
 
     pub fn seek_while_paused(&mut self, position_secs: f64) -> Result<f64> {

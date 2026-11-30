@@ -50,16 +50,3 @@ export const fetchAlbum = async (
     description: data.description,
   };
 };
-
-/**
- * 收藏 / 取消收藏专辑
- * @param id 专辑 id
- * @param subscribe true 收藏 / false 取消
- */
-export const subscribeAlbum = async (id: string, subscribe: boolean): Promise<void> => {
-  if (subscribe) {
-    await qobuzCall("favorite_create", { id, type: "album" });
-  } else {
-    await qobuzCall("favorite_delete", { id, type: "album" });
-  }
-};

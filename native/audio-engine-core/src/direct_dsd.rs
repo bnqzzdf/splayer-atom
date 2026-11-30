@@ -2,15 +2,16 @@ use std::cell::UnsafeCell;
 use std::ffi::c_void;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::ptr;
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, AtomicU8, AtomicUsize, Ordering};
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::{mpsc, Arc};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use anyhow::{bail, ensure, Context, Result};
 
+use crate::direct_staging::DirectStaging;
 use crate::direct_storage::DirectStorage;
 
 trait DirectDsdIo: Read + Seek + Send {}
@@ -752,31 +753,11 @@ impl DirectStorage<Box<[u8]>> {
 unsafe impl Sync for DirectDsdSlot {}
 
 enum DirectDsdCommand {
-    SetWireBitOrder {
-        bit_order: DirectDsdBitOrder,
-        position_secs: f64,
-        response: mpsc::SyncSender<Result<f64>>,
-    },
-    SetWireBitOrderSegment {
-        bit_order: DirectDsdBitOrder,
-        start_frame75: u64,
-        end_frame75: Option<u64>,
-        position_secs: f64,
-        response: mpsc::SyncSender<Result<f64>>,
-    },
     Seek {
+        bit_order: Option<DirectDsdBitOrder>,
+        cue_range: Option<(u64, Option<u64>)>,
         position_secs: f64,
         response: mpsc::SyncSender<Result<f64>>,
-    },
-    SeekSegment {
-        start_frame75: u64,
-        end_frame75: Option<u64>,
-        position_secs: f64,
-        response: mpsc::SyncSender<Result<f64>>,
-    },
-    ReplaceLocal {
-        path: PathBuf,
-        response: mpsc::SyncSender<Result<DirectDsdFormat>>,
     },
 }
 
@@ -1009,12 +990,6 @@ impl DirectDsdRing {
             slot.boundary_generation.store(0, Ordering::Relaxed);
         }
     }
-
-    fn ensure_capacity(&self, capacity: usize) {
-        for slot in &self.slots {
-            unsafe { &mut *slot.buffer.get() }.writable_buffer(capacity);
-        }
-    }
 }
 
 fn seek_dsd_ring(
@@ -1038,10 +1013,6 @@ fn seek_dsd_ring(
 
 fn same_dsd_transport(left: DirectDsdFormat, right: DirectDsdFormat) -> bool {
     left.bit_rate == right.bit_rate && left.channels == right.channels
-}
-
-fn cue_frame75_to_dsd_bits(frame75: u64, bit_rate: u32) -> Result<u64> {
-    cue_frame75_to_dsd_bits_grouped(frame75, bit_rate, DEFAULT_DSD_GROUP_BYTES)
 }
 
 fn cue_frame75_to_dsd_bits_grouped(frame75: u64, bit_rate: u32, group_bytes: usize) -> Result<u64> {
@@ -1143,99 +1114,6 @@ struct StagedDsdSource {
     generation: u64,
 }
 
-type StagedDsdEntry = (u64, StagedDsdSource);
-
-/// 下一首 DSD 预备态与当前 Direct producer 隔离；producer 只在自然边界消费。
-struct DirectDsdStaging {
-    epoch: AtomicU64,
-    candidate: Mutex<Option<StagedDsdEntry>>,
-}
-
-impl DirectDsdStaging {
-    fn new() -> Self {
-        Self {
-            epoch: AtomicU64::new(0),
-            candidate: Mutex::new(None),
-        }
-    }
-
-    fn stage(
-        &self,
-        path: &Path,
-        current_format: DirectDsdFormat,
-        duration_secs: f64,
-        generation: u64,
-        start_frame75: Option<u64>,
-        end_frame75: Option<u64>,
-        wire_group_bytes: usize,
-    ) -> Result<bool> {
-        let epoch = self.epoch.fetch_add(1, Ordering::AcqRel).wrapping_add(1);
-        let candidate = prepare_staged_dsd_source(
-            path,
-            current_format,
-            duration_secs,
-            generation,
-            start_frame75,
-            end_frame75,
-            wire_group_bytes,
-        )?;
-        if self.epoch.load(Ordering::Acquire) != epoch {
-            return Ok(false);
-        }
-        let previous = {
-            let mut slot = self
-                .candidate
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            if self.epoch.load(Ordering::Acquire) != epoch {
-                return Ok(false);
-            }
-            slot.replace((epoch, candidate))
-        };
-        drop(previous);
-        Ok(true)
-    }
-
-    fn cancel(&self) {
-        self.epoch.fetch_add(1, Ordering::AcqRel);
-        let previous = self
-            .candidate
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .take();
-        drop(previous);
-    }
-
-    /// 只允许在当前音源自然结束的边界调用。
-    fn take_current(&self) -> Option<StagedDsdEntry> {
-        let epoch = self.epoch.load(Ordering::Acquire);
-        let entry = self
-            .candidate
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .take();
-        match entry {
-            Some((entry_epoch, candidate)) if entry_epoch == epoch => {
-                Some((entry_epoch, candidate))
-            }
-            _ => None,
-        }
-    }
-
-    fn restore(&self, entry: StagedDsdEntry) {
-        if self.epoch.load(Ordering::Acquire) != entry.0 {
-            return;
-        }
-        let mut slot = self
-            .candidate
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if self.epoch.load(Ordering::Acquire) == entry.0 && slot.is_none() {
-            *slot = Some(entry);
-        }
-    }
-}
-
 fn prepare_staged_dsd_source(
     path: &Path,
     current_format: DirectDsdFormat,
@@ -1292,36 +1170,6 @@ fn install_staged_dsd_slot(
     Ok((staged.reader, staged.format))
 }
 
-fn replace_dsd_ring(
-    path: &Path,
-    ring: &DirectDsdRing,
-    current_format: DirectDsdFormat,
-    wire_bit_order: DirectDsdBitOrder,
-    wire_group_bytes: usize,
-) -> Result<(DirectDsdReader, DirectDsdFormat)> {
-    let mut reader = DirectDsdReader::open_local(path)?;
-    let new_format = reader.format();
-    ensure!(
-        same_dsd_transport(current_format, new_format),
-        "[Direct] 新音源 Native DSD wire format 与当前 Diretta connection 不一致"
-    );
-    let duration_micros = (reader.duration_secs() * 1_000_000.0)
-        .round()
-        .clamp(0.0, u64::MAX as f64) as u64;
-    ring.reset_for_transition();
-    ring.duration_micros
-        .store(duration_micros, Ordering::Release);
-    ring.ensure_capacity(reader.max_output_len());
-    fill_slot(
-        &mut reader,
-        &ring.slots[0],
-        wire_bit_order,
-        wire_group_bytes,
-    )?
-    .context("Native DSD handoff 后没有可播放 payload")?;
-    Ok((reader, new_format))
-}
-
 #[derive(Clone)]
 pub struct DirectDsdMonitor {
     ring: Arc<DirectDsdRing>,
@@ -1363,7 +1211,7 @@ impl DirectDsdMonitor {
 
 #[derive(Clone)]
 pub struct DirectDsdStageHandle {
-    staging: Arc<DirectDsdStaging>,
+    staging: Arc<DirectStaging<StagedDsdSource>>,
     format: DirectDsdFormat,
     wire_group_bytes: usize,
 }
@@ -1381,15 +1229,17 @@ impl DirectDsdStageHandle {
             duration_secs.is_finite() && duration_secs >= 0.0,
             "Native DSD staged duration 无效"
         );
-        self.staging.stage(
-            path,
-            self.format,
-            duration_secs,
-            generation,
-            start_frame75,
-            end_frame75,
-            self.wire_group_bytes,
-        )
+        self.staging.stage(|| {
+            prepare_staged_dsd_source(
+                path,
+                self.format,
+                duration_secs,
+                generation,
+                start_frame75,
+                end_frame75,
+                self.wire_group_bytes,
+            )
+        })
     }
 
     pub fn cancel(&self) {
@@ -1402,7 +1252,7 @@ pub struct DirectDsdSource {
     format: DirectDsdFormat,
     wire_group_bytes: usize,
     control_tx: mpsc::Sender<DirectDsdCommand>,
-    staging: Arc<DirectDsdStaging>,
+    staging: Arc<DirectStaging<StagedDsdSource>>,
     producer: Option<JoinHandle<()>>,
 }
 
@@ -1498,7 +1348,7 @@ impl DirectDsdSource {
         .context("Native DSD 音源没有可播放 payload")?;
 
         let (control_tx, control_rx) = mpsc::channel();
-        let staging = Arc::new(DirectDsdStaging::new());
+        let staging = Arc::new(DirectStaging::new());
         let producer_ring = Arc::clone(&ring);
         let producer_staging = Arc::clone(&staging);
         let producer = thread::Builder::new()
@@ -1509,114 +1359,40 @@ impl DirectDsdSource {
                 let mut next_slot = 1 % producer_ring.slots.len();
                 while !producer_ring.stopped.load(Ordering::Acquire) {
                     match control_rx.try_recv() {
-                        Ok(DirectDsdCommand::SetWireBitOrder {
-                            bit_order,
-                            position_secs,
-                            response,
-                        }) => {
-                            wire_bit_order = bit_order;
-                            let result = seek_dsd_ring(
-                                &mut reader,
-                                &producer_ring,
-                                active_format,
-                                wire_bit_order,
-                                wire_group_bytes,
-                                position_secs,
-                            );
-                            if result.is_err() {
-                                producer_ring.failed.store(true, Ordering::Release);
-                            }
-                            let _ = response.send(result);
-                            next_slot = 1 % producer_ring.slots.len();
-                            continue;
-                        }
-                        Ok(DirectDsdCommand::SetWireBitOrderSegment {
-                            bit_order,
-                            start_frame75,
-                            end_frame75,
-                            position_secs,
-                            response,
-                        }) => {
-                            wire_bit_order = bit_order;
-                            let result = seek_dsd_segment_ring(
-                                &mut reader,
-                                &producer_ring,
-                                active_format,
-                                wire_bit_order,
-                                wire_group_bytes,
-                                start_frame75,
-                                end_frame75,
-                                position_secs,
-                            );
-                            if result.is_err() {
-                                producer_ring.failed.store(true, Ordering::Release);
-                            }
-                            let _ = response.send(result);
-                            next_slot = 1 % producer_ring.slots.len();
-                            continue;
-                        }
                         Ok(DirectDsdCommand::Seek {
+                            bit_order,
+                            cue_range,
                             position_secs,
                             response,
                         }) => {
-                            let result = seek_dsd_ring(
-                                &mut reader,
-                                &producer_ring,
-                                active_format,
-                                wire_bit_order,
-                                wire_group_bytes,
-                                position_secs,
-                            );
+                            if let Some(bit_order) = bit_order {
+                                wire_bit_order = bit_order;
+                            }
+                            let result = match cue_range {
+                                Some((start_frame75, end_frame75)) => seek_dsd_segment_ring(
+                                    &mut reader,
+                                    &producer_ring,
+                                    active_format,
+                                    wire_bit_order,
+                                    wire_group_bytes,
+                                    start_frame75,
+                                    end_frame75,
+                                    position_secs,
+                                ),
+                                None => seek_dsd_ring(
+                                    &mut reader,
+                                    &producer_ring,
+                                    active_format,
+                                    wire_bit_order,
+                                    wire_group_bytes,
+                                    position_secs,
+                                ),
+                            };
                             if result.is_err() {
                                 producer_ring.failed.store(true, Ordering::Release);
                             }
                             let _ = response.send(result);
                             next_slot = 1 % producer_ring.slots.len();
-                            continue;
-                        }
-                        Ok(DirectDsdCommand::SeekSegment {
-                            start_frame75,
-                            end_frame75,
-                            position_secs,
-                            response,
-                        }) => {
-                            let result = seek_dsd_segment_ring(
-                                &mut reader,
-                                &producer_ring,
-                                active_format,
-                                wire_bit_order,
-                                wire_group_bytes,
-                                start_frame75,
-                                end_frame75,
-                                position_secs,
-                            );
-                            if result.is_err() {
-                                producer_ring.failed.store(true, Ordering::Release);
-                            }
-                            let _ = response.send(result);
-                            next_slot = 1 % producer_ring.slots.len();
-                            continue;
-                        }
-                        Ok(DirectDsdCommand::ReplaceLocal { path, response }) => {
-                            let result = replace_dsd_ring(
-                                &path,
-                                &producer_ring,
-                                active_format,
-                                wire_bit_order,
-                                wire_group_bytes,
-                            );
-                            match result {
-                                Ok((new_reader, new_format)) => {
-                                    reader = new_reader;
-                                    active_format = new_format;
-                                    producer_staging.cancel();
-                                    let _ = response.send(Ok(new_format));
-                                    next_slot = 1 % producer_ring.slots.len();
-                                }
-                                Err(error) => {
-                                    let _ = response.send(Err(error));
-                                }
-                            }
                             continue;
                         }
                         Err(mpsc::TryRecvError::Disconnected) => return,
@@ -1775,8 +1551,9 @@ impl DirectDsdSource {
     ) -> Result<f64> {
         let (response_tx, response_rx) = mpsc::sync_channel(0);
         self.control_tx
-            .send(DirectDsdCommand::SetWireBitOrder {
-                bit_order,
+            .send(DirectDsdCommand::Seek {
+                bit_order: Some(bit_order),
+                cue_range: None,
                 position_secs,
                 response: response_tx,
             })
@@ -1795,10 +1572,9 @@ impl DirectDsdSource {
     ) -> Result<f64> {
         let (response_tx, response_rx) = mpsc::sync_channel(0);
         self.control_tx
-            .send(DirectDsdCommand::SetWireBitOrderSegment {
-                bit_order,
-                start_frame75,
-                end_frame75,
+            .send(DirectDsdCommand::Seek {
+                bit_order: Some(bit_order),
+                cue_range: Some((start_frame75, end_frame75)),
                 position_secs,
                 response: response_tx,
             })
@@ -1812,6 +1588,8 @@ impl DirectDsdSource {
         let (response_tx, response_rx) = mpsc::sync_channel(0);
         self.control_tx
             .send(DirectDsdCommand::Seek {
+                bit_order: None,
+                cue_range: None,
                 position_secs,
                 response: response_tx,
             })
@@ -1829,9 +1607,9 @@ impl DirectDsdSource {
     ) -> Result<f64> {
         let (response_tx, response_rx) = mpsc::sync_channel(0);
         self.control_tx
-            .send(DirectDsdCommand::SeekSegment {
-                start_frame75,
-                end_frame75,
+            .send(DirectDsdCommand::Seek {
+                bit_order: None,
+                cue_range: Some((start_frame75, end_frame75)),
                 position_secs,
                 response: response_tx,
             })
@@ -1839,21 +1617,6 @@ impl DirectDsdSource {
         response_rx
             .recv()
             .context("等待 Native DSD CUE seek 结果失败")?
-    }
-
-    pub fn replace_local_while_paused(&mut self, path: &Path) -> Result<DirectDsdFormat> {
-        let (response_tx, response_rx) = mpsc::sync_channel(0);
-        self.control_tx
-            .send(DirectDsdCommand::ReplaceLocal {
-                path: path.to_owned(),
-                response: response_tx,
-            })
-            .context("提交 Native DSD handoff 失败")?;
-        let format = response_rx
-            .recv()
-            .context("等待 Native DSD handoff 结果失败")??;
-        self.format = format;
-        Ok(format)
     }
 }
 
@@ -2337,68 +2100,6 @@ mod tests {
     }
 
     #[test]
-    fn same_wire_format_dsd_handoff_keeps_callback_context_and_native_bits() {
-        let (first_bytes, _) = dsf_fixture(64);
-        let (mut second_bytes, _) = dsf_fixture(64);
-        let second_raw = [
-            0xaa, 0xbb, 0xcc, 0xdd, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xab,
-            0xcd, 0xef,
-        ];
-        let raw_start = second_bytes.len() - second_raw.len();
-        second_bytes[raw_start..].copy_from_slice(&second_raw);
-        let expected = [
-            0xaa, 0xbb, 0xcc, 0xdd, 0x55, 0x66, 0x77, 0x88, 0x11, 0x22, 0x33, 0x44, 0x99, 0xab,
-            0xcd, 0xef,
-        ];
-        let first = TempDsdFile::new("dsf", &first_bytes);
-        let second = TempDsdFile::new("dsf", &second_bytes);
-        let mut source = DirectDsdSource::open_local(&first.path).unwrap();
-        let context = source.callback_context();
-
-        let format = source.replace_local_while_paused(&second.path).unwrap();
-        assert_eq!(source.callback_context(), context);
-        assert_eq!(format.bit_rate, 2_822_400);
-        assert_eq!(format.channels, 2);
-        assert_eq!(format.bit_order, DirectDsdBitOrder::LsbFirst);
-
-        let mut data = ptr::null();
-        let mut len = 0_usize;
-        assert!(unsafe { direct_dsd_next_block(source.callback_context(), &mut data, &mut len) });
-        assert_eq!(unsafe { std::slice::from_raw_parts(data, len) }, expected);
-        unsafe { direct_dsd_release_block(source.callback_context()) };
-    }
-
-    #[test]
-    fn same_rate_dsf_to_dff_handoff_adapts_to_the_existing_wire_bit_order() {
-        let (dsf_bytes, _) = dsf_fixture(64);
-        let (dff_bytes, dff_expected) = dff_fixture();
-        let dsf = TempDsdFile::new("dsf", &dsf_bytes);
-        let dff = TempDsdFile::new("dff", &dff_bytes);
-        let mut source = DirectDsdSource::open_local(&dsf.path).unwrap();
-        let context = source.callback_context();
-
-        let format = source.replace_local_while_paused(&dff.path).unwrap();
-        assert_eq!(source.callback_context(), context);
-        assert_eq!(format.bit_order, DirectDsdBitOrder::MsbFirst);
-        assert!(!source.failed());
-
-        let mut data = ptr::null();
-        let mut len = 0_usize;
-        assert!(unsafe { direct_dsd_next_block(source.callback_context(), &mut data, &mut len) });
-        let actual = unsafe { std::slice::from_raw_parts(data, len) };
-        let wire_expected: Vec<u8> = dff_expected
-            .iter()
-            .map(|byte| byte.reverse_bits())
-            .collect();
-        assert_eq!(actual, wire_expected);
-        assert_eq!(
-            logical_dsd_bits(&dff_expected, DirectDsdBitOrder::MsbFirst),
-            logical_dsd_bits(actual, DirectDsdBitOrder::LsbFirst)
-        );
-        unsafe { direct_dsd_release_block(source.callback_context()) };
-    }
-
-    #[test]
     fn dsf_unaligned_tail_fails_instead_of_padding_or_dropping_bits() {
         let (bytes, _) = dsf_fixture(31);
         let fixture = TempDsdFile::new("dsf", &bytes);
@@ -2429,18 +2130,15 @@ mod tests {
     }
 
     #[test]
-    fn staged_dsd_handoff_is_bit_contiguous_and_marks_the_exact_boundary() {
+    fn staged_dsf_to_dff_keeps_bits_and_marks_the_exact_boundary() {
         let (first_bytes, first_expected) = dsf_fixture(64);
-        let (mut second_bytes, first_pattern) = dsf_fixture(64);
-        let payload_start = second_bytes.len() - 16;
-        for byte in &mut second_bytes[payload_start..] {
-            *byte ^= 0xff;
-        }
-        let second_expected: Vec<u8> = first_pattern.into_iter().map(|byte| byte ^ 0xff).collect();
+        let (second_bytes, dff_bits) = dff_fixture();
+        let second_expected: Vec<u8> = dff_bits.into_iter().map(u8::reverse_bits).collect();
         let first = TempDsdFile::new("dsf", &first_bytes);
-        let second = TempDsdFile::new("dsf", &second_bytes);
+        let second = TempDsdFile::new("dff", &second_bytes);
         let source = DirectDsdSource::open_local(&first.path).unwrap();
         let monitor = source.monitor();
+        let context = source.callback_context();
         source
             .stage_handle()
             .stage_local(&second.path, 2.0, 9, None, None)
@@ -2463,6 +2161,7 @@ mod tests {
         let mut expected = first_expected;
         expected.extend_from_slice(&second_expected);
         assert_eq!(collected, expected);
+        assert_eq!(source.callback_context(), context);
         assert_eq!(monitor.transition_count(), 1);
         assert_eq!(monitor.boundary_generation(), 9);
         assert!((monitor.duration() - 64.0 / 2_822_400.0).abs() < 0.000_001);
@@ -2470,9 +2169,16 @@ mod tests {
 
     #[test]
     fn cue_frame75_dsd_boundary_is_exact_and_dsd_siz_32_aligned() {
-        assert_eq!(cue_frame75_to_dsd_bits(1, 2_822_400).unwrap(), 37_632);
-        assert_eq!(cue_frame75_to_dsd_bits(1, 5_644_800).unwrap(), 75_264);
-        assert!(cue_frame75_to_dsd_bits(1, 2_822_401).is_err());
+        let group = DEFAULT_DSD_GROUP_BYTES;
+        assert_eq!(
+            cue_frame75_to_dsd_bits_grouped(1, 2_822_400, group).unwrap(),
+            37_632
+        );
+        assert_eq!(
+            cue_frame75_to_dsd_bits_grouped(1, 5_644_800, group).unwrap(),
+            75_264
+        );
+        assert!(cue_frame75_to_dsd_bits_grouped(1, 2_822_401, group).is_err());
     }
 
     #[test]

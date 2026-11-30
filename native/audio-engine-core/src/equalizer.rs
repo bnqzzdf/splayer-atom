@@ -155,19 +155,11 @@ impl Equalizer {
         self.recompute_coefficients();
     }
 
-    pub fn band_gains_db(&self) -> [f32; EQ_BAND_COUNT] {
-        self.band_gains_db
-    }
-
     /// 非有限值按 0dB 处理（同 set_band_gains），避免 NaN 污染 preamp_linear
     pub fn set_preamp_db(&mut self, db: f32) {
         let v = if db.is_finite() { db } else { 0.0 };
         let clamped = v.clamp(-PREAMP_LIMIT_DB, PREAMP_LIMIT_DB);
         self.preamp_linear = db_to_linear(clamped);
-    }
-
-    pub fn preamp_db(&self) -> f32 {
-        20.0 * self.preamp_linear.log10()
     }
 
     /// 清空滤波器状态（切歌、seek 时调用，避免上一首尾音残留导致瞬态不稳定）

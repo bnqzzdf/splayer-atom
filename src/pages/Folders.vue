@@ -398,47 +398,57 @@ const toggleBatchKey = (key: string): void => {
   batchSelectedKeys.value = next;
 };
 
-const loadAllBatchEntries = async (): Promise<boolean> => {
-  if (
-    !currentPath.value ||
-    loading.value ||
-    loadingMore.value ||
-    filterQuery.value.trim() !== loadedFilter.value ||
-    currentSort.value !== loadedSort.value ||
-    currentOrder.value !== loadedOrder.value
-  ) {
-    return false;
-  }
-  if (!previousCursor.value && !nextCursor.value) return true;
+const canPageLoadedFolder = (): boolean =>
+  !!currentPath.value &&
+  !loadingMore.value &&
+  filterQuery.value.trim() === loadedFilter.value &&
+  currentSort.value === loadedSort.value &&
+  currentOrder.value === loadedOrder.value;
 
+const loadedFolderRequest = () => {
   const generation = browseGeneration;
   const target = currentPath.value;
   const activeFilter = loadedFilter.value;
   const activeSort = loadedSort.value;
   const activeOrder = loadedOrder.value;
+  return {
+    generation,
+    query: {
+      path: target,
+      filter: activeFilter || undefined,
+      sort: activeSort,
+      order: activeOrder,
+    },
+    isCurrent: () =>
+      generation === browseGeneration &&
+      currentPath.value === target &&
+      loadedFilter.value === activeFilter &&
+      currentSort.value === activeSort &&
+      currentOrder.value === activeOrder,
+  };
+};
+
+const reportFolderPageError = async (value: unknown): Promise<void> => {
+  if (value instanceof Error && value.message === "FOLDER_CURSOR_STALE") {
+    await refreshCurrent();
+  } else {
+    toast.error(value instanceof Error ? value.message : String(value));
+  }
+};
+
+const loadAllBatchEntries = async (): Promise<boolean> => {
+  if (loading.value || !canPageLoadedFolder()) return false;
+  if (!previousCursor.value && !nextCursor.value) return true;
+
+  const { query, isCurrent } = loadedFolderRequest();
   const allEntries: FolderBrowseEntry[] = [];
   let cursor: string | undefined;
   let lastPage: FolderBrowsePage | null = null;
   loadingMore.value = true;
   try {
     do {
-      const result = await folderBrowserClient.browse({
-        path: target,
-        cursor,
-        limit: 500,
-        filter: activeFilter || undefined,
-        sort: activeSort,
-        order: activeOrder,
-      });
-      if (
-        generation !== browseGeneration ||
-        currentPath.value !== target ||
-        loadedFilter.value !== activeFilter ||
-        currentSort.value !== activeSort ||
-        currentOrder.value !== activeOrder
-      ) {
-        return false;
-      }
+      const result = await folderBrowserClient.browse({ ...query, cursor, limit: 500 });
+      if (!isCurrent()) return false;
       allEntries.push(...result.entries);
       lastPage = result;
       cursor = result.nextCursor;
@@ -456,20 +466,7 @@ const loadAllBatchEntries = async (): Promise<boolean> => {
     nextCursor.value = undefined;
     return true;
   } catch (value) {
-    if (
-      generation !== browseGeneration ||
-      currentPath.value !== target ||
-      loadedFilter.value !== activeFilter ||
-      currentSort.value !== activeSort ||
-      currentOrder.value !== activeOrder
-    ) {
-      return false;
-    }
-    if (value instanceof Error && value.message === "FOLDER_CURSOR_STALE") {
-      await refreshCurrent();
-    } else {
-      toast.error(value instanceof Error ? value.message : String(value));
-    }
+    if (isCurrent()) await reportFolderPageError(value);
     return false;
   } finally {
     loadingMore.value = false;
@@ -663,139 +660,47 @@ const markDirectoryThumbnailFailed = (path: string): void => {
   directoryThumbnailFailures.value = next;
 };
 
-const refreshCurrent = async (): Promise<void> => {
-  const target = currentPath.value;
-  await loadCurrent();
-  if (currentPath.value !== target || loadedPath.value !== target) return;
-};
+const refreshCurrent = (): Promise<void> => loadCurrent();
 
-const loadMore = async (): Promise<void> => {
-  if (
-    !currentPath.value ||
-    !nextCursor.value ||
-    loadingMore.value ||
-    filterQuery.value.trim() !== loadedFilter.value ||
-    currentSort.value !== loadedSort.value ||
-    currentOrder.value !== loadedOrder.value
-  )
-    return;
-  const generation = browseGeneration;
-  const target = currentPath.value;
-  const activeFilter = loadedFilter.value;
-  const activeSort = loadedSort.value;
-  const activeOrder = loadedOrder.value;
-  const cursor = nextCursor.value;
-  loadingMore.value = true;
-  try {
-    const result = await folderBrowserClient.browse({
-      path: target,
-      cursor,
-      limit: 200,
-      filter: activeFilter || undefined,
-      sort: activeSort,
-      order: activeOrder,
-    });
-    if (
-      generation !== browseGeneration ||
-      currentPath.value !== target ||
-      loadedFilter.value !== activeFilter ||
-      currentSort.value !== activeSort ||
-      currentOrder.value !== activeOrder
-    ) {
-      return;
-    }
-    page.value = result;
-    entries.value = [...entries.value, ...result.entries];
-    nextCursor.value = result.nextCursor;
-  } catch (value) {
-    if (
-      generation !== browseGeneration ||
-      currentPath.value !== target ||
-      loadedFilter.value !== activeFilter ||
-      currentSort.value !== activeSort ||
-      currentOrder.value !== activeOrder
-    ) {
-      return;
-    }
-    if (value instanceof Error && value.message === "FOLDER_CURSOR_STALE") {
-      await refreshCurrent();
-    } else {
-      toast.error(value instanceof Error ? value.message : String(value));
-    }
-  } finally {
-    if (generation === browseGeneration) loadingMore.value = false;
-  }
-};
+const loadFolderPage = async (direction: "previous" | "next"): Promise<void> => {
+  const prepend = direction === "previous";
+  const cursor = (prepend ? previousCursor : nextCursor).value;
+  if (!cursor || !canPageLoadedFolder()) return;
 
-const loadPrevious = async (): Promise<void> => {
-  if (
-    !currentPath.value ||
-    !previousCursor.value ||
-    loadingMore.value ||
-    filterQuery.value.trim() !== loadedFilter.value ||
-    currentSort.value !== loadedSort.value ||
-    currentOrder.value !== loadedOrder.value
-  )
-    return;
-  const generation = browseGeneration;
-  const target = currentPath.value;
-  const activeFilter = loadedFilter.value;
-  const activeSort = loadedSort.value;
-  const activeOrder = loadedOrder.value;
-  const cursor = previousCursor.value;
+  const { generation, query, isCurrent } = loadedFolderRequest();
   loadingMore.value = true;
-  const rowsBefore = viewRows.value;
-  const anchorIndex = Math.max(0, listRef.value?.actualStartIndex ?? 0);
-  const anchorKey = rowsBefore[anchorIndex]?.key;
-  const scrollTop = listRef.value?.getScrollTop() ?? 0;
-  const anchorOffset =
-    anchorKey && listRef.value ? scrollTop - listRef.value.getItemTop(anchorIndex) : 0;
+  const list = listRef.value;
+  const anchorIndex = prepend ? Math.max(0, list?.actualStartIndex ?? 0) : 0;
+  const anchorKey = prepend ? viewRows.value[anchorIndex]?.key : undefined;
+  const offset = anchorKey && list ? list.getScrollTop() - list.getItemTop(anchorIndex) : 0;
+
   try {
-    const result = await folderBrowserClient.browse({
-      path: target,
-      cursor,
-      limit: 200,
-      filter: activeFilter || undefined,
-      sort: activeSort,
-      order: activeOrder,
-    });
-    if (
-      generation !== browseGeneration ||
-      currentPath.value !== target ||
-      loadedFilter.value !== activeFilter ||
-      currentSort.value !== activeSort ||
-      currentOrder.value !== activeOrder
-    ) {
+    const result = await folderBrowserClient.browse({ ...query, cursor, limit: 200 });
+    if (!isCurrent()) return;
+
+    if (!prepend) {
+      page.value = result;
+      entries.value = [...entries.value, ...result.entries];
+      nextCursor.value = result.nextCursor;
       return;
     }
+
     entries.value = [...result.entries, ...entries.value];
     previousCursor.value = result.previousCursor;
     await nextTick();
     if (anchorKey && listRef.value) {
       const nextIndex = viewRows.value.findIndex((row) => row.key === anchorKey);
-      if (nextIndex >= 0) {
-        listRef.value.scrollTo(listRef.value.getItemTop(nextIndex) + anchorOffset);
-      }
+      if (nextIndex >= 0) listRef.value.scrollTo(listRef.value.getItemTop(nextIndex) + offset);
     }
   } catch (value) {
-    if (
-      generation !== browseGeneration ||
-      currentPath.value !== target ||
-      loadedFilter.value !== activeFilter ||
-      currentSort.value !== activeSort ||
-      currentOrder.value !== activeOrder
-    ) {
-      return;
-    }
-    if (value instanceof Error && value.message === "FOLDER_CURSOR_STALE") {
-      await refreshCurrent();
-    } else {
-      toast.error(value instanceof Error ? value.message : String(value));
-    }
+    if (isCurrent()) await reportFolderPageError(value);
   } finally {
     if (generation === browseGeneration) loadingMore.value = false;
   }
 };
+
+const loadMore = (): Promise<void> => loadFolderPage("next");
+const loadPrevious = (): Promise<void> => loadFolderPage("previous");
 
 const goFolder = async (path: string, rememberReturnFocus = false): Promise<void> => {
   if (rememberReturnFocus && currentPath.value) {
@@ -1007,38 +912,33 @@ const addPlaylistTarget = async (playlistId: string): Promise<FolderPlaylistResu
   return result;
 };
 
-const handlePlaylistPick = async (playlistId: string): Promise<void> => {
-  if (!createTargetPath.value || playlistSubmitting.value) return;
-  playlistSubmitting.value = true;
+const submitPlaylistTarget = async (playlistId: string, closePicker: boolean): Promise<void> => {
   try {
     const wasBatch = !!createBatchTargets.value;
     const result = await addPlaylistTarget(playlistId);
     if (!showActionFailures(result.count, result.failed)) {
       toast.success(t("collection.tracksAdded", { count: result.added }));
     }
-    playlistPickerOpen.value = false;
+    if (closePicker) playlistPickerOpen.value = false;
     createBatchTargets.value = null;
     if (wasBatch && result.count > 0) exitBatch();
   } catch (value) {
     toast.error(value instanceof Error ? value.message : String(value));
+  }
+};
+
+const handlePlaylistPick = async (playlistId: string): Promise<void> => {
+  if (!createTargetPath.value || playlistSubmitting.value) return;
+  playlistSubmitting.value = true;
+  try {
+    await submitPlaylistTarget(playlistId, true);
   } finally {
     playlistSubmitting.value = false;
   }
 };
 
 const handleCreated = async (playlistId: string): Promise<void> => {
-  if (!createTargetPath.value) return;
-  try {
-    const wasBatch = !!createBatchTargets.value;
-    const result = await addPlaylistTarget(playlistId);
-    if (!showActionFailures(result.count, result.failed)) {
-      toast.success(t("collection.tracksAdded", { count: result.added }));
-    }
-    createBatchTargets.value = null;
-    if (wasBatch && result.count > 0) exitBatch();
-  } catch (value) {
-    toast.error(value instanceof Error ? value.message : String(value));
-  }
+  if (createTargetPath.value) await submitPlaylistTarget(playlistId, false);
 };
 
 const folderToolbarRef = useTemplateRef<HTMLElement>("folderToolbar");
@@ -1083,20 +983,22 @@ const folderPrimaryActions = computed<DropdownMenuItem[]>(() => [
 const folderToolbarActions = computed(() =>
   folderPrimaryActions.value.slice(0, folderToolbarActionCount.value),
 );
+const currentOnlyMenu = computed<DropdownMenuItem>(() => ({
+  key: "currentOnly",
+  label: t("folder.currentOnly"),
+  icon: IconFolder,
+  separator: true,
+  children: [
+    { key: "playCurrent", label: t("folder.play"), icon: IconPlay },
+    { key: "playNextCurrent", label: t("folder.playNext"), icon: IconListEnd },
+    { key: "queueCurrent", label: t("folder.queue"), icon: IconListMusic },
+    { key: "playlistCurrent", label: t("folder.addToPlaylist"), icon: IconListPlus },
+  ],
+}));
+
 const folderMenuItems = computed<DropdownMenuItem[]>(() => [
   ...folderPrimaryActions.value.slice(folderToolbarActionCount.value),
-  {
-    key: "currentOnly",
-    label: t("folder.currentOnly"),
-    icon: IconFolder,
-    separator: true,
-    children: [
-      { key: "playCurrent", label: t("folder.play"), icon: IconPlay },
-      { key: "playNextCurrent", label: t("folder.playNext"), icon: IconListEnd },
-      { key: "queueCurrent", label: t("folder.queue"), icon: IconListMusic },
-      { key: "playlistCurrent", label: t("folder.addToPlaylist"), icon: IconListPlus },
-    ],
-  },
+  currentOnlyMenu.value,
   {
     key: "rescan",
     label: t("folder.rescan"),
@@ -1110,18 +1012,34 @@ const folderMenuItems = computed<DropdownMenuItem[]>(() => [
   },
 ]);
 
+const handlePathAction = (path: string, key: string): void => {
+  switch (key) {
+    case "play":
+    case "playCurrent":
+      void runAction(path, "play", key === "play");
+      break;
+    case "playNext":
+    case "playNextCurrent":
+      void runAction(path, "play-next", key === "playNext");
+      break;
+    case "queue":
+    case "queueCurrent":
+      void runAction(path, "queue", key === "queue");
+      break;
+    case "shuffle":
+      void runAction(path, "shuffle", true);
+      break;
+    case "playlist":
+    case "playlistCurrent":
+      openCreatePlaylist(path, key === "playlist");
+  }
+};
+
 const handleFolderMenu = (key: string): void => {
   if (key === "batchManage") enterBatch();
-  else if (key === "playCurrent") void runAction(currentPath.value, "play", false);
-  else if (key === "playNext") void runAction(currentPath.value, "play-next", true);
-  else if (key === "playNextCurrent") void runAction(currentPath.value, "play-next", false);
-  else if (key === "queue") void runAction(currentPath.value, "queue", true);
-  else if (key === "queueCurrent") void runAction(currentPath.value, "queue", false);
-  else if (key === "shuffle") void runAction(currentPath.value, "shuffle", true);
-  else if (key === "playlist") openCreatePlaylist(currentPath.value, true);
-  else if (key === "playlistCurrent") openCreatePlaylist(currentPath.value, false);
   else if (key === "rescan") void handleScan(false);
   else if (key === "pin" || key === "unpin") void togglePin();
+  else handlePathAction(currentPath.value, key);
 };
 
 const entryMenu = (entry: FolderBrowseEntry): DropdownMenuItem[] => {
@@ -1140,18 +1058,7 @@ const entryMenu = (entry: FolderBrowseEntry): DropdownMenuItem[] => {
     },
     ...(directory
       ? [
-          {
-            key: "currentOnly",
-            label: t("folder.currentOnly"),
-            icon: IconFolder,
-            separator: true,
-            children: [
-              { key: "playCurrent", label: t("folder.play"), icon: IconPlay },
-              { key: "playNextCurrent", label: t("folder.playNext"), icon: IconListEnd },
-              { key: "queueCurrent", label: t("folder.queue"), icon: IconListMusic },
-              { key: "playlistCurrent", label: t("folder.addToPlaylist"), icon: IconListPlus },
-            ],
-          },
+          currentOnlyMenu.value,
           {
             key: pinned ? "unpin" : "pin",
             label: pinned ? t("folder.unpin") : t("folder.pin"),
@@ -1163,21 +1070,14 @@ const entryMenu = (entry: FolderBrowseEntry): DropdownMenuItem[] => {
 };
 
 const handleEntryMenu = (entry: FolderBrowseEntry, key: string): void => {
-  if (key === "play") void runAction(entry.path, "play", true);
-  else if (key === "playCurrent") void runAction(entry.path, "play", false);
-  else if (key === "shuffle") void runAction(entry.path, "shuffle", true);
-  else if (key === "playNext") void runAction(entry.path, "play-next", true);
-  else if (key === "playNextCurrent") void runAction(entry.path, "play-next", false);
-  else if (key === "queue") void runAction(entry.path, "queue", true);
-  else if (key === "queueCurrent") void runAction(entry.path, "queue", false);
-  else if (key === "playlist") openCreatePlaylist(entry.path, true);
-  else if (key === "playlistCurrent") openCreatePlaylist(entry.path, false);
-  else if (key === "pin" || key === "unpin") {
+  if (key === "pin" || key === "unpin") {
     const request =
       key === "pin" ? folderBrowserClient.pin(entry.path) : folderBrowserClient.unpin(entry.path);
     void request
       .then((value) => (pins.value = value))
       .catch((value) => toast.error(value instanceof Error ? value.message : String(value)));
+  } else {
+    handlePathAction(entry.path, key);
   }
 };
 

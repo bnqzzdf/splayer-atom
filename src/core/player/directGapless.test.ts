@@ -15,8 +15,8 @@ const headlessRoutesSource = readFileSync(
   new URL("../../../core/atom/headless/routes.ts", import.meta.url),
   "utf8",
 );
-const directGaplessServiceSource = readFileSync(
-  new URL("../../../core/services/directGapless.ts", import.meta.url),
+const gaplessServiceSource = readFileSync(
+  new URL("../../../core/services/gapless.ts", import.meta.url),
   "utf8",
 );
 const corePreloaderSource = readFileSync(
@@ -98,8 +98,12 @@ test("Full Direct loads wait for background preload cleanup while queue invalida
 
 test("Core Direct boundary prunes superseded temporary online inputs", () => {
   assert.match(sessionSource, /commitDirectPlaybackBoundary\(prepared\.directSource/);
-  assert.match(directGaplessServiceSource, /commitDirectGaplessBoundary/);
-  assert.match(directGaplessServiceSource, /pruneDirectInputs\(source\)/);
+  assert.match(gaplessServiceSource, /commitDirectGaplessBoundary/);
+  assert.match(
+    gaplessServiceSource,
+    /completeGaplessBoundary\(source, durationMs, track, context, segment != null\)/,
+  );
+  assert.match(gaplessServiceSource, /pruneDirectInputs\(source\)/);
 });
 
 test("renderer-facing Direct staging and materialization protocol is removed end to end", () => {

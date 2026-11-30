@@ -26,10 +26,7 @@ const multiarchInstallerSource = readFileSync(
   new URL("../../scripts/atom/core-system/install-multiarch.sh", import.meta.url),
   "utf8",
 );
-const audiosysCtlUrl = new URL(
-  "../../scripts/atom/core-system/splayeratomctl.sh",
-  import.meta.url,
-);
+const audiosysCtlUrl = new URL("../../scripts/atom/core-system/splayeratomctl.sh", import.meta.url);
 const audiosysMenuUrl = new URL(
   "../../scripts/atom/core-system/splayeratom-menu.sh",
   import.meta.url,
@@ -200,7 +197,7 @@ test("Core system artifact stages the OpenRC service script and installer", () =
   );
 });
 
-test("AudioSys package stages a start/stop menu card and a CONFIG boot hook", () => {
+test("AudioSys package stages a start/stop menu card and installs both supported boot hooks", () => {
   for (const url of [audiosysCtlUrl, audiosysMenuUrl, audiosysInstallUrl]) {
     const syntax = spawnSync("sh", ["-n", url.pathname], { encoding: "utf8" });
     assert.equal(syntax.status, 0, `${url.pathname}: ${syntax.stderr}`);
@@ -230,7 +227,11 @@ test("AudioSys package stages a start/stop menu card and a CONFIG boot hook", ()
   assert.match(audiosysInstallSource, /sh -n "\$tmp"/);
   assert.match(audiosysInstallSource, /mount -o remount,rw/);
   assert.match(audiosysInstallSource, /splayeratom-menu\.sh/);
-  assert.match(audiosysInstallSource, /-Action start/);
+  assert.match(audiosysInstallSource, /write_auto_start_hook/);
+  assert.match(audiosysInstallSource, /write_cfg_hook/);
+  assert.match(audiosysInstallSource, /-Action boot/);
+  assert.match(audiosysCtlSource, /boot\)\s+do_boot/);
+  assert.match(audiosysCtlSource, /boot\.cancelled"[\s\S]*"\$SELF" -Action start/);
 
   for (const name of ["splayeratomctl.sh", "splayeratom-menu.sh", "install-audiosys.sh"]) {
     assert.match(stageSource, new RegExp(`"${name.replaceAll(".", "\\.")}"`));

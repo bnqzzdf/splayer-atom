@@ -1,7 +1,6 @@
 import type { SettingCategory } from "@/types/settings-schema";
 import { useSettingsStore } from "@/stores/settings";
-import FileCacheManager from "@/components/settings/custom/FileCacheManager.vue";
-import DbCacheManager from "@/components/settings/custom/DbCacheManager.vue";
+import CacheManager from "@/components/settings/custom/CacheManager.vue";
 import IconLucideHardDrive from "~icons/lucide/hard-drive";
 
 const localCacheCategory: SettingCategory = {
@@ -49,7 +48,8 @@ const localCacheCategory: SettingCategory = {
         {
           key: "fileCacheManager",
           type: "custom",
-          component: FileCacheManager,
+          component: CacheManager,
+          componentProps: { kind: "file" },
           fullWidth: true,
           keywords: ["settings.cacheDir.label", "settings.fileClearAll.label"],
         },
@@ -61,7 +61,8 @@ const localCacheCategory: SettingCategory = {
         {
           key: "dbCacheManager",
           type: "custom",
-          component: DbCacheManager,
+          component: CacheManager,
+          componentProps: { kind: "db" },
           fullWidth: true,
           keywords: ["settings.dbClearAll.label"],
         },

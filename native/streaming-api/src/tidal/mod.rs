@@ -1,11 +1,9 @@
-pub mod album;
-pub mod artist;
 pub mod auth;
+mod catalog;
 pub mod config;
 pub mod dash;
 pub mod discover;
 pub mod pkce;
-pub mod playlist;
 pub mod search;
 pub mod song_url;
 pub mod user;
@@ -17,8 +15,20 @@ use std::time::Duration;
 
 use serde_json::Value;
 
+use crate::catalog_params::unsigned_param;
 use crate::error::StreamingError;
 use config::{TIDAL_API_BASE, TIDAL_DEFAULT_COUNTRY, TIDAL_USER_AGENT};
+
+fn page_params(params: &HashMap<String, Value>, default_limit: u64) -> HashMap<String, String> {
+    let limit = unsigned_param(params, "limit")
+        .unwrap_or(default_limit)
+        .min(50);
+    let offset = unsigned_param(params, "offset").unwrap_or(0);
+    HashMap::from([
+        ("limit".to_owned(), limit.to_string()),
+        ("offset".to_owned(), offset.to_string()),
+    ])
+}
 
 static TIDAL_HTTP: OnceLock<reqwest::Client> = OnceLock::new();
 

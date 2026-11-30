@@ -8,12 +8,15 @@ const loadedTrackIds: string[] = [];
 const loadedSources: string[] = [];
 const preloadIndexes: number[] = [];
 const materializedSources: string[] = [];
+const discardedSources: string[] = [];
 let resolverBehavior: (track: Track, callCount: number) => string = (track) =>
   `https://media.invalid/${track.id}`;
 const resolveCountByTrack = new Map<string, number>();
 const storeValues = new Map<string, unknown>();
 let playerState: "playing" | "paused" | "stopped" = "playing";
 let selectedOutput: string | null = null;
+let unavailableOutput: string | null = null;
+let stagingGate: Promise<void> | null = null;
 
 const noop = (): void => {};
 const asyncNoop = async (): Promise<void> => {};
@@ -33,6 +36,7 @@ const fakePlayer = {
   getOutputDevices: () => [],
   scanDirettaDevices: async () => [],
   setOutputDevice: async (deviceId?: string) => {
+    if (deviceId === unavailableOutput) throw new Error("output unavailable");
     selectedOutput = deviceId ?? null;
   },
   getDefaultDeviceName: () => null,
@@ -92,15 +96,18 @@ mock.module("@main/services/playbackPreloader", {
     schedulePlaybackPreload: (index: number) => preloadIndexes.push(index),
   },
 });
-mock.module("@main/services/directGapless", {
-  namedExports: { commitDirectPlaybackBoundary: async () => false },
+mock.module("@main/services/gapless", {
+  namedExports: { commitDirectPlaybackBoundary: noop, commitProcessedPlaybackBoundary: noop },
 });
 mock.module("@main/atom/directInput", {
   namedExports: {
-    discardDirectInput: asyncNoop,
+    discardDirectInput: async (source: string) => {
+      discardedSources.push(source);
+    },
     materializeDirectInput: async (source: string) => {
-      materializedSources.push(source);
-      return `/tmp/direct-${materializedSources.length}`;
+      const target = `/tmp/direct-${materializedSources.push(source)}`;
+      if (stagingGate) await stagingGate;
+      return target;
     },
   },
 });
@@ -167,6 +174,9 @@ const resetObservations = (): void => {
   loadedSources.length = 0;
   preloadIndexes.length = 0;
   materializedSources.length = 0;
+  discardedSources.length = 0;
+  unavailableOutput = null;
+  stagingGate = null;
   resolveCountByTrack.clear();
   resolverBehavior = (item) => `https://media.invalid/${item.id}`;
   storeValues.clear();
@@ -223,6 +233,43 @@ test("online queue survives ALSA then Diretta output switching before Core auto-
   assert.equal(session.getSelectedOutputDevice(), "diretta:living-room");
   assert.deepEqual(resolvedTrackIds, ["switch-one", "switch-one", "switch-one", "switch-two"]);
   assert.deepEqual(loadedTrackIds, ["switch-one", "switch-one", "switch-one", "switch-two"]);
+});
+
+test("failed Direct output selection discards staged media and restores native playback", async () => {
+  resetObservations();
+  await session.replaceQueue(queue("switch-one"), 0, true, true);
+  await session.setOutputDevice("hw:0,0");
+  unavailableOutput = "diretta:unavailable";
+
+  await assert.rejects(session.setOutputDevice(unavailableOutput), /output unavailable/);
+  assert.equal(session.getSelectedOutputDevice(), "hw:0,0");
+  assert.equal(playerState, "playing");
+  assert.equal(loadedSources.at(-1), "https://media.invalid/switch-one");
+  assert.deepEqual(discardedSources, ["/tmp/direct-1"]);
+});
+
+test("a track change during Direct staging prevents the stale output switch", async () => {
+  resetObservations();
+  await session.replaceQueue(queue("before"), 0, true, true);
+  await session.setOutputDevice("hw:0,0");
+  let finishStaging = noop;
+  stagingGate = new Promise<void>((resolve) => {
+    finishStaging = resolve;
+  });
+  const rejected = assert.rejects(
+    session.setOutputDevice("diretta:living-room"),
+    /playback changed while preparing output switch/,
+  );
+  await waitFor(() => materializedSources.length === 1);
+  try {
+    await session.replaceQueue(queue("after"), 0, true, true);
+  } finally {
+    finishStaging();
+  }
+  await rejected;
+  assert.equal(session.getSelectedOutputDevice(), "hw:0,0");
+  assert.equal(loadedTrackIds.at(-1), "after");
+  assert.deepEqual(discardedSources, ["/tmp/direct-1"]);
 });
 
 test("Core fresh-resolves one online track only once before advancing", async () => {

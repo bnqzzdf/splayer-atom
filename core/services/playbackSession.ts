@@ -36,8 +36,10 @@ import {
   schedulePlaybackPreload,
   waitForPlaybackPreloadIdle,
 } from "@main/services/playbackPreloader";
-import { commitDirectPlaybackBoundary } from "@main/services/directGapless";
-import { commitProcessedPlaybackBoundary } from "@main/services/processedGapless";
+import {
+  commitDirectPlaybackBoundary,
+  commitProcessedPlaybackBoundary,
+} from "@main/services/gapless";
 import { discardDirectInput, materializeDirectInput } from "@main/atom/directInput";
 import { parseSacdPlaybackSource, toNativeSacdPlaybackSource } from "@main/atom/sacdInput";
 import {
@@ -61,6 +63,7 @@ import {
 import type { AlsaPlaybackMode } from "@shared/types/settings";
 import {
   getAlsaPlaybackMode,
+  isAlsaProcessedOutput,
   isLocalDirectOutput,
   parseAlsaPlaybackMode,
 } from "@main/services/alsaPlaybackMode";
@@ -382,7 +385,6 @@ const loadUpnpResolvedTrack = async (
   item: PlaybackQueueItem,
   resolved: ResolvedPlaybackSource,
   preparedMedia: PreparedUpnpMedia | undefined,
-  autoPlay: boolean,
   preserveListenBrainzSession: boolean,
   expectedGeneration: number,
 ): Promise<MediaInfo | null> => {
@@ -498,7 +500,6 @@ const loadIndex = async (
       item,
       resolved,
       preloaded?.upnpMedia,
-      autoPlay,
       runtime.preserveListenBrainzSession === true,
       generation,
     );
@@ -1400,14 +1401,71 @@ const syncNativeAlsaModeForTarget = (
 };
 
 const isNativeDsdPlaybackSource = (track: Track, source: string): boolean => {
-  if (parseSacdPlaybackSource(source)) return true;
-  if (/\.(?:dsf|dff|dsdiff)(?:$|[?#])/i.test(source)) return true;
+  const nativeSource = toNativeSacdPlaybackSource(source, track.track, track.duration) ?? source;
+  if (parseSacdPlaybackSource(nativeSource)) return true;
+  if (/\.(?:dsf|dff|dsdiff)(?:$|[?#])/i.test(nativeSource)) return true;
   if (track.quality?.bitsPerSample === 1) return true;
   return /(?:^|[^a-z])(?:dsd|dst|dsf|dff)(?:[^a-z]|$)/i.test(track.quality?.codec ?? "");
 };
 
-const isAlsaProcessedTarget = (deviceId: string | null | undefined): boolean =>
-  deviceId != null && isDirectAlsaHardwareOutput(deviceId) && getAlsaPlaybackMode() === "processed";
+const shouldReloadOnOutputSwitch = (state: string): boolean =>
+  ownsPlayback() &&
+  index >= 0 &&
+  index < queue.length &&
+  (state === "playing" || state === "paused");
+
+const materializeSwitchTarget = async (resolved: ResolvedPlaybackSource) => {
+  const cached = resolved.cacheAfterLoad ? await resolved.cacheAfterLoad() : null;
+  const source = cached ?? (await materializeDirectInput(resolved.source));
+  const targetResolved: ResolvedPlaybackSource = {
+    ...resolved,
+    source,
+    provider: cached ? "cache" : resolved.provider,
+    cacheAfterLoad: undefined,
+  };
+  return { targetResolved, managedDirectInput: cached ? null : source };
+};
+
+const prepareNativeOutputSwitch = async (deviceId: string | null) => {
+  const item = queue[index];
+  const previousResolved = await resolvePlaybackSource(item.track);
+  if (
+    isAlsaProcessedOutput(deviceId) &&
+    isNativeDsdPlaybackSource(item.track, previousResolved.source)
+  ) {
+    throw new Error("Native DSD requires ALSA direct mode");
+  }
+
+  const { targetResolved, managedDirectInput } =
+    isLocalDirectOutput(deviceId) && /^https?:\/\//i.test(previousResolved.source)
+      ? await materializeSwitchTarget(previousResolved)
+      : { targetResolved: previousResolved, managedDirectInput: null };
+  return { previousResolved, targetResolved, managedDirectInput };
+};
+
+const assertOutputSwitchTrackUnchanged = (
+  playbackGeneration: number,
+  currentTrackId: string | null,
+  managedDirectInput: string | null,
+  switchName: "native output" | "output",
+): void => {
+  if (loadGeneration === playbackGeneration && queue[index]?.track.id === currentTrackId) return;
+  if (managedDirectInput) void discardDirectInput(managedDirectInput);
+  throw new Error(`playback changed while preparing ${switchName} switch`);
+};
+
+const reloadOutputTrack = async (
+  resolved: ResolvedPlaybackSource,
+  resumePositionMs: number,
+  resumePlaying: boolean,
+): Promise<void> => {
+  await loadIndex(index, false, {
+    resolvedOverride: resolved,
+    preserveListenBrainzSession: true,
+  });
+  if (resumePositionMs > 0) await seek(resumePositionMs);
+  if (resumePlaying) await play();
+};
 
 export const setOutputDevice = async (deviceId: string | null): Promise<void> => {
   assertCoreDirettaPrivilege(deviceId);
@@ -1426,11 +1484,7 @@ export const setOutputDevice = async (deviceId: string | null): Promise<void> =>
     const state = previousWasUpnp
       ? getUpnpOutputStatus().state
       : (player.getStatus().state as PlayerStatus["state"]);
-    const shouldReloadCurrent =
-      ownsPlayback() &&
-      index >= 0 &&
-      index < queue.length &&
-      (state === "playing" || state === "paused");
+    const shouldReloadCurrent = shouldReloadOnOutputSwitch(state);
     const resumePositionMs = shouldReloadCurrent
       ? previousWasUpnp
         ? getUpnpOutputStatus().position
@@ -1463,13 +1517,8 @@ export const setOutputDevice = async (deviceId: string | null): Promise<void> =>
         data: { defaultDevice: null },
       });
 
-      if (shouldReloadCurrent && previousResolved) {
-        await loadIndex(index, false, {
-          resolvedOverride: previousResolved,
-          preserveListenBrainzSession: true,
-        });
-        if (resumePositionMs > 0) await seek(resumePositionMs);
-        if (shouldResumePlaying) await play();
+      if (previousResolved) {
+        await reloadOutputTrack(previousResolved, resumePositionMs, shouldResumePlaying);
       }
     } catch (switchError) {
       try {
@@ -1481,13 +1530,8 @@ export const setOutputDevice = async (deviceId: string | null): Promise<void> =>
           await releaseUpnpOutput();
           await player.setOutputDevice(previousPreference ?? undefined);
         }
-        if (shouldReloadCurrent && previousResolved) {
-          await loadIndex(index, false, {
-            resolvedOverride: previousResolved,
-            preserveListenBrainzSession: true,
-          });
-          if (resumePositionMs > 0) await seek(resumePositionMs);
-          if (state === "playing") await play();
+        if (previousResolved) {
+          await reloadOutputTrack(previousResolved, resumePositionMs, state === "playing");
         }
       } catch (rollbackError) {
         playerLog.error(`[session] UPnP output rollback failed: ${String(rollbackError)}`);
@@ -1502,11 +1546,7 @@ export const setOutputDevice = async (deviceId: string | null): Promise<void> =>
   if (isUpnpOutput(previousPreference)) {
     const remote = getUpnpOutputStatus();
     const state = remote.state;
-    const shouldReloadCurrent =
-      ownsPlayback() &&
-      index >= 0 &&
-      index < queue.length &&
-      (state === "playing" || state === "paused");
+    const shouldReloadCurrent = shouldReloadOnOutputSwitch(state);
     const resumePositionMs = shouldReloadCurrent ? remote.position : 0;
     const shouldResumePlaying =
       state === "playing" &&
@@ -1519,35 +1559,14 @@ export const setOutputDevice = async (deviceId: string | null): Promise<void> =>
     let managedDirectInput: string | null = null;
 
     if (shouldReloadCurrent) {
-      const item = queue[index];
-      previousResolved = await resolvePlaybackSource(item.track);
-      targetResolved = previousResolved;
-      const nativeSource =
-        toNativeSacdPlaybackSource(
-          previousResolved.source,
-          item.track.track,
-          item.track.duration,
-        ) ?? previousResolved.source;
-      if (isAlsaProcessedTarget(deviceId) && isNativeDsdPlaybackSource(item.track, nativeSource)) {
-        throw new Error("Native DSD requires ALSA direct mode");
-      }
-      if (isLocalDirectOutput(deviceId) && /^https?:\/\//i.test(previousResolved.source)) {
-        const cached = previousResolved.cacheAfterLoad
-          ? await previousResolved.cacheAfterLoad()
-          : null;
-        const source = cached ?? (await materializeDirectInput(previousResolved.source));
-        if (!cached) managedDirectInput = source;
-        targetResolved = {
-          ...previousResolved,
-          source,
-          provider: cached ? "cache" : previousResolved.provider,
-          cacheAfterLoad: undefined,
-        };
-      }
-      if (loadGeneration !== playbackGeneration || queue[index]?.track.id !== currentTrackId) {
-        if (managedDirectInput) void discardDirectInput(managedDirectInput);
-        throw new Error("playback changed while preparing native output switch");
-      }
+      ({ previousResolved, targetResolved, managedDirectInput } =
+        await prepareNativeOutputSwitch(deviceId));
+      assertOutputSwitchTrackUnchanged(
+        playbackGeneration,
+        currentTrackId,
+        managedDirectInput,
+        "native output",
+      );
     }
 
     try {
@@ -1560,26 +1579,16 @@ export const setOutputDevice = async (deviceId: string | null): Promise<void> =>
         type: "deviceChanged",
         data: { defaultDevice: null },
       });
-      if (shouldReloadCurrent && targetResolved) {
-        await loadIndex(index, false, {
-          resolvedOverride: targetResolved,
-          preserveListenBrainzSession: true,
-        });
-        if (resumePositionMs > 0) await seek(resumePositionMs);
-        if (shouldResumePlaying) await play();
+      if (targetResolved) {
+        await reloadOutputTrack(targetResolved, resumePositionMs, shouldResumePlaying);
       }
     } catch (switchError) {
       if (managedDirectInput) void discardDirectInput(managedDirectInput);
       try {
         selectUpnpOutput(previousPreference!);
         store.set("player.outputDevice", previousPreference);
-        if (shouldReloadCurrent && previousResolved) {
-          await loadIndex(index, false, {
-            resolvedOverride: previousResolved,
-            preserveListenBrainzSession: true,
-          });
-          if (resumePositionMs > 0) await seek(resumePositionMs);
-          if (state === "playing") await play();
+        if (previousResolved) {
+          await reloadOutputTrack(previousResolved, resumePositionMs, state === "playing");
         }
       } catch (rollbackError) {
         playerLog.error(`[session] UPnP output rollback failed: ${String(rollbackError)}`);
@@ -1592,11 +1601,7 @@ export const setOutputDevice = async (deviceId: string | null): Promise<void> =>
   }
 
   const state = player.getStatus().state;
-  const shouldReloadCurrent =
-    ownsPlayback() &&
-    index >= 0 &&
-    index < queue.length &&
-    (state === "playing" || state === "paused");
+  const shouldReloadCurrent = shouldReloadOnOutputSwitch(state);
   const resumePositionMs = shouldReloadCurrent
     ? toDisplayPositionMs(toMs(player.getPosition()))
     : 0;
@@ -1613,35 +1618,14 @@ export const setOutputDevice = async (deviceId: string | null): Promise<void> =>
 
   try {
     if (shouldReloadCurrent) {
-      const item = queue[index];
-      previousResolved = await resolvePlaybackSource(item.track);
-      targetResolved = previousResolved;
-      const nativeSource =
-        toNativeSacdPlaybackSource(
-          previousResolved.source,
-          item.track.track,
-          item.track.duration,
-        ) ?? previousResolved.source;
-      if (isAlsaProcessedTarget(deviceId) && isNativeDsdPlaybackSource(item.track, nativeSource)) {
-        throw new Error("Native DSD requires ALSA direct mode");
-      }
-      if (isLocalDirectOutput(deviceId) && /^https?:\/\//i.test(previousResolved.source)) {
-        const cached = previousResolved.cacheAfterLoad
-          ? await previousResolved.cacheAfterLoad()
-          : null;
-        const source = cached ?? (await materializeDirectInput(previousResolved.source));
-        if (!cached) managedDirectInput = source;
-        targetResolved = {
-          ...previousResolved,
-          source,
-          provider: cached ? "cache" : previousResolved.provider,
-          cacheAfterLoad: undefined,
-        };
-      }
-      if (loadGeneration !== playbackGeneration || queue[index]?.track.id !== currentTrackId) {
-        if (managedDirectInput) void discardDirectInput(managedDirectInput);
-        throw new Error("playback changed while preparing output switch");
-      }
+      ({ previousResolved, targetResolved, managedDirectInput } =
+        await prepareNativeOutputSwitch(deviceId));
+      assertOutputSwitchTrackUnchanged(
+        playbackGeneration,
+        currentTrackId,
+        managedDirectInput,
+        "output",
+      );
     }
 
     try {
@@ -1653,13 +1637,8 @@ export const setOutputDevice = async (deviceId: string | null): Promise<void> =>
       if (managedDirectInput) void discardDirectInput(managedDirectInput);
       try {
         await player.setOutputDevice(previousPreference ?? undefined);
-        if (shouldReloadCurrent && previousResolved) {
-          await loadIndex(index, false, {
-            resolvedOverride: previousResolved,
-            preserveListenBrainzSession: true,
-          });
-          if (resumePositionMs > 0) await seek(resumePositionMs);
-          if (state === "playing") await play();
+        if (previousResolved) {
+          await reloadOutputTrack(previousResolved, resumePositionMs, state === "playing");
         }
       } catch (rollbackError) {
         playerLog.error(`[session] output rollback failed: ${String(rollbackError)}`);
@@ -1673,14 +1652,9 @@ export const setOutputDevice = async (deviceId: string | null): Promise<void> =>
       data: { defaultDevice: null },
     });
 
-    if (shouldReloadCurrent && targetResolved) {
+    if (targetResolved) {
       try {
-        await loadIndex(index, false, {
-          resolvedOverride: targetResolved,
-          preserveListenBrainzSession: true,
-        });
-        if (resumePositionMs > 0) await seek(resumePositionMs);
-        if (shouldResumePlaying) await play();
+        await reloadOutputTrack(targetResolved, resumePositionMs, shouldResumePlaying);
       } catch (loadError) {
         if (managedDirectInput) void discardDirectInput(managedDirectInput);
         throw loadError;
@@ -1714,11 +1688,7 @@ export const setAlsaPlaybackMode = async (requested: AlsaPlaybackMode): Promise<
   }
 
   const state = player.getStatus().state as PlayerStatus["state"];
-  const shouldReloadCurrent =
-    ownsPlayback() &&
-    index >= 0 &&
-    index < queue.length &&
-    (state === "playing" || state === "paused");
+  const shouldReloadCurrent = shouldReloadOnOutputSwitch(state);
   const resumePositionMs = shouldReloadCurrent
     ? toDisplayPositionMs(toMs(player.getPosition()))
     : 0;
@@ -1732,27 +1702,16 @@ export const setAlsaPlaybackMode = async (requested: AlsaPlaybackMode): Promise<
   if (shouldReloadCurrent) {
     const item = queue[index];
     const resolved = await resolvePlaybackSource(item.track);
-    const nativeSource =
-      toNativeSacdPlaybackSource(resolved.source, item.track.track, item.track.duration) ??
-      resolved.source;
 
     // Native DSD 在 processed 中没有合法路径；必须在旧 direct runtime 仍完整时拒绝。
-    if (targetMode === "processed" && isNativeDsdPlaybackSource(item.track, nativeSource)) {
+    if (targetMode === "processed" && isNativeDsdPlaybackSource(item.track, resolved.source)) {
       scheduleNextPlaybackPreload();
       throw new Error("Native DSD requires ALSA direct mode");
     }
 
     targetResolved = resolved;
     if (targetMode === "direct" && /^https?:\/\//i.test(resolved.source)) {
-      const cached = resolved.cacheAfterLoad ? await resolved.cacheAfterLoad() : null;
-      const source = cached ?? (await materializeDirectInput(resolved.source));
-      if (!cached) managedDirectInput = source;
-      targetResolved = {
-        ...resolved,
-        source,
-        provider: cached ? "cache" : resolved.provider,
-        cacheAfterLoad: undefined,
-      };
+      ({ targetResolved, managedDirectInput } = await materializeSwitchTarget(resolved));
     }
 
     if (loadGeneration !== playbackGeneration || queue[index]?.track.id !== currentTrackId) {
@@ -1773,7 +1732,7 @@ export const setAlsaPlaybackMode = async (requested: AlsaPlaybackMode): Promise<
         preserveListenBrainzSession: true,
       });
       if (resumePositionMs > 0) await seek(resumePositionMs);
-      // processed 恢复原播放意图；processed→direct 明确保持暂停，避免软件衰减突然变满幅。
+      // processed→direct 保持暂停，避免软件衰减突然变满幅。
       if (shouldResumePlaying) await play();
     }
 

@@ -2,6 +2,7 @@ use serde_json::Value;
 use std::collections::HashMap;
 
 use super::QobuzClient;
+use crate::catalog_params::{catalog_id, required_id, unsigned_param};
 use crate::error::StreamingError;
 
 impl QobuzClient {
@@ -10,19 +11,7 @@ impl QobuzClient {
         &self,
         params: &HashMap<String, Value>,
     ) -> Result<Value, StreamingError> {
-        let artist_id = params
-            .get("artist_id")
-            .or_else(|| params.get("id"))
-            .and_then(|v| {
-                v.as_str()
-                    .map(ToString::to_string)
-                    .or_else(|| v.as_u64().map(|n| n.to_string()))
-            })
-            .unwrap_or_default();
-
-        if artist_id.is_empty() {
-            return Err(StreamingError::InvalidParam("Missing artist_id".into()));
-        }
+        let artist_id = required_id(catalog_id(params, "artist_id"), "artist_id")?;
 
         let mut req_params = HashMap::new();
         req_params.insert("artist_id".to_string(), artist_id);
@@ -37,31 +26,9 @@ impl QobuzClient {
         &self,
         params: &HashMap<String, Value>,
     ) -> Result<Value, StreamingError> {
-        let artist_id = params
-            .get("artist_id")
-            .or_else(|| params.get("id"))
-            .and_then(|v| {
-                v.as_str()
-                    .map(ToString::to_string)
-                    .or_else(|| v.as_u64().map(|n| n.to_string()))
-            })
-            .unwrap_or_default();
-
-        let limit = params
-            .get("limit")
-            .and_then(|v| {
-                v.as_u64()
-                    .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
-            })
-            .unwrap_or(50);
-
-        let offset = params
-            .get("offset")
-            .and_then(|v| {
-                v.as_u64()
-                    .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
-            })
-            .unwrap_or(0);
+        let artist_id = catalog_id(params, "artist_id").unwrap_or_default();
+        let limit = unsigned_param(params, "limit").unwrap_or(50);
+        let offset = unsigned_param(params, "offset").unwrap_or(0);
 
         let mut req_params = HashMap::new();
         req_params.insert("artist_id".to_string(), artist_id);

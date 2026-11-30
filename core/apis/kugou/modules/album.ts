@@ -8,6 +8,7 @@
 
 import { decodeName, fillCover } from "../core/config";
 import { kgGatewayRequest, kgRequest } from "../core/request";
+import { normalizeKgMobileSong, type KgMobileSong } from "../core/song";
 import type { KGModule, KGSong, Quality } from "../core/types";
 
 interface RawAlbumDetail {
@@ -72,32 +73,6 @@ interface MobileAlbumInfo {
   intro?: string;
   publishtime?: string;
   songcount?: number;
-}
-
-interface MobileAlbumSong {
-  hash?: string;
-  audio_id?: number;
-  album_audio_id?: number;
-  songname?: string;
-  filename?: string;
-  singername?: string;
-  album_id?: string | number;
-  album_name?: string;
-  duration?: number;
-  filesize?: number;
-  "320hash"?: string;
-  "320filesize"?: number;
-  sqhash?: string;
-  sqfilesize?: number;
-  hires_hash?: string;
-  hires_filesize?: number;
-  reshash?: string;
-  resfilesize?: number;
-  pay_type?: number;
-  trans_param?: {
-    union_cover?: string;
-    pay_block_tpl?: number;
-  };
 }
 
 const normalizeAlbumSong = (raw: RawAlbumSongEntry, fallbackCover?: string): KGSong => {
@@ -177,61 +152,11 @@ const normalizeAlbumSong = (raw: RawAlbumSongEntry, fallbackCover?: string): KGS
   };
 };
 
-const normalizeMobileAlbumSong = (raw: MobileAlbumSong, fallbackCover?: string): KGSong => {
-  const trans = raw.trans_param ?? {};
-  const cover = fillCover(trans.union_cover || fallbackCover, 300);
-  const coverOriginal = fillCover(trans.union_cover || fallbackCover, 480);
-  const interval = raw.duration ?? 0;
-
-  const sizes: Partial<Record<Quality, number>> = {};
-  const hashes: Partial<Record<Quality, string>> = {};
-
-  if (raw.filesize && raw.hash) {
-    sizes["128k"] = raw.filesize;
-    hashes["128k"] = raw.hash;
-  }
-  if (raw["320filesize"] && raw["320hash"]) {
-    sizes["320k"] = raw["320filesize"];
-    hashes["320k"] = raw["320hash"];
-  }
-  if (raw.sqfilesize && raw.sqhash) {
-    sizes.flac = raw.sqfilesize;
-    hashes.flac = raw.sqhash;
-  }
-  const hrSize = raw.hires_filesize ?? raw.resfilesize;
-  const hrHash = raw.hires_hash ?? raw.reshash;
-  if (hrSize && hrHash) {
-    sizes.flac24bit = hrSize;
-    hashes.flac24bit = hrHash;
-  }
-
+const normalizeMobileAlbumSong = (raw: KgMobileSong, fallbackCover?: string): KGSong => {
   const filename = raw.filename || "";
-  const artistName = raw.singername ? decodeName(raw.singername) : filename.split(" - ")[0] || "";
-  const songName = raw.songname ? decodeName(raw.songname) : filename.split(" - ")[1] || filename;
-
-  const artists = artistName ? artistName.split(" / ").map((name) => ({ id: name, name })) : [];
-
-  return {
-    id: String(raw.audio_id || raw.hash || ""),
-    audioId: raw.audio_id ?? 0,
-    albumAudioId: raw.album_audio_id,
-    hash: raw.hash ?? "",
-    name: decodeName(songName),
-    artist: artistName,
-    artists,
-    album: decodeName(raw.album_name ?? ""),
-    albumId: raw.album_id ?? "",
-    cover,
-    coverOriginal,
-    interval,
-    duration: interval * 1000,
-    qualities: Object.keys(hashes) as Quality[],
-    hashes,
-    sizes,
-    pay: {
-      payplay: raw.pay_type ?? 0,
-    },
-  };
+  const artist = raw.singername ? decodeName(raw.singername) : filename.split(" - ")[0] || "";
+  const name = raw.songname ? decodeName(raw.songname) : filename.split(" - ")[1] || filename;
+  return normalizeKgMobileSong(raw, { name: decodeName(name), artist, fallbackCover });
 };
 
 const resolveAlbumId = async (idOrName: string): Promise<string> => {
@@ -264,7 +189,7 @@ const loadAlbumFromMobile = async (albumId: string) => {
     kgRequest<{ data?: MobileAlbumInfo }>(
       `http://mobilecdn.kugou.com/api/v3/album/info?albumid=${encodeURIComponent(albumId)}&format=json`,
     ).catch(() => ({ data: undefined })),
-    kgRequest<{ data?: { info?: MobileAlbumSong[]; total?: number } }>(
+    kgRequest<{ data?: { info?: KgMobileSong[]; total?: number } }>(
       `http://mobilecdn.kugou.com/api/v3/album/song?albumid=${encodeURIComponent(albumId)}&page=1&pagesize=300&format=json`,
     ).catch(() => ({ data: undefined })),
   ]);

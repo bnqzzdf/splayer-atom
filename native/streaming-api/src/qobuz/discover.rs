@@ -21,25 +21,7 @@ impl QobuzClient {
         &self,
         params: &HashMap<String, Value>,
     ) -> Result<Value, StreamingError> {
-        let mut req_params = HashMap::new();
-
-        if let Some(genre_id) = params
-            .get("genre_id")
-            .or_else(|| params.get("genreId"))
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-        {
-            req_params.insert("genre_id".to_string(), genre_id.to_string());
-        }
-
-        if let Some(limit) = params.get("limit").and_then(Value::as_u64) {
-            req_params.insert("limit".to_string(), limit.to_string());
-        }
-        if let Some(offset) = params.get("offset").and_then(Value::as_u64) {
-            req_params.insert("offset".to_string(), offset.to_string());
-        }
-
+        let req_params = discover_params(params);
         self.request("discover/index", req_params, false, true, None)
             .await
     }
@@ -105,25 +87,29 @@ impl QobuzClient {
             )));
         }
 
-        let mut req_params = HashMap::new();
-        if let Some(genre_id) = params
-            .get("genre_id")
-            .or_else(|| params.get("genreId"))
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-        {
-            req_params.insert("genre_id".to_string(), genre_id.to_string());
-        }
-        if let Some(limit) = params.get("limit").and_then(Value::as_u64) {
-            req_params.insert("limit".to_string(), limit.to_string());
-        }
-        if let Some(offset) = params.get("offset").and_then(Value::as_u64) {
-            req_params.insert("offset".to_string(), offset.to_string());
-        }
-
+        let req_params = discover_params(params);
         let endpoint = format!("discover/{section}");
-        self.request(&endpoint, req_params, false, true, None)
-            .await
+        self.request(&endpoint, req_params, false, true, None).await
     }
+}
+
+fn discover_params(params: &HashMap<String, Value>) -> HashMap<String, String> {
+    let mut req_params = HashMap::new();
+
+    if let Some(genre_id) = params
+        .get("genre_id")
+        .or_else(|| params.get("genreId"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        req_params.insert("genre_id".to_string(), genre_id.to_string());
+    }
+
+    for key in ["limit", "offset"] {
+        if let Some(value) = params.get(key).and_then(Value::as_u64) {
+            req_params.insert(key.to_string(), value.to_string());
+        }
+    }
+    req_params
 }

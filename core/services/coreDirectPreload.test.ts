@@ -7,12 +7,13 @@ const read = (path: string): string => readFileSync(resolve(process.cwd(), path)
 
 const preloader = read("core/services/playbackPreloader.ts");
 const session = read("core/services/playbackSession.ts");
-const directGapless = read("core/services/directGapless.ts");
+const gapless = read("core/services/gapless.ts");
 const coreEvents = read("core/services/corePlayerEvents.ts");
 const webEvents = read("src/core/player/events.ts");
 const nativePlayer = read("native/audio-engine-core/src/player/mod.rs");
 const directPcm = read("native/audio-engine-core/src/direct_pcm.rs");
 const directDsd = read("native/audio-engine-core/src/direct_dsd.rs");
+const directStaging = read("native/audio-engine-core/src/direct_staging.rs");
 const nativeBinding = read("native/audio-engine/src/bindings/player.rs");
 
 test("Core preload prepares Direct input and stages through the shared main service", () => {
@@ -57,8 +58,9 @@ test("queue edits never run next-source preparation on the active Direct produce
   assert.doesNotMatch(directDsd, /StageLocal|CancelStaged/);
   assert.doesNotMatch(pcmProducer, /prepare_staged_pcm_source/);
   assert.doesNotMatch(dsdProducer, /prepare_staged_dsd_source/);
-  assert.match(directPcm, /struct DirectPcmStaging[\s\S]*candidate: Mutex/);
-  assert.match(directDsd, /struct DirectDsdStaging[\s\S]*candidate: Mutex/);
+  assert.match(directPcm, /DirectStaging<StagedPcmSource>/);
+  assert.match(directDsd, /DirectStaging<StagedDsdSource>/);
+  assert.match(directStaging, /struct DirectStaging<T>[\s\S]*candidate: Mutex/);
   assert.match(pcmProducer, /producer_ring\.finished[\s\S]*producer_staging\.take_current\(\)/);
   assert.match(dsdProducer, /producer_ring\.finished[\s\S]*producer_staging\.take_current\(\)/);
   assert.match(
@@ -75,7 +77,8 @@ test("Node Core consumes Direct boundary into the authoritative session", () => 
 });
 
 test("Direct gapless keeps staged local metadata when Folder playback started from lightweight Tracks", () => {
-  assert.match(directGapless, /mediaInfo: localMediaInfoFromNativeMetadata\(meta\)/);
+  assert.match(gapless, /mediaInfo: localMediaInfoFromNativeMetadata\(meta, detail\.quality\)/);
+  assert.match(gapless, /return stagedMetadata\(meta\)/);
   assert.match(preloader, /directMediaInfo: prepared\.directMediaInfo/);
   assert.match(
     session,

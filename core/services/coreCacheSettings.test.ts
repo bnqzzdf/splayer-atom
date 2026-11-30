@@ -12,12 +12,12 @@ const cacheStatsSource = readFileSync(
   new URL("../../src/composables/useCacheStats.ts", import.meta.url),
   "utf8",
 );
-const dbCacheSource = readFileSync(
-  new URL("../../src/components/settings/custom/DbCacheManager.vue", import.meta.url),
+const cacheManagerSource = readFileSync(
+  new URL("../../src/components/settings/custom/CacheManager.vue", import.meta.url),
   "utf8",
 );
-const fileCacheSource = readFileSync(
-  new URL("../../src/components/settings/custom/FileCacheManager.vue", import.meta.url),
+const cacheSettingsSource = readFileSync(
+  new URL("../../src/settings/categories/localCache.ts", import.meta.url),
   "utf8",
 );
 
@@ -46,10 +46,15 @@ test("Web Control exposes real Core cache stats and clearing routes", () => {
 });
 
 test("Web cache settings browse the Core filesystem through CoreDirectoryPicker", () => {
-  assert.match(fileCacheSource, /CoreDirectoryPicker/);
-  assert.match(fileCacheSource, /cacheClient\.setDir\(dir\)/);
-  assert.doesNotMatch(fileCacheSource, /hasHostCapability|showInExplorer|window\.api\.cache/);
+  assert.match(cacheManagerSource, /CoreDirectoryPicker/);
+  assert.match(cacheManagerSource, /cacheClient\.setDir\(dir\)/);
+  assert.doesNotMatch(cacheManagerSource, /hasHostCapability|showInExplorer|window\.api\.cache/);
   assert.match(cacheStatsSource, /cacheClient\.getStats\(\)/);
   assert.match(cacheStatsSource, /cacheClient\.getDir\(\)/);
-  assert.match(dbCacheSource, /cacheClient\.clearAllByKind\("db"\)/);
+  assert.match(
+    cacheManagerSource,
+    /const kind = props\.kind;[\s\S]*cacheClient\.clearAllByKind\(kind\)/,
+  );
+  assert.match(cacheSettingsSource, /componentProps: \{ kind: "file" \}/);
+  assert.match(cacheSettingsSource, /componentProps: \{ kind: "db" \}/);
 });

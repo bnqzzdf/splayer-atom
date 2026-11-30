@@ -1,16 +1,17 @@
 import type {
-  DirectStageResult,
+  PlaybackStageResult,
   MediaInfo,
   PlaybackQueueItem,
   TrackDetail,
 } from "@shared/types/player";
 import { discardDirectInput, materializeDirectInput } from "@main/atom/directInput";
 import { toNativeSacdPlaybackSource } from "@main/atom/sacdInput";
-import { cancelDirectPlaybackNext, stageDirectPlaybackNext } from "@main/services/directGapless";
 import {
+  cancelDirectPlaybackNext,
   cancelProcessedPlaybackNext,
+  stageDirectPlaybackNext,
   stageProcessedPlaybackNext,
-} from "@main/services/processedGapless";
+} from "@main/services/gapless";
 import { store } from "@main/store";
 import { playerLog } from "@main/utils/logger";
 import { directCueSegmentFromTrack } from "@main/services/playerTimeline";
@@ -32,8 +33,8 @@ interface PreparedPlaybackSource {
   source: ResolvedPlaybackSource;
   directGeneration: number | null;
   directSource: string | null;
-  directDetail?: DirectStageResult["detail"];
-  directMediaInfo?: DirectStageResult["mediaInfo"];
+  directDetail?: PlaybackStageResult["detail"];
+  directMediaInfo?: PlaybackStageResult["mediaInfo"];
   processedGeneration: number | null;
   processedSource: string | null;
   processedDetail?: TrackDetail;
@@ -51,8 +52,8 @@ export interface PreparedDirectPlaybackBoundary {
   item: PlaybackQueueItem;
   source: ResolvedPlaybackSource;
   directSource: string;
-  directDetail?: DirectStageResult["detail"];
-  directMediaInfo?: DirectStageResult["mediaInfo"];
+  directDetail?: PlaybackStageResult["detail"];
+  directMediaInfo?: PlaybackStageResult["mediaInfo"];
 }
 
 export interface PreparedProcessedPlaybackBoundary {
@@ -189,12 +190,12 @@ const stageDirectSource = async (
   directSource: string,
 ): Promise<{
   generation: number;
-  detail?: DirectStageResult["detail"];
-  mediaInfo?: DirectStageResult["mediaInfo"];
+  detail?: PlaybackStageResult["detail"];
+  mediaInfo?: PlaybackStageResult["mediaInfo"];
 } | null> => {
   nextDirectGeneration = (nextDirectGeneration % 0xffff_ffff) + 1;
   const generation = nextDirectGeneration;
-  const operation = directStageChain.then(async (): Promise<DirectStageResult | null> => {
+  const operation = directStageChain.then(async (): Promise<PlaybackStageResult | null> => {
     if (token !== preloadToken) return null;
     cancelDirectStageNow();
     if (token !== preloadToken) return null;
@@ -348,8 +349,8 @@ export const schedulePlaybackPreload = (queueIndex: number, item: PlaybackQueueI
 
       let directGeneration: number | null = null;
       let directSource: string | null = null;
-      let directDetail: DirectStageResult["detail"] | undefined;
-      let directMediaInfo: DirectStageResult["mediaInfo"] | undefined;
+      let directDetail: PlaybackStageResult["detail"] | undefined;
+      let directMediaInfo: PlaybackStageResult["mediaInfo"] | undefined;
       let processedGeneration: number | null = null;
       let processedSource: string | null = null;
       let processedDetail: TrackDetail | undefined;

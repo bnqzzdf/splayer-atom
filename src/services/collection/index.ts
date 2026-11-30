@@ -4,8 +4,7 @@ import { loadLocalCollection } from "./local";
 import { loadNeteaseCollection } from "./netease";
 import { loadQQMusicCollection } from "./qqmusic";
 import { loadKugouCollection } from "./kugou";
-import { loadQobuzCollection } from "./qobuz";
-import { loadTidalCollection } from "./tidal";
+import { loadOnlineCollection } from "./online";
 import { loadStreamingCollection } from "./streaming";
 import type { LoadCollectionOptions } from "./types";
 
@@ -22,7 +21,7 @@ export const loadCollection = async (
   if (source === "netease") return loadNeteaseCollection(type, id, options);
   if (source === "qqmusic") return loadQQMusicCollection(type, id, options);
   if (source === "kugou") return loadKugouCollection(type, id, options);
-  if (source === "qobuz") return loadQobuzCollection(type, id, options);
-  if (source === "tidal") return loadTidalCollection(type, id, options);
+  if (source === "qobuz" || source === "tidal")
+    return loadOnlineCollection(source, type, id, options);
   options.onUpdate(null);
 };

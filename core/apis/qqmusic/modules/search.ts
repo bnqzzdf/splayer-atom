@@ -4,39 +4,15 @@
 
 import { formatSingerName } from "../core/config";
 import { qmRequest } from "../core/request";
+import { normalizeQmSong, type QmRawSong } from "../core/song";
 import type { QMModule } from "../core/types";
 
 const secureUrl = (url: string | undefined): string => url?.replace(/^http:/, "https:") ?? "";
 const stripHighlight = (text: string | undefined): string => text?.replace(/<\/?em>/g, "") ?? "";
 
-interface MobileSong {
-  id?: number;
-  mid?: string;
-  title?: string;
-  interval?: number;
-  singer?: Array<{ id?: number; mid?: string; name?: string }>;
-  album?: { mid?: string; name?: string; title?: string; pmid?: string };
-  file?: {
-    media_mid?: string;
-    size_128mp3?: number;
-    size_320mp3?: number;
-    size_ape?: number;
-    size_flac?: number;
-    size_192ogg?: number;
-    size_new?: number[];
-    hires_sample?: number;
-    hires_bitdepth?: number;
-  };
-  pay?: {
-    pay_month?: number;
-    pay_play?: number;
-    price_album?: number;
-  };
-}
-
 interface MobileSearchResponse {
   body?: {
-    item_song?: MobileSong[];
+    item_song?: QmRawSong[];
     item_album?: MobileAlbum[];
     singer?: MobileArtist[];
     item_songlist?: MobilePlaylist[];
@@ -107,27 +83,7 @@ const searchSongs = async (keywords: string, page: number, limit: number) => {
     const albumPmid = song.album?.pmid ?? "";
     const pictureMid = albumMid || albumPmid;
     return {
-      id: String(song.id ?? ""),
-      mid: song.mid ?? "",
-      name: song.title ?? "",
-      artist: formatSingerName(song.singer),
-      artists: song.singer ?? [],
-      album: song.album?.name || song.album?.title || "",
-      albumMid,
-      duration: (song.interval ?? 0) * 1000,
-      mediaMid: song.file?.media_mid ?? "",
-      pay: {
-        payalbum: song.pay?.pay_month === 0 && (song.pay.price_album ?? 0) > 0 ? 1 : 0,
-        payplay: song.pay?.pay_play ?? 0,
-      },
-      size128: song.file?.size_128mp3 ?? 0,
-      size320: song.file?.size_320mp3 ?? 0,
-      sizeApe: song.file?.size_ape ?? 0,
-      sizeFlac: song.file?.size_flac ?? 0,
-      sizeOgg: song.file?.size_192ogg ?? 0,
-      sizeHiRes: song.file?.size_new?.[0] ?? 0,
-      hiResSampleRate: song.file?.hires_sample ?? 0,
-      hiResBitDepth: song.file?.hires_bitdepth ?? 0,
+      ...normalizeQmSong(song, { album: song.album?.name || song.album?.title || "" }),
       cover: pictureMid
         ? `https://y.gtimg.cn/music/photo_new/T002R300x300M000${pictureMid}.jpg`
         : "",

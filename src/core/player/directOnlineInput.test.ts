@@ -128,9 +128,29 @@ test("switching any remote HTTP track into Diretta prepares local input in Core"
   );
   assert.match(controlSwitch, /playerClient\.setOutputDevice\(deviceId\)/);
 
-  const coreSwitch = coreSessionSource.split("export const setOutputDevice = async (")[1];
-  assert.ok(coreSwitch);
-  assert.match(coreSwitch, /resolvePlaybackSource\(item\.track\)/);
-  assert.match(coreSwitch, /materializeDirectInput\(previousResolved\.source\)/);
-  assert.match(coreSwitch, /resolvedOverride: targetResolved,\s*preserveListenBrainzSession: true/);
+  const coreSwitch = between(
+    coreSessionSource,
+    "export const setOutputDevice = async (",
+    "export const setAlsaPlaybackMode = async",
+  );
+  const prepare = between(
+    coreSessionSource,
+    "const prepareNativeOutputSwitch =",
+    "const assertOutputSwitchTrackUnchanged =",
+  );
+  assert.match(coreSwitch, /await prepareNativeOutputSwitch\(deviceId\)/);
+  assert.match(prepare, /resolvePlaybackSource\(item\.track\)/);
+  assert.match(
+    prepare,
+    /isLocalDirectOutput\(deviceId\)[\s\S]*await materializeSwitchTarget\(previousResolved\)/,
+  );
+  assert.match(coreSessionSource, /materializeDirectInput\(resolved\.source\)/);
+  assert.match(
+    coreSwitch,
+    /reloadOutputTrack\(targetResolved, resumePositionMs, shouldResumePlaying\)/,
+  );
+  assert.match(
+    coreSessionSource,
+    /resolvedOverride: resolved,\s*preserveListenBrainzSession: true/,
+  );
 });

@@ -1,6 +1,6 @@
 import type { RepeatMode, Track } from "@shared/types/player";
 import type { ShuffleMode } from "@/stores/status";
-import { shouldSkipDjTrack } from "@/utils/preset/djMode";
+import { shouldSkipDjTrack } from "@shared/utils/djMode";
 
 /** 候选歌曲计算上下文 */
 export interface CandidateContext {

@@ -115,17 +115,20 @@ const router = createRouter({
             {
               path: "albums",
               name: "streaming-albums",
-              component: () => import("@/pages/Streaming/Albums.vue"),
+              component: () => import("@/pages/Streaming/LibraryGrid.vue"),
+              props: { category: "albums" },
             },
             {
               path: "artists",
               name: "streaming-artists",
-              component: () => import("@/pages/Streaming/Artists.vue"),
+              component: () => import("@/pages/Streaming/LibraryGrid.vue"),
+              props: { category: "artists" },
             },
             {
               path: "playlists",
               name: "streaming-playlists",
-              component: () => import("@/pages/Streaming/Playlists.vue"),
+              component: () => import("@/pages/Streaming/LibraryGrid.vue"),
+              props: { category: "playlists" },
             },
           ],
         },
