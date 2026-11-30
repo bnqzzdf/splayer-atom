@@ -70,7 +70,7 @@ impl QobuzClient {
                 req_params.insert("format_id".to_string(), format_id.to_string());
                 req_params.insert("intent".to_string(), "stream".to_string());
 
-                match self
+                if let Ok(body) = self
                     .request(
                         "track/getFileUrl",
                         req_params,
@@ -80,36 +80,31 @@ impl QobuzClient {
                     )
                     .await
                 {
-                    Ok(body) => {
-                        if let Some(url) = body.get("url").and_then(Value::as_str) {
-                            if !url.is_empty() {
-                                set_working_secret(secret.clone()).await;
-                                let mime = body
-                                    .get("mime_type")
-                                    .and_then(Value::as_str)
-                                    .unwrap_or("audio/flac");
-                                let duration = body.get("duration").and_then(Value::as_f64);
-                                let sampling_rate =
-                                    body.get("sampling_rate").and_then(Value::as_f64);
-                                let bit_depth = body.get("bit_depth").and_then(Value::as_i64);
+                    if let Some(url) = body.get("url").and_then(Value::as_str) {
+                        if !url.is_empty() {
+                            set_working_secret(secret.clone()).await;
+                            let mime = body
+                                .get("mime_type")
+                                .and_then(Value::as_str)
+                                .unwrap_or("audio/flac");
+                            let duration = body.get("duration").and_then(Value::as_f64);
+                            let sampling_rate =
+                                body.get("sampling_rate").and_then(Value::as_f64);
+                            let bit_depth = body.get("bit_depth").and_then(Value::as_i64);
 
-                                return Ok(json!({
-                                    "code": 200,
-                                    "data": {
-                                        "url": url,
-                                        "format_id": format_id,
-                                        "mime_type": mime,
-                                        "duration": duration,
-                                        "sampling_rate": sampling_rate,
-                                        "bit_depth": bit_depth,
-                                    },
-                                    "raw": body
-                                }));
-                            }
+                            return Ok(json!({
+                                "code": 200,
+                                "data": {
+                                    "url": url,
+                                    "format_id": format_id,
+                                    "mime_type": mime,
+                                    "duration": duration,
+                                    "sampling_rate": sampling_rate,
+                                    "bit_depth": bit_depth,
+                                },
+                                "raw": body
+                            }));
                         }
-                    }
-                    Err(_) => {
-                        // 继续尝试下一个 secret
                     }
                 }
             }

@@ -874,7 +874,7 @@ fn sacd_bits_per_channel(reader: &SacdTrackReader) -> Result<u64> {
     ensure!(reader.channels == 2, "UPnP SACD 仅支持双声道");
     let sample_rate = reader.sample_rate;
     ensure!(
-        sample_rate % 75 == 0,
+        sample_rate.is_multiple_of(75),
         "SACD sample rate 不能映射 75fps 轨道边界"
     );
     u64::from(reader.total_frames)
