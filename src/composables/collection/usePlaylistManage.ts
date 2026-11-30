@@ -5,19 +5,13 @@ import { useUserStore } from "@/stores/user";
 import { toast } from "@/composables/useToast";
 
 export interface PlaylistManageOptions {
-  /** 编辑成功后回调 */
   onEdited?: () => void;
-  /** 删除成功后回调 */
   onDeleted?: () => void;
 }
 
-/** 取服务端错误 message，没有则用兜底 */
 const errorMessage = (err: unknown, fallback: string): string =>
   err instanceof Error && err.message ? err.message : fallback;
 
-/**
- * 歌单管理：编辑（改名/改描述）与删除
- */
 export const usePlaylistManage = (
   collection: Ref<Collection | null>,
   options: PlaylistManageOptions = {},
@@ -26,7 +20,6 @@ export const usePlaylistManage = (
   const playlistStore = usePlaylistStore();
   const userStore = useUserStore();
 
-  /** 是否可管理 */
   const canManage = computed(() => {
     const current = collection.value;
     if (!current || current.type !== "playlist") return false;
@@ -37,7 +30,6 @@ export const usePlaylistManage = (
     return isCreated && !isLiked;
   });
 
-  /** 编辑弹窗 */
   const editOpen = ref(false);
   const editTitle = ref("");
   const editDescription = ref("");
@@ -75,7 +67,6 @@ export const usePlaylistManage = (
     }
   };
 
-  /** 删除弹窗 */
   const deleteOpen = ref(false);
   const deleting = ref(false);
 

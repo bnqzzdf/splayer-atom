@@ -147,13 +147,13 @@ fn seek_decodes_frames_instead_of_estimating_sector_position() {
 fn dst_track_start_ignores_leading_continuation_until_first_frame_start() {
     let expected = pattern(0x5a);
     let mut raw_dst = Vec::with_capacity(expected.len() + 1);
-    raw_dst.push(0); // DSTCoded=0, DstXBit=0, stuffing=0.
+    raw_dst.push(0);
     raw_dst.extend_from_slice(&expected);
 
     let mut leading = [0xa5; SACD_SECTOR_SIZE];
     let continuation = [0xde, 0xad, 0xbe, 0xef];
-    leading[0] = (1 << 5) | 1; // one packet, no frame info, DST sector
-    leading[1] = (2 << 3) | ((continuation.len() >> 8) as u8); // audio, no frame_start
+    leading[0] = (1 << 5) | 1;
+    leading[1] = (2 << 3) | ((continuation.len() >> 8) as u8);
     leading[2] = continuation.len() as u8;
     leading[3..3 + continuation.len()].copy_from_slice(&continuation);
 
@@ -337,8 +337,6 @@ fn virtual_dsf_stream_is_byte_equivalent_and_ffmpeg_seekable() {
     }
     assert_eq!(actual, expected);
 
-    // A random DSF block starts inside an SACD 75fps frame (4096 < 4704 bytes/ch).
-    // The virtual stream must still seek to the exact logical byte, not merely the frame boundary.
     let mut stream = SacdDsfStream::open(&path, 1).unwrap();
     stream.seek(SeekFrom::Start(92 + 8192)).unwrap();
     let mut block = vec![0; 8192];

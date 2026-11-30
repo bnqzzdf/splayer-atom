@@ -1,6 +1,5 @@
 <script setup lang="ts">
 defineProps<{
-  /** 为真显示 on 槽图标，否则显示 off 槽 */
   active: boolean;
 }>();
 </script>

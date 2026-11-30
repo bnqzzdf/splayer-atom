@@ -27,7 +27,6 @@ img {
   -webkit-user-drag: none;
 }
 
-/* 无边框窗口拖拽区域控制 */
 .app-drag-region {
   -webkit-app-region: drag;
 }
@@ -35,7 +34,6 @@ img {
   -webkit-app-region: no-drag;
 }
 
-/* 应用主背景 */
 :root {
   --s-app-bg: rgb(var(--s-surface));
   --sat: env(safe-area-inset-top, 0px);
@@ -47,7 +45,6 @@ html[data-appearance-style="image"] {
   --s-app-bg: transparent;
 }
 
-/* 安全区辅助类 */
 .safe-top {
   padding-top: env(safe-area-inset-top, 0px);
 }
@@ -72,31 +69,26 @@ body,
   font-family: var(--user-font, var(--app-font));
 }
 
-/* 主区域容器 */
 .bg-app {
   background-color: var(--s-app-bg);
 }
 
-/* image 风格 */
 html[data-appearance-style="image"] .bg-surface {
   background-color: transparent;
 }
 
-/* 顶层面板 + 玻璃面板 */
 html[data-appearance-style="image"] .bg-surface-panel,
 html[data-appearance-style="image"] .bg-surface-alt,
 html[data-appearance-style="image"] .glass-panel {
   background-color: rgb(var(--s-surface-bright) / 0.22);
 }
 
-/* 播放栏 */
 html[data-appearance-style="image"] footer.bg-surface-panel,
 html[data-appearance-style="image"] footer.glass-panel {
   background-color: rgb(var(--s-surface-bright) / 0.7);
   backdrop-filter: blur(16px) saturate(1.4);
 }
 
-/* 弹层主体 */
 html[data-appearance-style="image"] [role="dialog"].bg-surface-panel,
 html[data-appearance-style="image"] [role="dialog"].bg-surface-alt,
 html[data-appearance-style="image"] [role="alertdialog"].bg-surface-panel,
@@ -104,20 +96,17 @@ html[data-appearance-style="image"] [role="alertdialog"].bg-surface-alt {
   backdrop-filter: blur(16px) saturate(1.4);
 }
 
-/* 弹层内嵌套面板 */
 html[data-appearance-style="image"] [role="dialog"] .bg-surface-panel,
 html[data-appearance-style="image"] [role="alertdialog"] .bg-surface-panel {
   background-color: rgb(var(--s-surface-panel) / 0.35);
 }
 
-/* 浮层 + 表单控件 */
 html[data-appearance-style="image"] .bg-surface-bright,
 html[data-appearance-style="image"] .bg-field {
   background-color: rgb(var(--s-surface-bright) / 0.55);
   backdrop-filter: blur(10px) saturate(1.3);
 }
 
-/* 仅保留弹窗内的底色 */
 html[data-appearance-style="image"] [role="dialog"] .bg-field,
 html[data-appearance-style="image"] [role="alertdialog"] .bg-field {
   backdrop-filter: none;
@@ -128,7 +117,6 @@ html[data-appearance-style="image"] [role="alertdialog"] .bg-field {
   color: rgb(var(--s-on-surface));
 }
 
-/* 滚动条 */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;

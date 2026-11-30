@@ -10,7 +10,6 @@ use super::format::{direct_pcm_candidates, AlsaPcmFormat};
 use crate::direct_pcm::{DirectPcmFormat, DirectPcmSampleFormat};
 
 const TARGET_PERIOD_MS: u32 = 10;
-/// 200ms 给直通路径留出调度抖动余量（直通 write_all 不做 XRUN 恢复）；播放位置已扣除 ALSA delay。
 const TARGET_BUFFER_MS: u32 = 200;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,7 +23,6 @@ pub struct AlsaPcmConfig {
     pub can_pause: bool,
 }
 
-/// 已完成 HW format/rate/channels/sbits 与缓冲协商的 PCM handle。
 pub struct AlsaPcmHandle {
     pcm: PCM,
     config: AlsaPcmConfig,
@@ -44,9 +42,6 @@ impl AlsaPcmHandle {
     }
 }
 
-/// 打开真实 `hw:` PCM，并按 strict PCM 候选做联合参数协商。
-///
-/// ALSA rate resample 显式关闭；format/rate/channels 任一读回不一致都失败。
 pub fn open_pcm_hw(endpoint: &AlsaHwEndpoint, source: DirectPcmFormat) -> Result<AlsaPcmHandle> {
     let candidates = direct_pcm_candidates(source)?;
     let mut last_error = None;
@@ -81,11 +76,6 @@ pub fn open_pcm_hw(endpoint: &AlsaHwEndpoint, source: DirectPcmFormat) -> Result
     Err(last_error.unwrap_or_else(|| anyhow!("ALSA HW 没有可用的 PCM 格式候选")))
 }
 
-/// 打开 processed PCM 的真实 `hw:` endpoint。
-///
-/// 声道数保持源语义不变；当前 caller 只允许 mono/stereo，避免 `ffmpeg_audio` 仅按声道数
-/// 重建 default channel layout 时把未知 multichannel layout 隐式重排。优先源采样率，硬件
-/// 不支持时由 `rate_near` 选择最接近的真实 HW rate；ALSA 自身 resampler 始终关闭。
 pub fn open_processed_pcm_hw(
     endpoint: &AlsaHwEndpoint,
     requested_rate: u32,
@@ -293,8 +283,6 @@ fn configure_candidate(
     })
 }
 
-/// `alsa` crate 暂未暴露 `snd_pcm_hw_params_get_sbits`，只在这里补一小段局部 FFI。
-/// 查询句柄在正式 PCM 打开前关闭，不参与 writer 生命周期。
 fn query_significant_bits(
     endpoint: &AlsaHwEndpoint,
     source: DirectPcmFormat,

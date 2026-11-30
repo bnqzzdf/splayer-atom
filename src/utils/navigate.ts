@@ -1,13 +1,10 @@
 import type { PlaybackOriginType, TrackSource } from "@shared/types/player";
 import router from "@/router";
 
-/** 支持应用内详情页跳转的平台资源类型 */
 export type NavigableResourceType = Exclude<PlaybackOriginType, "track" | "page">;
 
-/** 可作为播放来源的应用页面 */
 export type PlaybackSourcePage = "library" | "liked" | "cloud" | "history";
 
-/** 应用内资源跳转目标 */
 export type ResourceNavigationTarget =
   | {
       type: NavigableResourceType;
@@ -23,12 +20,6 @@ export type ResourceNavigationTarget =
 
 const playbackSourcePages = new Set<PlaybackSourcePage>(["library", "liked", "cloud", "history"]);
 
-/**
- * 解析资源详情页使用的 ID
- * 本地歌手仍以名称聚合；本地专辑优先使用 Core 生成的稳定 ID，旧调用可回退到名称。
- * @param target - 资源跳转目标
- * @returns 可用的路由 ID，不可跳转时返回 null
- */
 const resolveResourceId = (target: ResourceNavigationTarget): string | null => {
   if (target.type === "page") {
     const id = target.id?.trim() as PlaybackSourcePage | undefined;
@@ -44,19 +35,9 @@ const resolveResourceId = (target: ResourceNavigationTarget): string | null => {
   return candidate?.trim() || null;
 };
 
-/**
- * 判断资源是否具备详情页跳转条件
- * @param target - 资源跳转目标
- * @returns 是否可跳转
- */
 export const canNavigateToResource = (target: ResourceNavigationTarget): boolean =>
   resolveResourceId(target) !== null;
 
-/**
- * 跳转到资源详情页
- * @param target - 资源跳转目标
- * @returns 是否发起跳转
- */
 export const navigateToResource = (target: ResourceNavigationTarget): boolean => {
   const id = resolveResourceId(target);
   if (!id) return false;
@@ -83,13 +64,6 @@ export const navigateToResource = (target: ResourceNavigationTarget): boolean =>
   return true;
 };
 
-/**
- * 跳转到专辑页
- * @param albumName - 专辑名称
- * @param options.source - 来源
- * @param options.albumId - 真实专辑 ID
- * @returns 是否发起跳转
- */
 export const navigateToAlbum = (
   albumName?: string,
   options: { source?: TrackSource; albumId?: string } = {},
@@ -101,13 +75,6 @@ export const navigateToAlbum = (
     name: albumName,
   });
 
-/**
- * 跳转到歌手页
- * @param artistName - 歌手名称
- * @param options.source - 来源
- * @param options.artistId - 真实歌手 ID
- * @returns 是否发起跳转
- */
 export const navigateToArtist = (
   artistName?: string,
   options: { source?: TrackSource; artistId?: string } = {},
@@ -119,13 +86,6 @@ export const navigateToArtist = (
     name: artistName,
   });
 
-/**
- * 跳转到歌单页
- * @param playlistId - 歌单 ID
- * @param options.source - 来源
- * @param options.name - 标题兜底
- * @returns 是否发起跳转
- */
 export const navigateToPlaylist = (
   playlistId: string | undefined,
   options: { source?: TrackSource; name?: string } = {},
@@ -137,13 +97,6 @@ export const navigateToPlaylist = (
     name: options.name,
   });
 
-/**
- * 跳转到榜单页（QQ音乐 / 酷狗官方榜单）
- * @param rankId - 榜单 ID
- * @param options.source - 来源
- * @param options.name - 标题兜底
- * @returns 是否发起跳转
- */
 export const navigateToRank = (
   rankId: string | undefined,
   options: { source?: TrackSource; name?: string } = {},

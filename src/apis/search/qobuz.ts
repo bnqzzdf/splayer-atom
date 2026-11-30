@@ -1,16 +1,3 @@
-/**
- * Qobuz 搜索（tracks / albums / artists / playlists）
- *
- * 调用 Core Provider Protocol 的 Qobuz catalog_search 并转换响应。
- *
- * 响应结构（catalog/search）：
- * {
- *   tracks:   { items: QobuzTrack[], total: number },
- *   albums:   { items: QobuzAlbum[], total: number },
- *   artists:  { items: QobuzArtist[], total: number },
- *   playlists:{ items: QobuzPlaylist[], total: number }
- * }
- */
 
 import type { Track } from "@shared/types/player";
 import type { CoverItem } from "@/types/artist";

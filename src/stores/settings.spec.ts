@@ -130,8 +130,6 @@ describe("sidebar navigation migration", () => {
       },
     ]);
 
-    // 用户已有的项顺序不变（/library → /songs 原位替换）；
-    // /platforms 是本版本新引入的项，首次出现时定位到首页之后。
     expect(result[0]).toEqual({
       name: "本地",
       showName: true,
@@ -144,7 +142,6 @@ describe("sidebar navigation migration", () => {
       {
         name: "",
         showName: false,
-        // 用户已把它拖到歌曲之后
         keys: ["/", "/albums/local", "/songs", "/platforms"],
       },
       { name: "", showName: false, keys: ["/folders", "/stats"] },

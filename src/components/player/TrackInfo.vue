@@ -9,7 +9,6 @@ import { getLyricLineText } from "@shared/utils/lyric";
 
 withDefaults(
   defineProps<{
-    /** 紧凑模式 */
     compact?: boolean;
   }>(),
   { compact: false },
@@ -20,23 +19,18 @@ const media = useMediaStore();
 const settings = useSettingsStore();
 const { isPlayerExpanded, isPlaying, trackLoading } = storeToRefs(status);
 const hasTrack = computed(() => media.track !== null);
-/** 加载阶段仅用于播放栏反馈目标曲；media.track 仍保持 Core 已实际加载成功的曲目。 */
 const displayTrack = computed(() =>
   trackLoading.value ? (status.currentTrack ?? media.track) : media.track,
 );
 
-/** 仅有实际曲目时允许展开全屏播放器。 */
 const expandPlayer = (): void => {
   if (hasTrack.value) isPlayerExpanded.value = true;
 };
 
-/** 当前歌曲中可展示的歌手 */
 const artists = computed(() => getValidArtists(displayTrack.value?.artists));
 
-/** 主歌词行 */
 const mainLines = computed(() => media.parsedLyric.filter((l) => !l.isBG));
 
-/** 当前播放栏歌词 */
 const currentBarLyric = computed(() => {
   if (
     trackLoading.value ||
@@ -55,7 +49,6 @@ const currentBarLyric = computed(() => {
   };
 });
 
-/** 歌手是否可跳转：非本地需有真实 id */
 const isArtistLinkable = (artist: Artist): boolean => {
   if (trackLoading.value) return false;
   if (!artist.name) return false;
@@ -67,7 +60,7 @@ const isArtistLinkable = (artist: Artist): boolean => {
 
 <template>
   <div class="flex items-center min-w-0" :class="compact ? 'gap-2' : 'gap-3'">
-    <!-- 封面 -->
+
     <div
       class="relative shrink-0 rounded-lg overflow-hidden"
       :class="[
@@ -87,7 +80,7 @@ const isArtistLinkable = (artist: Artist): boolean => {
         />
       </div>
     </div>
-    <!-- 歌曲信息 -->
+
     <Transition name="slide-left" mode="out-in">
       <div v-if="displayTrack" :key="displayTrack.id" class="min-w-0 flex-1">
         <div class="flex items-center gap-1 min-w-0">

@@ -3,7 +3,6 @@ use anyhow::{bail, ensure, Context, Result};
 
 use crate::direct_pcm::{DirectPcmFormat, DirectPcmSampleFormat};
 
-/// ALSA HW PCM transport 需要显式支持的格式。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AlsaPcmFormat {
     F32Le,
@@ -53,8 +52,6 @@ impl AlsaPcmFormat {
     }
 }
 
-/// 为 Direct PCM 生成有限候选。
-/// 整数 lossless 绝不降低有效位；Float32 优先原表示，硬件不支持时才允许一次整数量化。
 pub fn direct_pcm_candidates(source: DirectPcmFormat) -> Result<Vec<AlsaPcmFormat>> {
     validate_source_format(source)?;
     let candidates = match (source.sample_format, source.valid_bits) {
@@ -93,10 +90,6 @@ pub struct DirectPackStats {
     pub clipped: bool,
 }
 
-/// 将 Direct PCM 打包到指定 ALSA 格式。
-///
-/// 整数输入只做精确位位置适配；Float32→整数使用 ties-to-even 单次量化，
-/// 不加增益、dither、limiter 或 normalization。
 pub fn pack_direct_pcm(
     source: DirectPcmFormat,
     input: &[u8],
@@ -235,9 +228,6 @@ pub struct ProcessedPackStats {
     pub clipped: bool,
 }
 
-/// 把 DSP 后的 f32 PCM 转成最终 ALSA transport 表示。
-///
-/// 软件音量/fade 在块边界读取并应用；整数目标使用 ties-to-even 单次量化，不加抖动。
 pub fn pack_processed_pcm(
     input: &[f32],
     gain: f32,

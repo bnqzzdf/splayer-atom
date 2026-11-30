@@ -47,10 +47,6 @@ const mapOutputSnapshot = async (
   };
 };
 
-/**
- * renderer 对 Core player request/command 的协议投影。
- * Direct staging 已完全收归 Core；事件订阅与 Host presentation 继续使用独立 transport。
- */
 export const playerClient: PlayerControlApi = {
   setVolume: (volume) => coreCommand("/volume", { volume }),
   getStatus: () => coreResult<PlayerStatus>("/status"),

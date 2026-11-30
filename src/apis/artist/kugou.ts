@@ -17,12 +17,6 @@ interface KGArtistDetailResponse {
   albums?: KGAlbumItem[];
 }
 
-/**
- * 获取KG歌手详情、热门单曲与专辑
- * @param id - 歌手 ID
- * @param fallbackName - 兜底名称
- * @returns 歌手资料 profile
- */
 export const fetchKugouArtist = async (
   id: string,
   fallbackName: string,
@@ -46,13 +40,6 @@ export const fetchKugouArtist = async (
   };
 };
 
-/**
- * 触底加载更多 KG 歌手歌曲
- * @param id - 歌手 ID
- * @param offset - 已加载歌曲数
- * @param limit - 单页数量
- * @returns 新一页歌曲与是否还有更多
- */
 export const fetchKugouArtistSongs = async (
   id: string,
   offset: number,

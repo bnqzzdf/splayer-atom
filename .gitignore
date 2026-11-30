@@ -6,7 +6,6 @@ build
 .eslintcache
 .claude
 .agents
-# 本地代理历史记录
 /history/
 docs/superpowers
 docs/.vitepress/cache
@@ -17,33 +16,25 @@ skills-lock.json
 .vscode/settings.json
 .idea
 
-# planning-with-files 本地工作记忆
 /task_plan.md
 /findings.md
 /progress.md
 
-# Rust build artifacts
 **/target
 native/*/*.node
 native/*/*.tmp
 native/*/*.swp
-# native/*/index.d.ts
 package-lock.json
 
-# Code signing certificates
 *.pfx
 *.p12
 
-# Headless 运行数据（数据库等，禁止入库）
 .dbg/
 
-# 源码交付包携带的构建身份（由打包脚本生成，见 scripts/atom/sourceIdentity.ts）
 /SOURCE_COMMIT
 
-# 容器内 pnpm 可能在工作树留下 store 目录（构建噪声，不入库）
 .pnpm-store/
 
-# 使用手册本地字体与中间产物
 docs/manual/fonts/
 docs/manual/.build-preview.pdf
 __pycache__/

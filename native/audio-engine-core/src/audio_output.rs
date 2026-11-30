@@ -1,7 +1,3 @@
-//! Atom Headless 的普通 PCM 输出配置。
-//!
-//! Direct / Processed 共用同一组 ALSA `hw:` 端点身份和底层 writer；这里仅负责 Processed PCM
-//! 的设备协商。没有 desktop default、plughw、softvol 或 CPAL fallback。
 
 use std::sync::Arc;
 
@@ -15,13 +11,8 @@ use crate::alsa::processed_pcm::AlsaProcessedPcmStream;
 use crate::error::{AudioErrorKind, AudioResultExt};
 use crate::shared::Shared;
 
-/// 输出失败回调：writer 线程调用，只允许发送轻量事件。
-/// 禁止获取 `InnerPlayer` 锁、join 线程、枚举设备或调用 NAPI async 方法。
 pub type OutputFailureCallback = Arc<dyn Fn() + Send + Sync + 'static>;
 
-/// Processed PCM 输出配置。
-///
-/// 只保存稳定 endpoint 和协商结果；真正的 ALSA handle 在 `build_stream()` 中由 writer 独占。
 pub struct AudioOutput {
     endpoint: AlsaHwEndpoint,
     config: AlsaPcmConfig,
@@ -110,7 +101,6 @@ impl Drop for AudioOutput {
     }
 }
 
-/// 只枚举真实 ALSA playback PCM，不返回 desktop default/plughw/softvol。
 pub fn list_output_devices() -> Vec<(String, String, bool)> {
     let list = crate::alsa::device::list_hw_playback_devices()
         .map(|devices| {

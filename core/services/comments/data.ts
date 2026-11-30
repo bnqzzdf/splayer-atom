@@ -104,7 +104,6 @@ const optionalString = (value: unknown): string | undefined => {
   return text || undefined;
 };
 
-/** 转换网易云评论项 */
 export const normalizeNeteaseComment = (raw: NeteaseComment): MusicCommentItem | null => {
   const id = toStringId(raw.commentId ?? raw.beRepliedCommentId);
   const text = optionalString(raw.content);
@@ -132,7 +131,6 @@ export const normalizeNeteaseComment = (raw: NeteaseComment): MusicCommentItem |
   return item;
 };
 
-/** 转换网易云评论分页 */
 export const normalizeNeteaseCommentPage = (
   body: NeteaseCommentBody,
   type: CommentTab,
@@ -155,7 +153,6 @@ export const normalizeNeteaseCommentPage = (
   };
 };
 
-/** 转换 QM 评论项 */
 export const normalizeQQMusicComment = (raw: QQMusicComment): MusicCommentItem | null => {
   const id = optionalString(raw.CmId);
   const text = optionalString(raw.Content);
@@ -184,7 +181,6 @@ export const normalizeQQMusicComment = (raw: QQMusicComment): MusicCommentItem |
   return item;
 };
 
-/** 转换 QM 评论分页 */
 export const normalizeQQMusicCommentPage = (
   body: QQMusicCommentBody,
   page: number,
@@ -202,7 +198,6 @@ export const normalizeQQMusicCommentPage = (
   };
 };
 
-/** 转换 KG 评论项 */
 export const normalizeKugouComment = (raw: KugouComment): MusicCommentItem | null => {
   const id = toStringId(raw.id);
   const text = optionalString(raw.content);
@@ -233,7 +228,6 @@ export const normalizeKugouComment = (raw: KugouComment): MusicCommentItem | nul
   return item;
 };
 
-/** 转换 KG 评论分页 */
 export const normalizeKugouCommentPage = (
   body: KugouCommentBody,
   page: number,
@@ -251,7 +245,6 @@ export const normalizeKugouCommentPage = (
   };
 };
 
-/** 构建可用评论源 */
 export const buildCommentSources = (
   plugins: Array<
     Pick<PluginInfo, "enabled"> & {

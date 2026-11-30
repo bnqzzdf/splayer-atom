@@ -7,9 +7,6 @@ use anyhow::{ensure, Context, Result};
 
 const SELECTOR_PREFIX: &str = "alsa:hw:CARD=";
 
-/// Atom 持久化的 ALSA HW 端点。
-///
-/// `card_id` 使用 ALSA card ID，不保存随枚举变化的数字 card index。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AlsaHwEndpoint {
     pub card_id: String,
@@ -38,7 +35,6 @@ impl AlsaHwEndpoint {
         })
     }
 
-    /// 直接交给 alsa-lib 的 HW PCM 名称；不允许 plug/default/softvol 别名。
     pub fn pcm_name(&self) -> String {
         format!("hw:CARD={},DEV={}", self.card_id, self.device)
     }
@@ -60,7 +56,6 @@ pub struct AlsaHwDevice {
     pub name: String,
 }
 
-/// 只枚举真实 ALSA playback PCM，不返回 default/plughw/softvol 等配置别名。
 pub fn list_hw_playback_devices() -> Result<Vec<AlsaHwDevice>> {
     let mut devices = Vec::new();
     for card in card::Iter::new() {

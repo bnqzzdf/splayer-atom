@@ -2,21 +2,16 @@ import type { Track } from "@shared/types/player";
 import { hexToRgb } from "@/utils/color";
 import { playerClient } from "@/core/playerClient";
 
-/** 海报中的一行歌词 */
 export interface LyricPosterLine {
   text: string;
-  /** 翻译 */
   translation?: string;
-  /** 音译 */
   romaji?: string;
-  /** 对唱行 */
   duet?: boolean;
 }
 
 export interface LyricPosterOptions {
   track: Track;
   lines: LyricPosterLine[];
-  /** 无封面时的背景色 HEX，可空 */
   fallbackColor?: string | null;
 }
 
@@ -47,10 +42,8 @@ const HEADER_GAP = 44;
 const WATERMARK_GAP = 26;
 const WATERMARK_H = 16;
 
-/** 内容区宽度 */
 const CONTENT_WIDTH = WIDTH - PAD_X * 2;
 
-/** Blob 转 dataURL */
 const blobToDataUrl = (blob: Blob): Promise<string> =>
   new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -59,14 +52,11 @@ const blobToDataUrl = (blob: Blob): Promise<string> =>
     reader.readAsDataURL(blob);
   });
 
-/** 把当前曲目封面解析为 dataURL */
 const resolveCoverDataUrl = async (track: Track): Promise<string | null> => {
-  // 本地：主进程返回解码后的原图 dataURL
   if (track.source === "local") {
     const res = await playerClient.getCoverRaw();
     return res.success && res.data ? res.data : null;
   }
-  // 远程：浏览器直接拉取封面字节
   const url = track.coverOriginal || track.cover;
   if (!url || !/^https?:\/\//i.test(url)) return null;
   try {
@@ -78,7 +68,6 @@ const resolveCoverDataUrl = async (track: Track): Promise<string | null> => {
   }
 };
 
-/** 按宽度折行，英文按词、CJK 按字回退 */
 const wrapText = (ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] => {
   if (!text) return [];
   const lines: string[] = [];
@@ -107,7 +96,6 @@ const wrapText = (ctx: CanvasRenderingContext2D, text: string, maxWidth: number)
   return lines;
 };
 
-/** 加载图片，失败回 null */
 const loadImage = (src: string): Promise<HTMLImageElement | null> =>
   new Promise((resolve) => {
     const img = new Image();
@@ -116,7 +104,6 @@ const loadImage = (src: string): Promise<HTMLImageElement | null> =>
     img.src = src;
   });
 
-/** object-fit: cover 方式绘制图片 */
 const drawCovered = (
   ctx: CanvasRenderingContext2D,
   img: HTMLImageElement,
@@ -141,11 +128,6 @@ const drawCovered = (
   ctx.drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh);
 };
 
-/**
- * 把选中歌词绘制成一张海报 PNG（自动解析当前封面）
- * @param options - 曲目、歌词行、无封面时的背景色
- * @returns PNG Blob
- */
 export const createLyricPoster = async (options: LyricPosterOptions): Promise<Blob> => {
   const { track, lines, fallbackColor } = options;
   const title = track.title;
@@ -157,7 +139,6 @@ export const createLyricPoster = async (options: LyricPosterOptions): Promise<Bl
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("无法创建画布上下文");
 
-  // 预折行并量算高度
   const layout = lines.map((line) => {
     ctx.font = LYRIC_FONT;
     const main = wrapText(ctx, line.text || " ", CONTENT_WIDTH);
@@ -179,13 +160,11 @@ export const createLyricPoster = async (options: LyricPosterOptions): Promise<Bl
   const totalHeight =
     PAD_TOP + THUMB + HEADER_GAP + lyricsHeight + WATERMARK_GAP + WATERMARK_H + PAD_BOTTOM;
 
-  // 超长海报降采样，避免超出画布像素上限导致导出空白
   const scale = Math.min(SCALE, MAX_CANVAS_PX / totalHeight);
   canvas.width = WIDTH * scale;
   canvas.height = totalHeight * scale;
   ctx.scale(scale, scale);
 
-  // 底色铺满
   const baseRgb = hexToRgb(fallbackColor || "#14141c");
   const baseSolid = `rgb(${baseRgb})`;
   ctx.fillStyle = baseSolid;
@@ -200,7 +179,6 @@ export const createLyricPoster = async (options: LyricPosterOptions): Promise<Bl
     ctx.fillRect(0, 0, WIDTH, totalHeight);
   }
 
-  // 顶部歌曲信息
   ctx.textBaseline = "top";
   let titleX = PAD_X;
   if (coverImg) {
@@ -219,11 +197,9 @@ export const createLyricPoster = async (options: LyricPosterOptions): Promise<Bl
   ctx.font = ARTIST_FONT;
   ctx.fillText(artist, titleX, PAD_TOP + 44);
 
-  // 歌词
   let y = PAD_TOP + THUMB + HEADER_GAP;
   layout.forEach((block, index) => {
     if (index > 0) y += BLOCK_GAP;
-    // 对唱行右对齐，其余左对齐
     const textX = block.duet ? WIDTH - PAD_X : PAD_X;
     ctx.textAlign = block.duet ? "right" : "left";
     ctx.fillStyle = "#ffffff";
@@ -252,7 +228,6 @@ export const createLyricPoster = async (options: LyricPosterOptions): Promise<Bl
     }
   });
 
-  // 底部水印（居中）
   ctx.fillStyle = "rgba(255, 255, 255, 0.4)";
   ctx.font = MARK_FONT;
   ctx.textAlign = "center";

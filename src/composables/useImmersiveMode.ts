@@ -1,14 +1,8 @@
 import type { Ref } from "vue";
 import { useSettingsStore } from "@/stores/settings";
 
-/** 沉浸模式闲置时间（ms） */
 const IMMERSIVE_IDLE_MS = 3000;
 
-/**
- * 全屏播放器沉浸模式
- * 闲置指定时间后自动隐藏顶栏/底栏，鼠标移动时恢复
- * @param isPlayerExpanded - 播放器是否展开
- */
 export const useImmersiveMode = (isPlayerExpanded: Ref<boolean>) => {
   const settings = useSettingsStore();
 

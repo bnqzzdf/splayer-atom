@@ -1,6 +1,3 @@
-/**
- * KG 模块注册表
- */
 
 import type { KGModule } from "../core/types";
 

@@ -70,11 +70,6 @@ const page = <T>(items: T[], offset: number, limit: number): { data: T[]; total:
   };
 };
 
-/**
- * Retained tinyLMS HTTP compatibility that can be expressed safely as thin wrappers
- * over current SPlayer main-process state. Filesystem-root mutation, direct source load,
- * queue ownership, Zones, PCM streaming, and Diretta remain intentionally outside this slice.
- */
 export const buildAtomCompatRoutes = (): Hono => {
   const api = new Hono();
 

@@ -6,31 +6,18 @@ import { useFloatingPlayerBar } from "@/composables/useFloatingPlayerBar";
 import { useResponsiveLayout } from "@/composables/useResponsiveLayout";
 
 export interface CoverListProps {
-  /** 列表数据 */
   items: CoverItem[];
-  /** 列表类型 */
   type?: "default" | "artist";
-  /** 是否虚拟滚动 */
   virtual?: boolean;
-  /** 单项最小宽度（px） */
   minSize?: number;
-  /** 项间距（px） */
   gap?: number;
-  /** 封面圆角 class */
   rounded?: string;
-  /** 封面占位图 */
   fallback?: string;
-  /** 横向 padding（px） */
   paddingX?: number;
-  /** 顶部 padding（px） */
   paddingTop?: number;
-  /** 底部 padding（px） */
   paddingBottom?: number;
-  /** 是否还能继续触底加载 */
   hasMore?: boolean;
-  /** 触底加载中 */
   loadingMore?: boolean;
-  /** 为每张卡片提供共享业务动作；不提供时保持纯点击卡片。 */
   getActions?: (item: CoverItem) => ControlAction[];
 }
 
@@ -52,7 +39,6 @@ const { t } = useI18n();
 const { isDesktop, isMobile } = useResponsiveLayout();
 const { isFloatingBar, PLAYER_BAR_GAP } = useFloatingPlayerBar();
 
-/** 手机端默认最小卡片宽度 128px、间距 12px */
 const effectiveMinSize = computed(() => {
   if (props.minSize !== 140) return props.minSize;
   return isMobile.value ? 128 : 140;
@@ -62,7 +48,6 @@ const effectiveGap = computed(() => {
   return isMobile.value ? 12 : 20;
 });
 
-/** 虚拟模式底部 padding：悬浮播放栏下留白避免遮挡（窄屏时底栏在普通流中） */
 const virtualPaddingBottom = computed(() =>
   isDesktop.value && isFloatingBar.value ? PLAYER_BAR_GAP : props.paddingBottom,
 );
@@ -80,7 +65,6 @@ const scrollEl = computed(() => virtualListRef.value?.scrollRef ?? null);
 const { width: scrollWidth } = useElementSize(scrollEl);
 let lastValidWidth = 0;
 
-/** 实际可用网格宽度 = scrollEl 内容宽度 − 左右 padding */
 const innerWidth = computed(() => {
   if (scrollWidth.value > 0) {
     lastValidWidth = scrollWidth.value;
@@ -89,10 +73,8 @@ const innerWidth = computed(() => {
   return Math.max(0, w - props.paddingX * 2);
 });
 
-/** 信息区固定高度估算：标题 line-clamp-2 + 可选 subtitle + 上下 padding */
 const INFO_HEIGHT = 76;
 
-/** CSS auto-fill 等价计算：列数 = floor((W + G) / (M + G)) */
 const columnCount = computed(() => {
   if (!innerWidth.value) return 1;
   return Math.max(
@@ -103,13 +85,11 @@ const columnCount = computed(() => {
   );
 });
 
-/** 单列实际宽度 */
 const colWidth = computed(() => {
   if (!innerWidth.value) return effectiveMinSize.value;
   return (innerWidth.value - (columnCount.value - 1) * effectiveGap.value) / columnCount.value;
 });
 
-/** 行高 = 封面方形（aspect-square = colWidth）+ 信息区 + 行间距 */
 const rowHeight = computed(() => colWidth.value + INFO_HEIGHT + effectiveGap.value);
 
 interface Row {
@@ -117,7 +97,6 @@ interface Row {
   items: CoverItem[];
 }
 
-/** 把 items 按列数切成行 */
 const rows = computed<Row[]>(() => {
   const cols = columnCount.value;
   if (cols <= 0 || props.items.length === 0) return [];
@@ -133,7 +112,7 @@ const getRowKey = (row: Row): string => row.id;
 </script>
 
 <template>
-  <!-- 虚拟滚动 -->
+
   <SVirtualList
     v-if="virtual"
     ref="virtualListRef"
@@ -185,7 +164,7 @@ const getRowKey = (row: Row): string => row.id;
       </div>
     </template>
   </SVirtualList>
-  <!-- 普通网格 -->
+
   <div
     v-else
     class="grid"

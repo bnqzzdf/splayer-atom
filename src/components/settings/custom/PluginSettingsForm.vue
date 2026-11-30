@@ -2,9 +2,7 @@
 import type { PluginSettingItem } from "@shared/types/plugin";
 
 const props = defineProps<{
-  /** 插件注册的设置 schema */
   schema: PluginSettingItem[];
-  /** 当前值（来自 perPlugin，缺省取 default） */
   values: Record<string, unknown>;
 }>();
 
@@ -12,7 +10,6 @@ const emit = defineEmits<{
   (event: "change", key: string, value: unknown): void;
 }>();
 
-/** 取某项当前值，缺省回退 default */
 const valueOf = (item: PluginSettingItem): unknown => props.values[item.key] ?? item.default;
 </script>
 

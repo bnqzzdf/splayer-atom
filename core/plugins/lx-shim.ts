@@ -1,11 +1,3 @@
-/**
- * lx-music-desktop user_api 脚本兼容兼容层
- *
- * 在沙箱里注入 `window.lx` / `globalThis.lx`，把 lx 的 `EVENT_NAMES` / `request` / `on` / `send` / `utils`
- * / `currentScriptInfo` / `version` / `env` 桥接到 splayer 宿主 API。
- *
- * 被 host.worker.ts 导入，运行在 utilityProcess + vm.Context 外层（注入前）。
- */
 
 import crypto from "node:crypto";
 import zlib from "node:zlib";
@@ -20,10 +12,6 @@ import type {
   SourceCapability,
 } from "@shared/types/plugin";
 
-/**
- * lx 原生音质枚举 → 宿主 PluginQuality 的映射
- * 兼容 128k/320k/flac/flac24bit 以及各类别名
- */
 const LX_TO_HOST_QUALITY: Record<string, PluginQuality> = {
   "128k": "lq",
   "128": "lq",
@@ -57,12 +45,6 @@ const mapLxQualityToHost = (q: string): PluginQuality | null =>
 
 const mapHostQualityToLx = (q: PluginQuality): string => HOST_TO_LX_QUALITY[q] ?? "320k";
 
-/**
- * 归一插件上报的不可用原因。
- *
- * 上游 lx 协议没有这个字段，所以只在脚本**主动**给出时采用；别名做一次收敛，
- * 认不出来的值一律返回 null，交给 Core 按错误文案兜底归类。
- */
 const normalizeUnavailableReason = (value: unknown): MusicUrlUnavailableReason | null => {
   if (typeof value !== "string") return null;
   const key = value.trim().toLowerCase();
@@ -87,7 +69,6 @@ const EVENT_NAMES = {
 
 const eventNames: readonly string[] = Object.values(EVENT_NAMES);
 
-/** lx.request 回调签名（与 lx-music-desktop preload 对齐） */
 type LxRequestCallback = (
   err: Error | null,
   resp?: {
@@ -101,7 +82,6 @@ type LxRequestCallback = (
   body?: unknown,
 ) => void;
 
-/** lx.on('request', handler) 的 handler 形状 */
 type LxRequestHandler = (req: {
   source: string;
   action: string;
@@ -117,7 +97,6 @@ export interface LxCurrentScriptInfo {
   rawScript: string;
 }
 
-/** 规范化输入为标准的 Uint8Array / Buffer */
 const toBuffer = (val: unknown): Buffer => {
   if (Buffer.isBuffer(val)) return val;
   if (val instanceof Uint8Array || val instanceof ArrayBuffer)
@@ -127,7 +106,6 @@ const toBuffer = (val: unknown): Buffer => {
   return Buffer.alloc(0);
 };
 
-/** lx.utils — 参数签名与 lx-music 脚本完全兼容 */
 const buildLxUtils = (): object => ({
   crypto: {
     aesEncrypt: (
@@ -186,7 +164,6 @@ const buildLxUtils = (): object => ({
   },
 });
 
-/** LX 歌曲信息结构 */
 export interface LxMusicInfo {
   id: string;
   songmid: string;
@@ -217,7 +194,6 @@ export interface LxMusicInfo {
   [key: string]: unknown;
 }
 
-/** 将宿主传入的 musicInfo 归一化 */
 const normalizeLxMusicInfo = (
   raw: MusicUrlReq["musicInfo"] | undefined,
   source: string,
@@ -276,15 +252,6 @@ const normalizeLxMusicInfo = (
   };
 };
 
-/**
- * 安装 lx 兼容层
- * @param sandboxGlobal 沙箱上下文对象（vm.createContext 前的 plain object）
- * @param splayer 宿主 API 实例
- * @param handlers 共享的 action handler 注册表
- * @param onSources 脚本通过 lx.send('inited', {sources}) 注册能力时的回调
- * @param onUpdateAvailable 脚本通过 lx.send('updateAlert', ...) 上报新版本时的回调
- * @param scriptInfo lx 脚本 currentScriptInfo（主进程解析完头注释后传入）
- */
 export const installLxShim = (
   sandboxGlobal: Record<string, unknown>,
   splayer: HostApi,
@@ -310,15 +277,12 @@ export const installLxShim = (
       const o = opts ?? {};
       const method = ((o.method as string) ?? "GET").toUpperCase() as "GET" | "POST";
       const timeout = typeof o.timeout === "number" ? (o.timeout as number) : undefined;
-      // headers 强制转纯字符串字典，避免脚本传 Proxy / 带函数的对象触发结构化克隆失败
       const headers: Record<string, string> = {};
       const rawHeaders = (o.headers as Record<string, unknown> | undefined) ?? {};
       for (const [k, v] of Object.entries(rawHeaders)) {
         if (typeof v === "string") headers[k] = v;
         else if (v != null) headers[k] = String(v);
       }
-      // form/formData 在 needle 里会被 urlencode/multipart 序列化
-      // 这里 body 优先，其次 form/formData 走 URLSearchParams 序列化并补 content-type
       const rawBody = o.body;
       const rawForm = (o.form ?? o.formData) as Record<string, unknown> | undefined;
       let body: string | Uint8Array | ArrayBuffer | undefined;
@@ -342,13 +306,11 @@ export const installLxShim = (
         body = usp.toString();
         formContentType = "application/x-www-form-urlencoded";
       }
-      // 注入默认 User-Agent，避免反爬接口直接拦截
       const hasUserAgent = Object.keys(headers).some((k) => k.toLowerCase() === "user-agent");
       if (!hasUserAgent) {
         headers["User-Agent"] = DEFAULT_USER_AGENT;
       }
 
-      // 默认 content-type 放前面，让用户传的 headers 仍能覆盖
       const finalHeaders: Record<string, string> = formContentType
         ? { "content-type": formContentType, ...headers }
         : headers;
@@ -378,7 +340,6 @@ export const installLxShim = (
           try {
             parsedBody = JSON.parse(rawText);
           } catch {
-            /* 保留原字符串 */
           }
           const raw = Buffer.from(rawText, "utf-8");
           safeCallback(
@@ -399,7 +360,6 @@ export const installLxShim = (
           safeCallback(err, undefined, null);
         });
 
-      // lx 返回一个 abort 函数；当前无法真正取消底层 fetch，置 aborted 丢弃结果
       return () => {
         aborted = true;
       };
@@ -429,8 +389,6 @@ export const installLxShim = (
               return;
             }
             inited = true;
-            // lx 脚本上报的 sources.qualitys / qualities 是 lx 原生音质字符串，
-            // 转成宿主 PluginQuality 去重后再注册给 router
             const rawSources =
               (data?.sources as Record<
                 string,
@@ -453,8 +411,6 @@ export const installLxShim = (
               const actions = (cap.actions ?? []).filter(
                 (action): action is PluginAction => action === "musicUrl",
               );
-              // 不支持任何宿主已识别动作的源直接丢弃，避免 audioSource 误把
-              // lyric-only 脚本当成 musicUrl 候选去调，结果走到归一校验抛 PLUGIN_INVALID_RESULT
               if (actions.length === 0) continue;
               normalized[key] = {
                 name: cap.name ?? key,
@@ -472,8 +428,6 @@ export const installLxShim = (
               return;
             }
             updateAlerted = true;
-            // 上报给宿主，由 UI 层展示"有更新"徽章与打开下载链接按钮；
-            // 不再落日志（脚本通常会自己 console.log，重复输出无意义）
             onUpdateAvailable({
               log: typeof data?.log === "string" ? (data.log as string) : undefined,
               updateUrl:
@@ -503,10 +457,8 @@ export const installLxShim = (
   };
 
   sandboxGlobal.lx = lxApi;
-  // 部分脚本通过 window.lx 访问
   sandboxGlobal.window = { lx: lxApi };
 
-  // 为每个 action 安装一个通用分派器：把 router 的 call 转译成 lx 的 request 形状
   const registerAction = (action: PluginAction): void => {
     handlers.set(action, async (req: unknown) => {
       if (!requestHandler) {
@@ -517,7 +469,6 @@ export const installLxShim = (
       }
       const reqObj = req as MusicUrlReq;
       const source = reqObj.source ?? "";
-      // lx 期待 128k/320k/flac/... 音质字符串，宿主的 quality 做一次翻译
       const hostQuality = reqObj.quality;
       const lxType = hostQuality ? mapHostQualityToLx(hostQuality) : undefined;
       const info = {
@@ -525,7 +476,6 @@ export const installLxShim = (
         musicInfo: normalizeLxMusicInfo(reqObj.musicInfo, source),
       };
       const raw = await Promise.resolve(requestHandler({ source, action, info }));
-      // 严格归一为**原始值**字段，避免脚本回包夹带闭包/Proxy 导致 postMessage 克隆失败。
       if (typeof raw === "string") return { url: raw } as MusicUrlRes;
       if (raw && typeof raw === "object") {
         const record = raw as Record<string, unknown>;

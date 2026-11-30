@@ -1,7 +1,6 @@
 import type { PlatformProfile } from "@shared/types/platform";
 import * as qobuzApi from "@/apis/qobuz";
 
-/** 查询 Qobuz 登录状态 */
 export const fetchQobuzLoginStatus = async (): Promise<PlatformProfile | null> => {
   try {
     const res = await qobuzApi.authStatus();
@@ -20,7 +19,6 @@ export const fetchQobuzLoginStatus = async (): Promise<PlatformProfile | null> =
   }
 };
 
-/** 登出 Qobuz */
 export const logoutQobuz = async (): Promise<void> => {
   try {
     await qobuzApi.logout();

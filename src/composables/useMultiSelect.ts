@@ -8,26 +8,14 @@ import { useDownload } from "@/composables/useDownload";
 import * as player from "@/core/player";
 
 export interface MultiSelectOptions {
-  /** 列表来源 */
   source: Ref<TrackSource | undefined>;
-  /** 集合类型 */
   collectionType: Ref<CollectionType | undefined>;
-  /** 集合 ID */
   collectionId: Ref<string | undefined>;
-  /** 是否有权从集合移除曲目 */
   canRemove?: Ref<boolean>;
-  /** 播放来源上下文 */
   playbackContext?: Ref<PlaybackContext | undefined>;
-  /**
-   * 删除/移除完成后的回调
-   * @param removedIds 成功删除的曲目 id 列表
-   */
   onChanged?: (removedIds: string[]) => void;
 }
 
-/**
- * 歌曲列表多选 + 批量操作
- */
 export const useMultiSelect = (items: Ref<Track[]>, options: MultiSelectOptions) => {
   const { t } = useI18n();
   const playlistStore = usePlaylistStore();
@@ -138,13 +126,11 @@ export const useMultiSelect = (items: Ref<Track[]>, options: MultiSelectOptions)
     deleteConfirmOpen.value = false;
   };
 
-  /** 确认弹窗标题 */
   const deleteDialogTitle = computed(() => {
     if (pendingDeleteAction.value === "cloud") return t("cloud.removeTitle");
     return t("collection.removeFrom", { type: collectionTypeLabel.value });
   });
 
-  /** 确认弹窗内容 */
   const deleteDialogContent = computed(() => {
     const count = pendingDeleteTracks.value.length;
     const type = collectionTypeLabel.value;
@@ -174,7 +160,6 @@ export const useMultiSelect = (items: Ref<Track[]>, options: MultiSelectOptions)
     requestDelete(selectedItems.value, "cloud");
   };
 
-  /** 批量下载（跳过本地曲目） */
   const batchDownload = (): void => {
     const tracks = selectedItems.value.filter((track) => track.source !== "local");
     if (tracks.length === 0) return;
@@ -183,7 +168,6 @@ export const useMultiSelect = (items: Ref<Track[]>, options: MultiSelectOptions)
   };
 
   return {
-    // 选择状态
     active,
     selectedIds,
     selectedCount,
@@ -197,18 +181,15 @@ export const useMultiSelect = (items: Ref<Track[]>, options: MultiSelectOptions)
     enter,
     exit,
     toggleSelectAll,
-    // 集合信息
     canRemove,
     canRemoveFromCloud,
     collectionTypeLabel,
-    // 删除弹窗
     deleteConfirmOpen,
     deleteDialogTitle,
     deleteDialogContent,
     requestDelete,
     confirmDelete,
     cancelDelete,
-    // 批量操作
     addToQueue,
     batchRemove,
     batchRemoveFromCloud,

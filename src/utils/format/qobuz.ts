@@ -1,29 +1,9 @@
-/**
- * Qobuz 响应 → 应用层模型 转换工具
- *
- * 参照 src/utils/format/netease.ts 的模式，将 Qobuz API 响应转换为
- * 应用层 Track / Album / Artist / Playlist / CoverItem。
- *
- * Qobuz 响应字段结构（移植自 MemoryPlay memoryplay_controller.js L9810-10100）：
- * - track: { id, title, duration(秒), performer: {id,name}, album: {id,title,image:{large,small,thumbnail}}, maximum_bit_depth, maximum_sampling_rate, isrc }
- * - album: { id, title, artist: {name}, image: {large,small}, tracks_count, release_date }
- * - artist: { id, name, picture }
- * - playlist: { id, name, image: {large,small}, tracks_count, owner: {name} }
- *
- * 时长：Qobuz duration 单位为秒，应用层 Track.duration 单位为毫秒，需 ×1000
- * 封面：直接用 image.large，可通过 withCoverSize 派生不同尺寸
- */
 
 import type { Album, Artist, AudioQuality, Playlist, Track } from "@shared/types/player";
 import type { CoverItem } from "@/types/artist";
 import { coverSizePair } from "../streamingSettings";
 import { coreApiOrigin } from "../../core/controlClient";
 
-/**
- * 将 Qobuz CDN 图片 URL 改写为经部署服务器代理的地址。
- * 解决：客户端（异地 / 内网外的浏览器）无法直连 static.qobuz.com，
- * 导致 Qobuz 专辑 / 歌手 / 歌单封面空白。仅对 *.qobuz.com 生效，其它来源原样返回。
- */
 const QOBUZ_IMG_HOST_RE = /(^|\.)qobuz\.com$/i;
 const proxyQobuzImage = (url: string | undefined | null): string | undefined => {
   if (!url) return undefined;
@@ -33,23 +13,16 @@ const proxyQobuzImage = (url: string | undefined | null): string | undefined => 
       return `${coreApiOrigin}/api/proxy/image?url=${encodeURIComponent(url)}`;
     }
   } catch {
-    /* 非法 URL 直接返回原值 */
   }
   return url;
 };
 
-/**
- * 派生指定尺寸的封面 URL
- * 原始封面 URL 形如：https://static.qobuz.com/images/covers/xx/xxxxxx_600.jpg
- * 替换 _NNN 为目标尺寸；Qobuz CDN 图片统一经服务器代理穿透（解决异地客户端无法直连）。
- */
 const withCoverSize = (url: string | undefined | null, size = 600): string | undefined => {
   if (!url) return undefined;
   const sized = url.replace(/_\d+\.(jpg|jpeg|png|webp)$/i, `_${size}.$1`) || url;
   return proxyQobuzImage(sized) ?? sized;
 };
 
-// ─── 响应类型定义 ────────────────────────────────────────────────────────
 
 interface QobuzImage {
   large?: string;
@@ -73,14 +46,11 @@ interface QobuzTrack {
   id: number | string;
   title?: string;
   version?: string;
-  /** 秒 */
   duration?: number;
   performer?: QobuzPerformer;
   album?: QobuzAlbumRef;
-  /** HiRes 元数据 */
   maximum_bit_depth?: number;
   maximum_sampling_rate?: number;
-  /** 是否已购买/可流式播放 */
   streamable?: boolean;
   isrc?: string;
   track_number?: number;
@@ -103,7 +73,6 @@ interface QobuzArtist {
   id: number | string;
   name?: string;
   picture?: string;
-  /** Qobuz artist/get 返回的图片对象（含多尺寸） */
   image?: {
     small?: string;
     medium?: string;
@@ -120,7 +89,6 @@ interface QobuzPlaylist {
   name?: string;
   title?: string;
   image?: QobuzImage;
-  // [FIX] Qobuz 歌单封面字段可能是 images300/images150 数组
   images300?: string[];
   images150?: string[];
   images?: string[];
@@ -130,11 +98,7 @@ interface QobuzPlaylist {
   tracks?: { items?: QobuzTrack[] };
 }
 
-// ─── 转换函数 ────────────────────────────────────────────────────────────
 
-/**
- * 从 track 的 maximum_bit_depth / maximum_sampling_rate 推断音质
- */
 const pickQuality = (track: QobuzTrack): AudioQuality | undefined => {
   const bitDepth = track.maximum_bit_depth ?? 16;
   const sampleRate = (track.maximum_sampling_rate ?? 44.1) * 1000;
@@ -159,10 +123,6 @@ const pickQuality = (track: QobuzTrack): AudioQuality | undefined => {
   return undefined;
 };
 
-/**
- * Qobuz track → 应用层 Track
- * @param track 原始 track 对象
- */
 export const songToTrack = (track: QobuzTrack): Track => {
   const album = track.album;
   const cover = album?.image?.large ?? album?.image?.small;
@@ -193,18 +153,11 @@ export const songToTrack = (track: QobuzTrack): Track => {
   };
 };
 
-/**
- * Qobuz track 列表 → Track 列表
- */
 export const songsToTracks = (tracks: QobuzTrack[] | undefined | null): Track[] =>
   tracks?.map(songToTrack) ?? [];
 
-/** Core/provider fixture compatibility name. */
 export const qobuzTrackToTrack = songToTrack;
 
-/**
- * Qobuz album → 应用层 Album
- */
 export const toAlbum = (raw: QobuzAlbum): Album => ({
   id: String(raw.id),
   name: raw.title ?? "",
@@ -214,9 +167,6 @@ export const toAlbum = (raw: QobuzAlbum): Album => ({
   year: raw.release_date ? new Date(raw.release_date).getFullYear() : undefined,
 });
 
-/**
- * Qobuz album → CoverItem（搜索/浏览列表用）
- */
 export const albumToCover = (album: QobuzAlbum): CoverItem => ({
   id: String(album.id),
   title: album.title ?? "",
@@ -225,11 +175,6 @@ export const albumToCover = (album: QobuzAlbum): CoverItem => ({
   trackCount: album.tracks_count ?? 0,
 });
 
-/**
- * 提取 Qobuz 歌手封面 URL
- * 优先级：image.mega > image.extralarge > image.large > image.medium > image.small > picture
- * artist/get 返回 image 对象；catalog/search 返回 picture 字符串。
- */
 const artistAvatarUrl = (raw: QobuzArtist, size = 300): string | undefined => {
   const img = raw.image;
   const url =
@@ -237,9 +182,6 @@ const artistAvatarUrl = (raw: QobuzArtist, size = 300): string | undefined => {
   return withCoverSize(url, size);
 };
 
-/**
- * Qobuz artist → 应用层 Artist
- */
 export const toArtist = (raw: QobuzArtist): Artist => ({
   id: String(raw.id),
   name: raw.name ?? "",
@@ -247,9 +189,6 @@ export const toArtist = (raw: QobuzArtist): Artist => ({
   albumCount: raw.album_count,
 });
 
-/**
- * Qobuz artist → CoverItem（搜索/浏览列表用）
- */
 export const artistToCover = (artist: QobuzArtist): CoverItem => ({
   id: String(artist.id),
   title: artist.name ?? "",
@@ -258,14 +197,6 @@ export const artistToCover = (artist: QobuzArtist): CoverItem => ({
   trackCount: artist.album_count ?? 0,
 });
 
-/**
- * 提取 Qobuz 歌单封面 URL
- * 优先级：images300[0] > images150[0] > images[0] > image.covers[0] > image.large > image.small
- *
- * 注意 `image.covers[0]`：`discover/index` 与 `playlist/get` 返回的歌单封面是
- * `{ covers: [url] }`，而专辑是 `{ large, small, thumbnail }`。
- * 早期只读 large/small，导致首页「推荐歌单」「歌单标签」等分区的封面整片空白。
- */
 const playlistCoverUrl = (raw: QobuzPlaylist, size = 300): string | undefined => {
   const arr = raw.images300?.[0] || raw.images150?.[0] || raw.images?.[0];
   if (arr) return withCoverSize(arr, size);
@@ -273,13 +204,6 @@ const playlistCoverUrl = (raw: QobuzPlaylist, size = 300): string | undefined =>
   return withCoverSize(viaCovers ?? raw.image?.large ?? raw.image?.small, size);
 };
 
-/**
- * 通用 Qobuz 封面解析（专辑 / 歌单 / 其它混合条目）。
- *
- * 首页分区里专辑与歌单混排，字段位置不同，这里按可用性依次尝试并统一走图片代理。
- * @param raw - 原始条目
- * @param size - 目标尺寸
- */
 export const resolveQobuzCover = (raw: unknown, size = 300): string | undefined => {
   const item = (typeof raw === "object" && raw !== null ? raw : {}) as QobuzPlaylist;
   const image = (item.image ?? {}) as QobuzImage & { covers?: string[] };
@@ -289,9 +213,6 @@ export const resolveQobuzCover = (raw: unknown, size = 300): string | undefined 
   return withCoverSize(image.large ?? image.small ?? image.thumbnail, size);
 };
 
-/**
- * Qobuz playlist → 应用层 Playlist
- */
 export const toPlaylist = (raw: QobuzPlaylist): Playlist => ({
   id: String(raw.id),
   name: raw.name ?? raw.title ?? "",
@@ -301,9 +222,6 @@ export const toPlaylist = (raw: QobuzPlaylist): Playlist => ({
   owner: raw.owner?.name,
 });
 
-/**
- * Qobuz playlist → CoverItem
- */
 export const playlistToCover = (playlist: QobuzPlaylist): CoverItem => ({
   id: String(playlist.id),
   title: playlist.name ?? playlist.title ?? "",

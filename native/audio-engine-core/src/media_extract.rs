@@ -1,6 +1,3 @@
-//! Atom 额外输出使用的离线媒体提取。
-//!
-//! 这里只消费现有 strict reader 并生成完整文件，不拥有播放、设备或队列状态。
 
 use std::ffi::OsString;
 use std::fs::{self, File};
@@ -320,7 +317,6 @@ mod wav_writer_tests {
     }
 }
 
-/// 从 canonical CUE 原始 75 fps 边界生成双声道整数 PCM WAV。
 pub fn extract_cue_track_to_wav(
     cue_path: &Path,
     track_num: u16,
@@ -337,7 +333,6 @@ pub fn extract_cue_track_to_wav(
         let mut decoder = DirectPcmDecoder::open_local(&track.physical_path)?;
         let mut frame = DirectPcmFrame::new()?;
 
-        // 利用 codec context 预先获取 sample rate，计算 CUE 边界
         let sample_rate = decoder.sample_rate()?;
         let start_sample = cue_frame_to_sample(u64::from(track.cue_start_frames), sample_rate)?;
         let end_sample = track
@@ -350,9 +345,6 @@ pub fn extract_cue_track_to_wav(
             })
             .transpose()?;
 
-        // 如果 CUE 起点 > 0，seek 到目标位置避免顺序解码浪费。
-        // seek_sample_frame 会定位到包含 start_sample 的帧并 trim 前部样本，
-        // 返回后 frame 已填充有效数据。
         let mut decoded_samples = if start_sample > 0 {
             decoder.seek_sample_frame(start_sample, &mut frame)?
         } else {
@@ -362,7 +354,6 @@ pub fn extract_cue_track_to_wav(
 
         let format = frame.format()?;
         ensure!(format.channels == 2, "UPnP CUE 仅支持双声道");
-        // seek 后验证 sample rate 与 codec context 一致
         ensure!(
             format.sample_rate == sample_rate,
             "CUE 母版 seek 后 sample rate 与 codec context 不一致"
@@ -371,7 +362,6 @@ pub fn extract_cue_track_to_wav(
         let mut written_samples = 0_u64;
 
         loop {
-            // 验证格式没有中途变化
             let current_format = frame.format()?;
             ensure!(current_format == format, "CUE 母版播放中 PCM 格式发生变化");
 
@@ -786,7 +776,6 @@ fn copy_dsf_range(
     Ok(())
 }
 
-/// 从 CUE 的 75fps 边界裁出 Native DSD，并写为逻辑序列等价的双声道 DSF。
 pub fn extract_cue_track_to_dsf(
     cue_path: &Path,
     track_num: u16,
@@ -896,7 +885,6 @@ fn sacd_extract_result(sample_rate: u32, bits_per_channel: u64) -> Result<DsdExt
     })
 }
 
-/// 复用现有 stereo SACD reader，把一个完整轨道写成双声道 DSF。
 pub fn extract_sacd_track_to_dsf(
     iso_path: &Path,
     track_num: u16,
@@ -920,7 +908,6 @@ pub fn extract_sacd_track_to_dsf(
     })
 }
 
-/// 复用现有 stereo SACD reader，把完整轨道写成 DST 压缩 DFF；不执行 DST 解码。
 pub fn extract_sacd_track_to_dsdiff(
     iso_path: &Path,
     track_num: u16,

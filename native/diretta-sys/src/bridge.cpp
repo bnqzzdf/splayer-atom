@@ -75,7 +75,6 @@ class DirectSource {
 
   void pause() {
     playing_.store(false);
-    // SDK stop 仅设暂停标志，重置解码状态前还需等取块回调退出。
     while (pulling_.load()) {
       std::this_thread::yield();
     }
@@ -91,7 +90,6 @@ class DirectSource {
       return true;
     }
 
-    // 跨块组包会借用上一个块。再请求第三块前，Blue 已经把前两段复制到包里。
     drop(previous_);
     previous_ = std::exchange(current_, {});
     const bool available = next_(context_, &current_.data, &current_.size, &current_.token);
@@ -141,7 +139,6 @@ class DirectPacketBuffer final : public ACQUA::UDPV6EBuffer {
   void calculate() override {
     UDPV6EBuffer::calculate();
     if (m_iovCnt == 0 || m_iovCnt > std::size(m_iov) || tokens_[0] != nullptr) return;
-    // 重传也会更新包头。只有新装入的 iovec 才需要取得引用。
     std::size_t count = 0;
     for (std::size_t i = 0; i < m_iovCnt && count < tokens_.size(); ++i) {
       if (const void* token = source_.retain(m_iov[i].base, m_iov[i].len)) {
@@ -231,7 +228,6 @@ struct DirettaConnection {
         sync->disconnectWait();
       }
     } catch (...) {
-      // SDK cleanup must never cross the C ABI/destructor boundary.
     }
     try {
       sync->close();
@@ -320,7 +316,6 @@ void* open_direct_with_format(
 #else
     connection->sync = std::make_unique<DirectSync>(connection->source);
 #endif
-    // 保留发送线程优先级，使用 SDK 默认等待策略，避免忙等持续占核。
     const auto thread_mode = DIRETTA::Sync::CRITICAL;
     const auto ifno = static_cast<std::uint16_t>(target.get_ifno());
     if (!connection->sync->open(
@@ -394,7 +389,7 @@ void* open_direct_with_format(
   return nullptr;
 }
 
-} // namespace
+}
 
 extern "C" {
 
@@ -577,4 +572,4 @@ void atom_diretta_close(void* opaque) {
   auto connection = std::unique_ptr<DirettaConnection>(static_cast<DirettaConnection*>(opaque));
 }
 
-} // extern "C"
+}

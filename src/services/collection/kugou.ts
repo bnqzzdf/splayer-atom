@@ -3,12 +3,6 @@ import { fetchKugouAlbum } from "@/apis/album/kugou";
 import { fetchKugouPlaylist, fetchKugouRank } from "@/apis/playlist/kugou";
 import type { LoadCollectionOptions } from "./types";
 
-/**
- * 加载KG集合（专辑 / 歌单 / 榜单）
- * @param type - 集合类型（album / playlist / rank）
- * @param id - 集合 ID
- * @param options - 加载选项
- */
 export const loadKugouCollection = async (
   type: CollectionType,
   id: string,

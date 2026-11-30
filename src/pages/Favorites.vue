@@ -25,7 +25,6 @@ type FavTab = "playlist" | "album" | "artist";
 
 const TAB_KEYS: readonly FavTab[] = ["playlist", "album", "artist"];
 
-/** 当前 tab */
 const activeTab = computed<FavTab>(() => {
   const tab = route.query.tab;
   return typeof tab === "string" && (TAB_KEYS as readonly string[]).includes(tab)
@@ -89,7 +88,6 @@ const handleClick = (item: CoverItem): void => {
   }
 };
 
-/** 收藏卡片只描述取消收藏语义，具体 provider 调用仍复用 user store。 */
 const favoriteActions = (_item: CoverItem): ControlAction[] => [
   createControlAction({
     id: "unsubscribe",
@@ -114,7 +112,7 @@ const handleFavoriteAction = async (actionId: string, item: CoverItem): Promise<
 
 <template>
   <div class="flex flex-col h-full">
-    <!-- 顶栏 -->
+
     <div class="shrink-0 px-5 pb-2">
       <div class="flex flex-col sm:flex-row sm:items-baseline gap-2 sm:gap-4 mt-2 mb-4 min-w-0">
         <h1 class="text-3xl font-bold text-on-surface shrink-0 text-balance">
@@ -133,14 +131,14 @@ const handleFavoriteAction = async (actionId: string, item: CoverItem): Promise<
       </div>
       <STabs :model-value="activeTab" :tabs="tabs" @update:model-value="onTabSwitch" />
     </div>
-    <!-- 未登录 -->
+
     <div v-if="!user.isLoggedIn" class="flex-1 flex items-center justify-center">
       <div class="text-center text-on-surface-variant/60">
         <IconMaterialSymbolsFavoriteOutline class="size-12 mx-auto mb-3 opacity-30" />
         <div class="text-sm">{{ t("favorites.notLogin") }}</div>
       </div>
     </div>
-    <!-- 内容 -->
+
     <Transition v-else name="fade" mode="out-in" :duration="150">
       <div v-if="currentItems.length > 0" :key="activeTab" class="flex-1 min-h-0">
         <CoverList

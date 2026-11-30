@@ -1,7 +1,6 @@
 <script setup lang="ts" generic="T">
 export interface SVirtualListExposed {
   wrapperRef: HTMLElement | null;
-  /** 实际滚动容器 */
   scrollRef: HTMLElement | null;
   contentRef: HTMLElement | null;
   actualStartIndex: number;
@@ -13,29 +12,17 @@ export interface SVirtualListExposed {
 }
 
 export interface SVirtualListProps<T> {
-  /** 列表数据 */
   items: T[];
-  /** 每项预估高度（定高模式下为精确高度） */
   itemHeight: number;
-  /** 定高模式（跳过 DOM 测量，性能更佳） */
   itemFixed?: boolean;
-  /** 容器高度，支持 CSS 值 */
   height?: number | string;
-  /** 顶部内边距（px） */
   paddingTop?: number;
-  /** 底部内边距（px） */
   paddingBottom?: number;
-  /** 上下额外渲染的缓冲项数 */
   bufferSize?: number;
-  /** 初始滚动到的索引 */
   defaultScrollIndex?: number;
-  /** 获取唯一键 */
   getItemKey?: (item: T, index: number) => string | number;
-  /** 隐藏滚动条 */
   hideScrollbar?: boolean;
-  /** 封面主题色 */
   cover?: boolean;
-  /** 空列表时仍保留 header；用于筛选无结果时保留筛选入口 */
   keepHeaderOnEmpty?: boolean;
 }
 
@@ -61,7 +48,6 @@ const itemRefs = ref<HTMLElement[]>([]);
 
 const scrollTop = ref(0);
 
-// 测量滚动容器高度
 const { height: scrollViewportHeight } = useElementSize(scrollRef);
 
 const containerHeightStyle = computed(() =>
@@ -70,11 +56,9 @@ const containerHeightStyle = computed(() =>
 
 const viewportHeight = computed(() => scrollViewportHeight.value || 0);
 
-// 每项实际高度、累积顶部位置（仅动态高度模式）
 const itemHeights = shallowRef<number[]>([]);
 const itemTops = shallowRef<number[]>([]);
 
-/** 初始化高度数组，复用已测量的值 */
 const initializeHeights = (): void => {
   if (props.itemFixed) return;
   const length = props.items.length;
@@ -85,7 +69,6 @@ const initializeHeights = (): void => {
   updateTops();
 };
 
-/** 从指定索引开始重算累积位置 */
 const updateTops = (fromIndex = 0): void => {
   if (props.itemFixed) return;
   const heights = itemHeights.value;
@@ -111,7 +94,6 @@ const totalHeight = computed(() => {
 const actualStartIndex = ref(0);
 const actualEndIndex = ref(0);
 
-/** 根据滚动位置计算可见范围，动态高度使用二分查找 */
 const calculateVisibleRange = (currentScrollTop: number): void => {
   if (props.items.length === 0) {
     actualStartIndex.value = 0;
@@ -121,7 +103,6 @@ const calculateVisibleRange = (currentScrollTop: number): void => {
   const vHeight = viewportHeight.value;
   if (!vHeight) return;
 
-  // 扣掉顶部 padding 后再换算项索引（itemTops 不含 paddingTop 偏移）
   const effectiveScroll = Math.max(0, currentScrollTop - props.paddingTop);
 
   let startIndex = 0;
@@ -175,13 +156,11 @@ const visibleItems = computed(() => {
   return props.items.slice(actualStartIndex.value, actualEndIndex.value + 1);
 });
 
-/** 测量可见项的真实 DOM 高度，允许 0.5px 误差 */
 const measureItemHeights = (): void => {
   if (props.itemFixed || !itemRefs.value.length || props.items.length === 0) return;
   let hasChanges = false;
   itemRefs.value.forEach((element) => {
     if (!element) return;
-    // 用 data-index 取真实索引
     const actualIndex = Number(element.dataset.index);
     if (!Number.isInteger(actualIndex) || actualIndex < 0 || actualIndex >= props.items.length)
       return;
@@ -224,17 +203,14 @@ const handleScroll = (event: Event): void => {
   }
 };
 
-/** 获取指定索引项的顶部偏移（含 paddingTop） */
 const getItemTop = (index: number): number => {
   if (props.itemFixed) return index * props.itemHeight + props.paddingTop;
   return (itemTops.value[index] || 0) + props.paddingTop;
 };
 
-/** 根据 Y 轴偏移量计算放置位置（供拖拽排序使用） */
 const getDropInfoByOffset = (offsetY: number): { index: number; position: "top" | "bottom" } => {
   const len = props.items.length;
   if (len === 0) return { index: 0, position: "top" };
-  // 扣掉 paddingTop，落到 itemTops 坐标系
   const adjusted = offsetY - props.paddingTop;
   if (props.itemFixed) {
     const index = Math.floor(adjusted / props.itemHeight);
@@ -265,12 +241,10 @@ const getDropInfoByOffset = (offsetY: number): { index: number; position: "top" 
   return { index: len - 1, position: "bottom" };
 };
 
-/** 滚动到指定像素位置 */
 const scrollToPosition = (top: number, behavior: ScrollBehavior = "auto"): void => {
   scrollRef.value?.scrollTo({ top, behavior });
 };
 
-/** 滚动到指定索引项 */
 const scrollToIndex = (index: number, behavior: ScrollBehavior = "auto"): void => {
   if (props.items.length === 0) return;
   const targetIndex = Math.max(0, Math.min(index, props.items.length - 1));
@@ -284,7 +258,6 @@ const scrollToIndex = (index: number, behavior: ScrollBehavior = "auto"): void =
   scrollToPosition(top, behavior);
 };
 
-/** 获取当前滚动位置 */
 const getScrollTop = (): number => scrollTop.value;
 
 watch(
@@ -339,12 +312,10 @@ onMounted(() => {
   if (props.defaultScrollIndex) scrollToIndex(props.defaultScrollIndex);
   nextTick(() => {
     if (!props.itemFixed) measureItemHeights();
-    // 重新计算
     if (viewportHeight.value > 0) calculateVisibleRange(scrollTop.value);
   });
 });
 
-/** 滚动位置 */
 let savedScrollTop = 0;
 
 onDeactivated(() => {
@@ -352,7 +323,6 @@ onDeactivated(() => {
   savedScrollTop = domTop && domTop > 0 ? domTop : scrollTop.value;
 });
 
-/** 恢复滚动位置并重算可见范围 */
 onActivated(() => {
   const targetTop = savedScrollTop > 0 ? savedScrollTop : scrollTop.value;
   if (targetTop > 0) {
@@ -438,7 +408,7 @@ defineExpose({
         <div v-if="$slots.footer && items.length > 0" class="shrink-0">
           <slot name="footer" />
         </div>
-        <!-- 底部 spacer -->
+
         <div v-if="paddingBottom > 0" class="shrink-0" :style="{ height: `${paddingBottom}px` }" />
       </div>
     </template>

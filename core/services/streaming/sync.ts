@@ -18,20 +18,10 @@ const cancelledServers = new Set<string>();
 const syncedServers = new Set<string>();
 const pendingServers = new Map<string, StreamingRuntimeConfig>();
 
-/**
- * 通知主窗口重新读取媒体库
- * @param serverId - 服务器 ID
- */
 const notifyLibraryUpdated = (serverId: string): void => {
   publishCoreControlEvent({ type: "streamingLibraryUpdated", data: { serverId } });
 };
 
-/**
- * 同步一个服务器的完整媒体库
- * @param config - 已鉴权的服务器配置
- * @param adapter - 协议适配器
- * @returns 是否同步成功
- */
 const syncServer = async (
   config: StreamingRuntimeConfig,
   adapter: StreamingAdapter,
@@ -93,12 +83,6 @@ const syncServer = async (
   }
 };
 
-/**
- * 启动后台流媒体同步
- * @param config - 服务器配置
- * @param force - 是否忽略本次应用运行内的成功同步记录
- * @returns 是否启动了新任务
- */
 export const queueStreamingSync = (config: StreamingRuntimeConfig, force = false): boolean => {
   if (runningServers.has(config.id)) {
     if (cancelledServers.has(config.id)) pendingServers.set(config.id, config);
@@ -135,10 +119,6 @@ export const queueStreamingSync = (config: StreamingRuntimeConfig, force = false
   return true;
 };
 
-/**
- * 取消指定服务器的后台同步
- * @param serverId - 服务器 ID
- */
 export const cancelStreamingSync = (serverId: string): void => {
   if (runningServers.has(serverId)) cancelledServers.add(serverId);
   syncedServers.delete(serverId);

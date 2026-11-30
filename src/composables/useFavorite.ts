@@ -5,32 +5,15 @@ import { toast } from "@/composables/useToast";
 import i18n from "@/i18n";
 import { statsClient } from "@/core/statsClient";
 
-/**
- * 记一次收藏变更
- * @param track 歌曲
- * @param liked 是否已收藏
- */
 const recordFavoriteChange = (track: Track, liked: boolean): void => {
   statsClient.recordFavorite({ track, action: liked ? "add" : "remove" });
 };
 
-/**
- * 红心收藏的统一入口
- * 按 track.source 分发
- * 返回的 `isLiked` 在模板里直接调用即可保持响应式
- * - local: useLibraryStore.toggleLike
- * - netease: useUserStore.toggleLike
- */
 export const useFavorite = () => {
   const library = useLibraryStore();
   const user = useUserStore();
   const t = (key: string): string => i18n.global.t(key);
 
-  /**
-   * 当前 Track 是否已收藏
-   * @param track 歌曲
-   * @returns 是否已收藏
-   */
   const isLiked = (track: Track | null | undefined): boolean => {
     if (!track) return false;
     if (track.source === "local") return library.isLiked(track.id);
@@ -38,11 +21,6 @@ export const useFavorite = () => {
     return false;
   };
 
-  /**
-   * 是否支持收藏
-   * @param track 歌曲
-   * @returns 是否支持收藏
-   */
   const isSupported = (track: Track | null | undefined): boolean => {
     if (!track) return false;
     if (track.source === "local") return true;
@@ -50,11 +28,6 @@ export const useFavorite = () => {
     return false;
   };
 
-  /**
-   * 切换收藏
-   * @param track 歌曲
-   * @returns 是否切换成功
-   */
   const toggle = async (track: Track | null | undefined): Promise<void> => {
     if (!track) return;
     if (track.source === "local") {

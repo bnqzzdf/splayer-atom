@@ -44,7 +44,6 @@ test("Atom formal renderer exposes authenticated Core-managed online search prov
   );
   assert.match(statusStoreSource, /searchPlatform = ref<Platform>\("netease"\)/);
 
-  // 搜索分发必须真正接到 QM / KG 适配器，而不是抛 "not yet supported"。
   assert.match(searchApiSource, /import \* as qqmusic from "\.\/qqmusic"/);
   assert.match(searchApiSource, /import \* as kugou from "\.\/kugou"/);
   assert.match(searchApiSource, /const providers = \{ netease, qqmusic, kugou, qobuz, tidal \}/);

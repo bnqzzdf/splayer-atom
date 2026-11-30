@@ -9,31 +9,26 @@ const status = useStatusStore();
 const settings = useSettingsStore();
 const { isMobile, isDesktop } = useResponsiveLayout();
 
-/** Web Control 常驻播放栏以保留首次输出选择入口。 */
 const showPlayerBar = computed(() => true);
 const { isPlayerExpanded } = storeToRefs(status);
 const { appearance } = settings;
 
-/** 移动端侧栏导航抽屉状态与切换方法 */
 const mobileNavOpen = ref(false);
 provide("mobileNavOpen", mobileNavOpen);
 provide("toggleMobileNav", () => {
   mobileNavOpen.value = !mobileNavOpen.value;
 });
 
-/** 路由切换动效 */
 const routeTransitionName = computed(() => {
   const transition = appearance.routeTransition;
   return transition === "none" ? "" : `route-${transition}`;
 });
 
-/** 路由 key */
 const routeKey = computed(() => {
   const hasParam = route.matched.some((m) => m.path.includes(":"));
   return hasParam ? route.path : (route.matched[1]?.path ?? route.path);
 });
 
-/** 需要受控缓存的页面组件白名单 */
 const cachedViews = [
   "Home",
   "Songs",
@@ -53,7 +48,6 @@ const cachedViews = [
 const mainContainerRef = shallowRef<HTMLElement | null>(null);
 const mainScrollMap = new Map<string, number>();
 
-// 路由离开前记录滚动位置
 watch(
   () => route.fullPath,
   (_newPath, oldPath) => {
@@ -63,14 +57,12 @@ watch(
   },
 );
 
-// 路由切换完成后恢复滚动位置
 const handleAfterEnter = (): void => {
   if (!mainContainerRef.value) return;
   const saved = mainScrollMap.get(route.fullPath) ?? 0;
   mainContainerRef.value.scrollTop = saved;
 };
 
-/** 侧边栏样式 */
 const sidebarClass = computed(() => {
   const classes: string[] = [];
   if (appearance.layoutMode === "floating" && isDesktop.value) {
@@ -84,13 +76,11 @@ const sidebarClass = computed(() => {
   return classes.join(" ");
 });
 
-/** 主界面底部边距（仅宽屏非浮动模式预留 fixed 底栏高度；窄屏处于正常文档流） */
 const mainMarginClass = computed(() => {
   if (!isDesktop.value) return "";
   return showPlayerBar.value && appearance.layoutMode !== "floating" ? "mb-20" : "";
 });
 
-/** 外层播放条样式（宽屏专用 fixed 定位） */
 const playerBarWrapperClass = computed(() => {
   const base = "fixed bottom-0 z-50 transition-[left] duration-300 pointer-events-none";
   const collapsed = appearance.sidebarCollapsed;
@@ -104,7 +94,6 @@ const playerBarWrapperClass = computed(() => {
   }
 });
 
-/** 内层播放条样式（宽屏专用） */
 const playerBarInnerClass = computed(() => {
   const base = isPlayerExpanded.value ? "pointer-events-none" : "pointer-events-auto";
   switch (appearance.layoutMode) {
@@ -121,7 +110,7 @@ const playerBarInnerClass = computed(() => {
     class="fixed inset-0 flex overflow-hidden bg-app text-on-surface transition-[transform,opacity] duration-500 ease-[cubic-bezier(0.7,0,0.3,1)] origin-center md:static md:h-screen"
     :class="isPlayerExpanded ? 'scale-95 opacity-0 pointer-events-none' : ''"
   >
-    <!-- 侧边栏：手机隐藏，平板与桌面常驻 -->
+
     <aside
       v-if="!isMobile"
       class="shrink-0 bg-surface-panel overflow-y-auto z-10 transition-[width,margin] duration-300"
@@ -130,9 +119,9 @@ const playerBarInnerClass = computed(() => {
       <SideBar />
     </aside>
 
-    <!-- 右侧主区域（窄屏下包含正常流 Header、独立滚动 Main 与常驻 Footer） -->
+
     <div class="flex-1 flex flex-col min-w-0 min-h-0" :class="mainMarginClass">
-      <!-- 顶部导航 -->
+
       <header
         class="shrink-0 flex items-center px-3 min-w-0"
         :class="isMobile ? 'h-14 border-b border-b-solid border-b-primary/10' : 'h-16'"
@@ -140,7 +129,7 @@ const playerBarInnerClass = computed(() => {
         <NavHeader />
       </header>
 
-      <!-- 主内容区：独立滚动，窄屏预留固定底栏高度 -->
+
       <main
         ref="mainContainerRef"
         class="flex-1 overflow-y-auto overflow-x-hidden min-h-0 min-w-0"
@@ -155,7 +144,7 @@ const playerBarInnerClass = computed(() => {
         </RouterView>
       </main>
 
-      <!-- 窄屏/移动端固定底部播放栏（强制贴合当前可视区底端，避免被移动浏览器自带底栏遮挡） -->
+
       <footer
         v-if="!isDesktop && showPlayerBar"
         class="fixed bottom-0 left-0 right-0 z-30 bg-surface-panel border-t border-t-solid border-t-primary/10 pb-[env(safe-area-inset-bottom,0px)]"
@@ -168,7 +157,7 @@ const playerBarInnerClass = computed(() => {
     </div>
   </div>
 
-  <!-- 桌面固定/悬浮播放栏（仅 >=1280px 生效，保留三种桌面布局模式） -->
+
   <Transition
     enter-active-class="transition-transform duration-300 ease-out"
     leave-active-class="transition-transform duration-300 ease-in"
@@ -182,7 +171,7 @@ const playerBarInnerClass = computed(() => {
     </div>
   </Transition>
 
-  <!-- 手机导航抽屉 -->
+
   <SDrawer
     v-model:open="mobileNavOpen"
     side="left"
@@ -193,14 +182,14 @@ const playerBarInnerClass = computed(() => {
     <SideBar in-drawer @close="mobileNavOpen = false" />
   </SDrawer>
 
-  <!-- Toast -->
+
   <SToast :max="1" />
-  <!-- Dialog -->
+
   <SDialogProvider />
-  <!-- 全屏播放器 -->
+
   <FullPlayer />
-  <!-- 全局设置 -->
+
   <SettingsDialog />
-  <!-- 评论弹窗 -->
+
   <MusicCommentsDialog />
 </template>

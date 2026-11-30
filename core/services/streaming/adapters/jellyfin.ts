@@ -4,7 +4,6 @@ import type { StreamingRuntimeConfig } from "@shared/types/streaming";
 import type { StreamingAdapter } from "./types";
 import { runtimeEnvironment } from "@main/atom/runtime/environment";
 
-/** Jellyfin/Emby 主进程登录会话 */
 export interface StreamingAuthSession {
   accessToken: string;
   userId: string;
@@ -41,20 +40,8 @@ interface JellyItem {
   }[];
 }
 
-/**
- * 生成稳定设备 ID
- * @param config - 主进程服务器配置
- * @returns Jellyfin/Emby 设备 ID
- */
 const deviceId = (config: StreamingRuntimeConfig): string => `splayer-atom-${config.id}`;
 
-/**
- * 请求 Jellyfin/Emby API
- * @param config - 主进程服务器配置
- * @param apiPath - API 路径
- * @param init - 请求选项
- * @returns API 响应内容
- */
 const callApi = async <T>(
   config: StreamingRuntimeConfig,
   apiPath: string,
@@ -85,22 +72,11 @@ const callApi = async <T>(
   return (await response.json()) as T;
 };
 
-/**
- * 获取已登录用户 ID
- * @param config - 主进程服务器配置
- * @returns 用户 ID
- */
 const requireUserId = (config: StreamingRuntimeConfig): string => {
   if (!config.accessToken || !config.userId) throw new Error("缺少 accessToken / userId");
   return config.userId;
 };
 
-/**
- * 读取当前用户的媒体条目
- * @param config - 主进程服务器配置
- * @param query - 查询参数
- * @returns 服务端媒体条目
- */
 const fetchUserItems = async (
   config: StreamingRuntimeConfig,
   query: Record<string, string | number>,
@@ -115,14 +91,6 @@ const fetchUserItems = async (
   return result.Items ?? [];
 };
 
-/**
- * 生成主进程代理封面地址
- * @param config - 主进程服务器配置
- * @param itemId - 媒体 ID
- * @param tag - 封面版本标识
- * @param maxHeight - 封面尺寸
- * @returns renderer 使用的封面地址
- */
 const imageUrl = (
   config: StreamingRuntimeConfig,
   itemId: string,
@@ -138,12 +106,6 @@ const imageUrl = (
   return `streaming-cover://image?${params.toString()}`;
 };
 
-/**
- * 转换 Jellyfin/Emby 歌曲
- * @param config - 主进程服务器配置
- * @param item - 服务端媒体条目
- * @returns 统一歌曲
- */
 const toTrack = (config: StreamingRuntimeConfig, item: JellyItem): Track => {
   const mediaSource = item.MediaSources?.[0];
   const audioStream = mediaSource?.MediaStreams?.find((stream) => stream.Type === "Audio");
@@ -173,12 +135,6 @@ const toTrack = (config: StreamingRuntimeConfig, item: JellyItem): Track => {
   };
 };
 
-/**
- * 转换 Jellyfin/Emby 专辑
- * @param config - 主进程服务器配置
- * @param item - 服务端媒体条目
- * @returns 统一专辑
- */
 const toAlbum = (config: StreamingRuntimeConfig, item: JellyItem): Album => ({
   id: item.Id,
   name: item.Name ?? "",
@@ -188,12 +144,6 @@ const toAlbum = (config: StreamingRuntimeConfig, item: JellyItem): Album => ({
   year: item.ProductionYear,
 });
 
-/**
- * 转换 Jellyfin/Emby 歌手
- * @param config - 主进程服务器配置
- * @param item - 服务端媒体条目
- * @returns 统一歌手
- */
 const toArtist = (config: StreamingRuntimeConfig, item: JellyItem): Artist => ({
   id: item.Id,
   name: item.Name ?? "",
@@ -201,12 +151,6 @@ const toArtist = (config: StreamingRuntimeConfig, item: JellyItem): Artist => ({
   albumCount: item.ChildCount,
 });
 
-/**
- * 转换 Jellyfin/Emby 歌单
- * @param config - 主进程服务器配置
- * @param item - 服务端媒体条目
- * @returns 统一歌单
- */
 const toPlaylist = (config: StreamingRuntimeConfig, item: JellyItem): Playlist => ({
   id: item.Id,
   name: item.Name ?? "",
@@ -214,11 +158,6 @@ const toPlaylist = (config: StreamingRuntimeConfig, item: JellyItem): Playlist =
   trackCount: item.ChildCount,
 });
 
-/**
- * 使用账号密码创建主进程会话
- * @param config - 主进程服务器配置
- * @returns 登录会话
- */
 export const authenticate = async (
   config: StreamingRuntimeConfig,
 ): Promise<StreamingAuthSession> => {
@@ -237,11 +176,6 @@ export const authenticate = async (
 };
 
 export const jellyfinAdapter: StreamingAdapter = {
-  /**
-   * 检查 Jellyfin/Emby 连通性
-   * @param config - 已鉴权的主进程服务器配置
-   * @returns 连通性结果
-   */
   async ping(config): Promise<StreamingPingResult> {
     try {
       const result = await callApi<{ Version?: string }>(config, "System/Info/Public");
@@ -250,12 +184,6 @@ export const jellyfinAdapter: StreamingAdapter = {
       return { ok: false, error: error instanceof Error ? error.message : String(error) };
     }
   },
-  /**
-   * 分页读取 Jellyfin/Emby 歌曲
-   * @param config - 已鉴权的主进程服务器配置
-   * @param params - 分页参数
-   * @returns 歌曲列表
-   */
   async listSongs(config, params) {
     const items = await fetchUserItems(config, {
       IncludeItemTypes: "Audio",
@@ -269,12 +197,6 @@ export const jellyfinAdapter: StreamingAdapter = {
     return items.map((item) => toTrack(config, item));
   },
 
-  /**
-   * 分页读取 Jellyfin/Emby 专辑
-   * @param config - 已鉴权的主进程服务器配置
-   * @param params - 分页参数
-   * @returns 专辑列表
-   */
   async listAlbums(config, params) {
     const items = await fetchUserItems(config, {
       IncludeItemTypes: "MusicAlbum",
@@ -287,11 +209,6 @@ export const jellyfinAdapter: StreamingAdapter = {
     return items.map((item) => toAlbum(config, item));
   },
 
-  /**
-   * 读取 Jellyfin/Emby 歌手
-   * @param config - 已鉴权的主进程服务器配置
-   * @returns 歌手列表
-   */
   async listArtists(config) {
     const userId = requireUserId(config);
     const result = await callApi<{ Items?: JellyItem[] }>(
@@ -301,11 +218,6 @@ export const jellyfinAdapter: StreamingAdapter = {
     return (result.Items ?? []).map((item) => toArtist(config, item));
   },
 
-  /**
-   * 读取 Jellyfin/Emby 歌单
-   * @param config - 已鉴权的主进程服务器配置
-   * @returns 歌单列表
-   */
   async listPlaylists(config) {
     const items = await fetchUserItems(config, {
       IncludeItemTypes: "Playlist",
@@ -315,12 +227,6 @@ export const jellyfinAdapter: StreamingAdapter = {
     return items.map((item) => toPlaylist(config, item));
   },
 
-  /**
-   * 读取 Jellyfin/Emby 专辑歌曲
-   * @param config - 已鉴权的主进程服务器配置
-   * @param albumId - 服务端专辑 ID
-   * @returns 专辑歌曲
-   */
   async getAlbumSongs(config, albumId) {
     const items = await fetchUserItems(config, {
       ParentId: albumId,
@@ -331,12 +237,6 @@ export const jellyfinAdapter: StreamingAdapter = {
     return items.map((item) => toTrack(config, item));
   },
 
-  /**
-   * 读取 Jellyfin/Emby 歌单歌曲
-   * @param config - 已鉴权的主进程服务器配置
-   * @param playlistId - 服务端歌单 ID
-   * @returns 歌单歌曲
-   */
   async getPlaylistSongs(config, playlistId) {
     const userId = requireUserId(config);
     const params = new URLSearchParams({ UserId: userId, Fields: "MediaSources" });
@@ -347,12 +247,6 @@ export const jellyfinAdapter: StreamingAdapter = {
     return (result.Items ?? []).map((item) => toTrack(config, item));
   },
 
-  /**
-   * 读取 Jellyfin/Emby 歌手专辑
-   * @param config - 已鉴权的主进程服务器配置
-   * @param artistId - 服务端歌手 ID
-   * @returns 歌手专辑
-   */
   async getArtistAlbums(config, artistId) {
     const items = await fetchUserItems(config, {
       AlbumArtistIds: artistId,
@@ -364,12 +258,6 @@ export const jellyfinAdapter: StreamingAdapter = {
     return items.map((item) => toAlbum(config, item));
   },
 
-  /**
-   * 读取 Jellyfin/Emby 歌手歌曲
-   * @param config - 已鉴权的主进程服务器配置
-   * @param artistId - 服务端歌手 ID
-   * @returns 歌手歌曲
-   */
   async getArtistSongs(config, artistId) {
     const items = await fetchUserItems(config, {
       ArtistIds: artistId,
@@ -381,13 +269,6 @@ export const jellyfinAdapter: StreamingAdapter = {
     return items.map((item) => toTrack(config, item));
   },
 
-  /**
-   * 生成 Jellyfin/Emby 播放地址
-   * @param config - 已鉴权的主进程服务器配置
-   * @param trackId - 服务端歌曲 ID
-   * @param playSessionId - 播放会话 ID
-   * @returns 播放地址
-   */
   async getStreamUrl(config, trackId, playSessionId) {
     const userId = requireUserId(config);
     const params = new URLSearchParams({
@@ -406,12 +287,6 @@ export const jellyfinAdapter: StreamingAdapter = {
     return `${config.url.replace(/\/+$/, "")}/Audio/${trackId}/stream?${params.toString()}`;
   },
 
-  /**
-   * 读取 Jellyfin/Emby 歌词
-   * @param config - 已鉴权的主进程服务器配置
-   * @param trackId - 服务端歌曲 ID
-   * @returns 原始歌词文本
-   */
   async getLyrics(config, trackId) {
     try {
       const result = await callApi<{
@@ -442,13 +317,6 @@ export const jellyfinAdapter: StreamingAdapter = {
     }
   },
 
-  /**
-   * 生成 Jellyfin/Emby 真实封面地址
-   * @param config - 已鉴权的主进程服务器配置
-   * @param coverId - 服务端媒体 ID
-   * @param size - 目标尺寸
-   * @returns 真实封面地址
-   */
   async getCoverUrl(config, coverId, size) {
     const params = new URLSearchParams({ api_key: config.accessToken!, maxHeight: String(size) });
     return `${config.url.replace(/\/+$/, "")}/Items/${coverId}/Images/Primary?${params.toString()}`;

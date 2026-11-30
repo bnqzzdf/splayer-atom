@@ -9,27 +9,15 @@ import { usePlatformAccount } from "@/composables/usePlatformAccount";
 import { getPlatformAccountAdapter } from "@/apis/login/platform";
 import type { Platform } from "@shared/types/platform";
 
-/**
- * 在线平台账号行。
- *
- * 两种形态：
- * - 托管式（Qobuz / TIDAL）：登录态由 Core 的 provider session 投影，弹窗内做网页/设备授权。
- * - 账号式（网易云 / QM / KG）：adapter 提供 profile / Cookie / 扫码，扫码走 Core 的 login_qr_* 模块。
- */
 const props = defineProps<{ platform: Platform }>();
 
 const { t } = useI18n();
 const providerSessions = useProviderSessionsStore();
 
 const isStreaming = computed(() => props.platform === "qobuz" || props.platform === "tidal");
-/**
- * 账号式平台：登录态是自己去查 profile 得到的（扫码 / Cookie），
- * 与托管式的 provider session 投影不是一回事。
- */
 const ACCOUNT_PLATFORMS: ReadonlySet<Platform> = new Set<Platform>(["netease", "qqmusic", "kugou"]);
 const isAccount = computed(() => ACCOUNT_PLATFORMS.has(props.platform));
 
-/** adapter 注册表当前覆盖全部五个托管平台。 */
 const adapter = computed(() =>
   isAccount.value ? getPlatformAccountAdapter(props.platform) : null,
 );
@@ -53,17 +41,9 @@ const refreshSession = async (): Promise<void> => {
   }
 };
 
-/** ---------- 托管式（Qobuz / TIDAL） ---------- */
 const dialogOpen = ref(false);
 const disconnecting = ref(false);
 
-/**
- * 断开托管式平台（Qobuz / TIDAL）。
- *
- * 这里**不**等 `refreshSession()` 再复位按钮：会话投影由 Core 主动推送
- * （providerSessions 事件，store 已订阅），`getSessions` 只是兜底核对。
- * 之前把这次多余的往返放在关键路径上，网络一慢按钮就一直转圈。
- */
 const disconnect = async (): Promise<void> => {
   if (disconnecting.value) return;
   disconnecting.value = true;

@@ -3,18 +3,11 @@ import type { Collection } from "@/types/collection";
 import { useUserStore } from "@/stores/user";
 import { toast } from "@/composables/useToast";
 
-/**
- * 通用收藏 / 取消收藏
- *
- * 当前支持：netease playlist / album
- * 待接入：netease radio
- */
 export const useCollectionSubscribe = (collection: Ref<Collection | null>) => {
   const { t } = useI18n();
   const userStore = useUserStore();
   const busy = ref(false);
 
-  /** 当前是否已收藏 */
   const isSubscribed = computed(() => {
     const current = collection.value;
     if (!current || current.source !== "netease") return false;
@@ -27,7 +20,6 @@ export const useCollectionSubscribe = (collection: Ref<Collection | null>) => {
     return false;
   });
 
-  /** 是否显示收藏按钮：仅 netease，且不是自建（自建无法再"收藏"） */
   const available = computed(() => {
     const current = collection.value;
     if (!current || current.source !== "netease") return false;
@@ -38,7 +30,6 @@ export const useCollectionSubscribe = (collection: Ref<Collection | null>) => {
     return false;
   });
 
-  /** 切换收藏状态 */
   const toggle = async (): Promise<void> => {
     const current = collection.value;
     if (!current || busy.value || !available.value) return;

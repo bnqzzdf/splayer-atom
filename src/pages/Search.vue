@@ -33,12 +33,9 @@ const TAB_KEYS: readonly TabKey[] = ["songs", "albums", "artists", "playlists"];
 
 const PAGE_SIZE = 50;
 
-/** 当前生效的 tab */
 const activeTab = ref<TabKey>("songs");
 
-/** 当前生效的关键词 */
 const keyword = ref("");
-/** Web Control 默认优先搜索 Core 本地曲库。 */
 const searchSource = ref<SearchSource>("local");
 
 const tabs = computed(() => {
@@ -52,7 +49,6 @@ const tabs = computed(() => {
   return items;
 });
 
-/** 搜索来源仅包含 Core 支持且已登录的平台。 */
 const isSearchPlatformAvailable = (platform: Platform): boolean =>
   coreCapabilities.supportsPlatform(platform) && providerSessions.isAuthenticated(platform);
 
@@ -70,7 +66,6 @@ const platformTabs = computed(() => {
 watch(
   [searchSource, platformTabs],
   ([source, availableTabs]) => {
-    // 当前来源退出登录或被移除后切回本地，由现有来源切换逻辑清空旧结果。
     if (!availableTabs.some((tab) => tab.key === source)) searchSource.value = "local";
   },
   { immediate: true },
@@ -102,10 +97,8 @@ const states = reactive({
 });
 
 const error = ref("");
-/** 关键词或平台切换时递增，丢弃仍在途中的旧平台搜索结果。 */
 let searchGeneration = 0;
 
-/** 派发到 apis 层的统一调用 */
 const fetchers = {
   songs: searchSongs,
   albums: searchAlbums,
@@ -113,11 +106,6 @@ const fetchers = {
   playlists: searchPlaylists,
 } as const;
 
-/**
- * 拉取指定 tab
- * @param tab - 要拉取的 tab
- * @param append - 是否追加下一页
- */
 const fetchTab = async (tab: TabKey, append: boolean): Promise<void> => {
   if (!keyword.value) return;
   const state = states[tab];
@@ -259,7 +247,6 @@ let lastLoadedKeyword = "";
 let lastLoadedSource = searchSource.value;
 let lastLoadedStreamingServerId = streaming.activeServerId;
 
-/** 仅在当前处于搜索路由时同步路由参数，避免离开到其他页面时因 query 为空而误清空状态 */
 const syncFromRoute = (): void => {
   if (route.name !== "search") return;
   const q = typeof route.query.q === "string" ? route.query.q.trim() : "";
@@ -314,24 +301,20 @@ const onPlatformSwitch = (key: string): void => {
   searchSource.value = platform;
 };
 
-/** 失败后重试加载当前 tab */
 const onRetry = (): void => {
   error.value = "";
   fetchTab(activeTab.value, false);
 };
 
-/** 滚动触底加载下一页 */
 const onReachBottom = (tab: TabKey): void => {
   fetchTab(tab, true);
 };
 
-/** 当前 tab 首屏加载中 */
 const isInitialLoading = computed(() => {
   const state = states[activeTab.value];
   return state.loading && !state.loaded;
 });
 
-/** 当前 tab 已加载且为空 */
 const isEmptyResult = computed(() => {
   const state = states[activeTab.value];
   return state.loaded && state.items.length === 0;
@@ -354,12 +337,6 @@ const isAuthError = computed(() => {
 const loginDialogOpen = ref(false);
 const loginDialogTab = ref<Platform>("netease");
 
-/**
- * 打开统一登录弹窗，落在当前搜索平台那一页。
- *
- * 以前 QM/KG 只能跳去设置面板、网易只能弹自己的弹窗，搜索页因此要按平台分流；
- * 现在一个弹窗覆盖五个平台，这里只把当前平台当默认页签传进去。
- */
 const openLoginModal = (): void => {
   loginDialogTab.value = status.searchPlatform;
   loginDialogOpen.value = true;
@@ -367,7 +344,6 @@ const openLoginModal = (): void => {
 
 const onLoginDialogClose = (open: boolean): void => {
   if (!open) {
-    // 登录完成后重试加载
     onRetry();
   }
 };
@@ -375,7 +351,7 @@ const onLoginDialogClose = (open: boolean): void => {
 
 <template>
   <div class="flex flex-col h-full">
-    <!-- 顶栏 -->
+
     <div class="shrink-0 px-5 pb-2">
       <div class="mt-2 mb-4 flex flex-col sm:flex-row sm:items-end justify-between gap-3 sm:gap-4">
         <h1 class="min-w-0 flex items-baseline pr-3">
@@ -389,7 +365,7 @@ const onLoginDialogClose = (open: boolean): void => {
             {{ t("search.titleSuffix") }}
           </span>
         </h1>
-        <!-- 平台切换 -->
+
         <div
           class="w-full sm:w-auto shrink-0 max-w-full overflow-x-auto"
           :class="streaming.activeServer ? 'sm:w-104' : 'sm:w-64'"
@@ -406,14 +382,14 @@ const onLoginDialogClose = (open: boolean): void => {
       </div>
       <STabs :model-value="activeTab" :tabs="tabs" @update:model-value="onTabSwitch" />
     </div>
-    <!-- 空关键词 -->
+
     <div v-if="!keyword" class="flex-1 flex items-center justify-center">
       <div class="text-center text-on-surface-variant/60">
         <IconLucideSearch class="size-14 mx-auto mb-4 opacity-30" />
         <div class="text-sm">{{ t("search.emptyKeyword") }}</div>
       </div>
     </div>
-    <!-- 登录提示态 -->
+
     <div v-else-if="isAuthError" class="flex-1 flex items-center justify-center px-6">
       <div class="text-center flex flex-col items-center max-w-sm">
         <div
@@ -443,7 +419,7 @@ const onLoginDialogClose = (open: boolean): void => {
         </div>
       </div>
     </div>
-    <!-- 普通错误态 -->
+
     <div v-else-if="error" class="flex-1 flex items-center justify-center px-6">
       <div class="text-center flex flex-col items-center">
         <div class="text-red-500/85 mb-4">
@@ -464,14 +440,14 @@ const onLoginDialogClose = (open: boolean): void => {
         </SButton>
       </div>
     </div>
-    <!-- 首次加载 -->
+
     <div v-else-if="isInitialLoading" class="flex-1 flex items-center justify-center">
       <div class="text-center text-on-surface-variant/60">
         <SLoading class="text-4xl text-primary/70 mb-4 mx-auto block" />
         <div class="text-sm">{{ t("common.loading") }}</div>
       </div>
     </div>
-    <!-- 无结果 -->
+
     <div v-else-if="isEmptyResult" class="flex-1 flex items-center justify-center">
       <div class="text-center text-on-surface-variant/60">
         <IconLucideSearchX class="size-14 mx-auto mb-4 opacity-30" />
@@ -479,7 +455,7 @@ const onLoginDialogClose = (open: boolean): void => {
         <div class="text-xs opacity-70">{{ t("search.noResultsHint") }}</div>
       </div>
     </div>
-    <!-- 各 tab 内容 -->
+
     <div v-else class="flex-1 min-h-0">
       <SongList
         v-if="activeTab === 'songs'"
@@ -527,7 +503,7 @@ const onLoginDialogClose = (open: boolean): void => {
       />
     </div>
 
-    <!-- 流媒体平台登录弹窗 -->
+
     <StreamingLoginDialog
       v-model:open="loginDialogOpen"
       :tab="loginDialogTab"

@@ -13,9 +13,6 @@ CARGO_HTTP_TIMEOUT=${CARGO_HTTP_TIMEOUT:-600}
 CARGO_HTTP_LOW_SPEED_LIMIT=${CARGO_HTTP_LOW_SPEED_LIMIT:-1}
 CARGO_NET_RETRY=${CARGO_NET_RETRY:-10}
 DOCKER_BIN=${DOCKER_BIN:-docker}
-# 网络模式：镜像构建要联网拉 apt 包与 Node/Rust，容器内还要拉 pnpm/cargo 依赖。
-# BuildKit 默认的 bridge 网络在部分宿主上不可用（Gentoo 上实测报
-# `network bridge not found`），所以默认用 host，可用 ATOM_DEBIAN11_NETWORK 覆盖。
 DOCKER_NETWORK=${ATOM_DEBIAN11_NETWORK:-host}
 DIRETTA_MODE=without
 DIRETTA_MODE_SET=false

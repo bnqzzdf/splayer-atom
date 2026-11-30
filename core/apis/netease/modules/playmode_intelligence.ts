@@ -1,15 +1,3 @@
-/**
- * 心动模式 / 智能播放列表
- *
- * params:
- * - id   种子歌曲 id
- * - pid  歌单 id（通常为「我喜欢的音乐」）
- * - sid  起始歌曲 id，缺省取 id
- *
- * count 字段服务端必传，缺省取 1，否则返回 500。
- *
- * 响应：`{ code, data: [{ songInfo: NeteaseSong, recommended }] }`
- */
 
 import { createOption } from "../core/option";
 import type { NeteaseModule } from "../core/types";

@@ -1,12 +1,3 @@
-/**
- * 插件 host 进程（主进程侧）
- *
- * 单例，拥有唯一的 utilityProcess（托管所有插件 vm 上下文）：
- * - ensureStarted 懒启动并带 epoch（generation），重启自增
- * - loadPlugin/unloadPlugin 控制单个插件，按 pluginId 收发
- * - 心跳监控整个 host；崩溃/卡死 → handleHostCrash → 回调各插件 onHostLost
- * - 陈旧消息守卫：死进程的迟到消息按 generation 丢弃
- */
 
 import type { RuntimePluginHostChild } from "@main/atom/runtime/pluginHost";
 import { spawnRuntimePluginHost } from "@main/atom/runtime/pluginHost";
@@ -28,7 +19,6 @@ import {
 } from "@shared/defaults/plugin-api";
 import { coreLog } from "@main/utils/logger";
 
-/** 单个插件的回调集合（registry 注册） */
 export interface PluginHostCallbacks {
   onReady: (sources: Record<string, SourceCapability>) => void;
   onResult: (requestId: string, ok: boolean, data?: unknown, error?: PluginErrorPayload) => void;
@@ -38,16 +28,13 @@ export interface PluginHostCallbacks {
   onUpdateAvailable: (info: PluginUpdateInfo) => void;
   onSourcesUpdate: (sources: Record<string, SourceCapability>) => void;
   onRegistered?: (reg: PluginRegistration) => void;
-  /** host 进程整体丢失（崩溃/卡死），此插件随之失效，需上层安排整体重启 */
   onHostLost: () => void;
 }
 
-/** loadPlugin 入参（即 loadPlugin 消息去掉 kind） */
 export type PluginLoadSpec = Omit<Extract<SandboxIn, { kind: "loadPlugin" }>, "kind">;
 
 class PluginHost {
   private child: RuntimePluginHostChild | null = null;
-  /** 每次 (re)start 自增；用于丢弃死进程迟到消息 */
   private generation = 0;
   private hostReady = false;
   private startPromise: Promise<void> | null = null;
@@ -58,7 +45,6 @@ class PluginHost {
   private heartbeatMisses = 0;
 
   private readonly callbacks = new Map<string, PluginHostCallbacks>();
-  /** 已 ready 的插件 id（区别于"已登记 callbacks"） */
   private readonly readyPlugins = new Set<string>();
   private readonly pendingLoads = new Map<
     string,
@@ -69,13 +55,11 @@ class PluginHost {
     }
   >();
 
-  /** host 整体丢失时的上层回调（registry 注册，用于安排整体重启） */
   private onHostLostGlobal: (() => void) | null = null;
   setOnHostLost(cb: () => void): void {
     this.onHostLostGlobal = cb;
   }
 
-  /** 懒启动 host 进程，resolve 于 hostReady */
   ensureStarted(): Promise<void> {
     if (this.startPromise) return this.startPromise;
     this.startPromise = new Promise<void>((resolve, reject) => {
@@ -95,7 +79,7 @@ class PluginHost {
       }, PLUGIN_LOAD_TIMEOUT);
 
       child.onMessage((message) => {
-        if (generation !== this.generation) return; // 陈旧进程
+        if (generation !== this.generation) return;
         this.onMessage(message as SandboxOut);
       });
       child.onExit((code) => {
@@ -113,7 +97,6 @@ class PluginHost {
     return this.startPromise;
   }
 
-  /** 加载一个插件，resolve 于其 ready */
   async loadPlugin(
     spec: PluginLoadSpec,
     callbacks: PluginHostCallbacks,
@@ -133,13 +116,11 @@ class PluginHost {
     });
   }
 
-  /** 卸载一个插件（软，host 进程不动） */
   unloadPlugin(pluginId: string): void {
     const pending = this.pendingLoads.get(pluginId);
     if (pending) {
       clearTimeout(pending.timer);
       this.pendingLoads.delete(pluginId);
-      // 在途加载必须 settle，否则 start() 里的 await 永久挂起
       pending.reject(
         Object.assign(new Error("plugin unloaded"), { code: PluginErrorCodes.NOT_READY }),
       );
@@ -183,7 +164,6 @@ class PluginHost {
     this.post({ kind: "settingsUpdate", pluginId, settings });
   }
 
-  /** 关闭 host（应用退出时） */
   shutdown(): void {
     this.generation++;
     this.stopHeartbeat();
@@ -199,7 +179,6 @@ class PluginHost {
       try {
         child.kill();
       } catch {
-        /* ignore */
       }
     }
   }
@@ -230,7 +209,7 @@ class PluginHost {
         return;
       case "ready": {
         const pending = this.pendingLoads.get(msg.pluginId);
-        if (!pending) return; // 迟到/已取消的 ready：丢弃，避免污染 readyPlugins
+        if (!pending) return;
         clearTimeout(pending.timer);
         this.pendingLoads.delete(msg.pluginId);
         this.readyPlugins.add(msg.pluginId);
@@ -271,9 +250,8 @@ class PluginHost {
     }
   }
 
-  /** host 进程整体丢失：清理、通知各插件，由上层安排整体重启 */
   private handleHostCrash(reason: string): void {
-    this.generation++; // 让旧进程后续消息全部失效
+    this.generation++;
     this.stopHeartbeat();
     if (this.startTimer) {
       clearTimeout(this.startTimer);
@@ -287,10 +265,8 @@ class PluginHost {
       try {
         child.kill();
       } catch {
-        /* ignore */
       }
     }
-    // 启动期就崩：reject 启动 promise，让 await ensureStarted 的 loadPlugin 失败
     this.rejectStart?.(
       Object.assign(new Error(`plugin host lost: ${reason}`), {
         code: PluginErrorCodes.WORKER_CRASHED,
@@ -298,7 +274,6 @@ class PluginHost {
     );
     this.resolveStart = null;
     this.rejectStart = null;
-    // 失败所有在途加载
     for (const pending of this.pendingLoads.values()) {
       clearTimeout(pending.timer);
       pending.reject(
@@ -306,7 +281,6 @@ class PluginHost {
       );
     }
     this.pendingLoads.clear();
-    // 通知各插件失效
     const lost = [...this.callbacks.values()];
     this.callbacks.clear();
     this.readyPlugins.clear();
@@ -314,7 +288,6 @@ class PluginHost {
       try {
         cb.onHostLost();
       } catch {
-        /* ignore */
       }
     }
     this.onHostLostGlobal?.();
@@ -334,7 +307,6 @@ class PluginHost {
       try {
         this.child.postMessage({ kind: "ping" } satisfies SandboxIn);
       } catch {
-        /* ignore */
       }
     }, HEARTBEAT_INTERVAL);
   }

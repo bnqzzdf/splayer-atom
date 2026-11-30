@@ -8,7 +8,6 @@ import LyricFormatOrderConfig from "@/components/settings/custom/LyricFormatOrde
 import ExcludeLyricsConfig from "@/components/settings/custom/ExcludeLyricsConfig.vue";
 import IconLucideMic2 from "~icons/lucide/mic-2";
 
-/** 来源偏好选项：auto + Core 当前支持的平台 + self */
 const lyricSourcePreferenceOptions = [
   { value: "auto", labelKey: "settings.lyricSourcePreference.auto" },
   ...SUPPORTED_LYRIC_PLATFORMS.map((platform) => ({
@@ -18,7 +17,6 @@ const lyricSourcePreferenceOptions = [
   { value: "self", labelKey: "settings.lyricSourcePreference.self" },
 ];
 
-/** 当前歌词引擎 */
 const lyricEngine = () => useSettingsStore().lyric.engine;
 
 const lyricCategory: SettingCategory = {

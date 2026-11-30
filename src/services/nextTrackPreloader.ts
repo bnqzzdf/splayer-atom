@@ -1,9 +1,3 @@
-/**
- * 下一首歌曲展示资源预载服务。
- *
- * 播放输入解析、缓存与 Diretta staging 由 Core playbackPreloader 唯一持有；
- * renderer 只利用 Chromium 预热下一首歌词与封面。
- */
 
 import { getNextTrackCandidate } from "@/core/player/candidate";
 import { invalidatePreloadedLyric, preloadLyricForTrack } from "@/services/lyric/preload";
@@ -14,7 +8,6 @@ import * as queue from "@/stores/queue";
 
 let pendingCover: HTMLImageElement | null = null;
 
-/** 提前解码封面图片，仅利用 Chromium 渲染引擎缓存。 */
 const preloadCover = async (url: string): Promise<void> => {
   if (!url) return;
   if (pendingCover) pendingCover.src = "";
@@ -25,13 +18,11 @@ const preloadCover = async (url: string): Promise<void> => {
     image.src = url;
     await image.decode();
   } catch {
-    // 展示资源预热失败不影响播放。
   } finally {
     if (pendingCover === image) pendingCover = null;
   }
 };
 
-/** 作废 renderer 展示资源预载。 */
 const invalidateNextTrackPreload = (): void => {
   if (pendingCover) {
     pendingCover.src = "";
@@ -40,7 +31,6 @@ const invalidateNextTrackPreload = (): void => {
   invalidatePreloadedLyric();
 };
 
-/** 调度下一首歌词与封面预热；播放输入与 Direct staging 始终留在 Core。 */
 export const scheduleNextTrackPreload = (): void => {
   const settings = useSettingsStore();
   if (!settings.system.player.preloadNextTrack) {
@@ -72,7 +62,6 @@ export const scheduleNextTrackPreload = (): void => {
   if (candidate.track.cover) void preloadCover(candidate.track.cover);
 };
 
-/** 安装展示资源预载上下文监听。 */
 export const installNextTrackPreloadWatchers = (): void => {
   const settings = useSettingsStore();
   const status = useStatusStore();

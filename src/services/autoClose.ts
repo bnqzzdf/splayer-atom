@@ -1,8 +1,3 @@
-/**
- * 定时关闭 Control 投影。
- *
- * Core 持有 deadline 与最终 pause/ended 决策；renderer 只刷新倒计时并发送高层 command。
- */
 
 import type { PlaybackAutoCloseSnapshot } from "@shared/types/player";
 import { useStatusStore } from "@/stores/status";
@@ -33,7 +28,6 @@ const startTick = (): void => {
   }
 };
 
-/** 应用 Core session 中的 authoritative auto-close runtime snapshot。 */
 export const applySnapshot = (snapshot?: PlaybackAutoCloseSnapshot): void => {
   const autoClose = useStatusStore().autoClose;
   if (!snapshot) {
@@ -57,7 +51,6 @@ export const applySnapshot = (snapshot?: PlaybackAutoCloseSnapshot): void => {
   else stopTick();
 };
 
-/** 启动或更新 Core 定时关闭。 */
 export const start = (durationMin: number, waitSongEnd: boolean): void => {
   const duration = Math.max(1, Math.round(durationMin));
   void sessionClient.setSessionAutoClose(duration, waitSongEnd).then((result) => {
@@ -65,7 +58,6 @@ export const start = (durationMin: number, waitSongEnd: boolean): void => {
   });
 };
 
-/** 取消 Core 定时关闭。 */
 export const cancel = (): void => {
   void sessionClient.cancelSessionAutoClose().then((result) => {
     if (result.success && result.data) applySnapshot(result.data.autoClose);

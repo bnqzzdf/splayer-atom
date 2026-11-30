@@ -1,7 +1,3 @@
-/**
- * 在线平台 Core API 服务。
- * HTTP Control 与 Core 内部调用复用这里，避免复制 provider 业务逻辑。
- */
 
 import {
   callNetease,
@@ -29,11 +25,9 @@ import type { ApiCallResponse, ApiPlatform, ProviderSessionsSnapshot } from "@sh
 
 let lastSessionProjection = "";
 
-/** 读取 Core 当前持有的 provider session；任何 Control 都只投影这份状态。 */
 export const getProviderSessions = (): ProviderSessionsSnapshot => {
   const qobuz = getQobuzAuthStatus();
   const tidal = getTidalAuthStatus();
-  // QM：uin 与任一登录 key 同时存在才算已登录（与 user_detail 的判定保持一致）。
   const qmUin = getQQMusicUin();
   const qmCookies = getQQMusicCookies();
   const qmAuthenticated =
@@ -46,7 +40,6 @@ export const getProviderSessions = (): ProviderSessionsSnapshot => {
       qmCookies.p_skey ||
       qmCookies.skey,
     );
-  // KG：token + userid 是扫码/或 Cookie 登录后落库的凭据。
   const kgSession = getKugouSession();
   const kgAuthenticated = Boolean(kgSession.token && kgSession.userid);
   return {
@@ -77,7 +70,6 @@ export const getProviderSessions = (): ProviderSessionsSnapshot => {
   };
 };
 
-/** 仅在 session 投影实际变化时广播，避免普通 provider 查询制造事件噪声。 */
 export const publishProviderSessionsIfChanged = (): void => {
   const snapshot = getProviderSessions();
   const serialized = JSON.stringify(snapshot);
@@ -86,7 +78,6 @@ export const publishProviderSessionsIfChanged = (): void => {
   publishCoreControlEvent({ type: "providerSessions", data: snapshot });
 };
 
-/** 各平台的调用器：统一返回 renderer 既有响应结构。 */
 const dispatch = async (
   platform: ApiPlatform,
   name: string,
@@ -98,7 +89,6 @@ const dispatch = async (
         const res = await callNetease(name, params);
         return { status: res.status, body: res.body };
       } catch (error) {
-        // 网易匿名注册偶发首包不带 MUSIC_A；复用原注册接口重试一次，不在 Web 侧伪造 cookie。
         if (
           name !== "register_anonimous" &&
           String(error).includes("netease anonymous registration missing MUSIC_A")
@@ -163,7 +153,6 @@ export const clearProviderSession = async (platform: ApiPlatform): Promise<void>
   publishProviderSessionsIfChanged();
 };
 
-/** 手动写入登录 Cookie / session。 */
 export const setProviderCookie = (
   platform: ApiPlatform,
   raw: string,

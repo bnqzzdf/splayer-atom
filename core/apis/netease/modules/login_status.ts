@@ -1,6 +1,3 @@
-/**
- * 登录状态（当前账号信息）
- */
 
 import { createOption } from "../core/option";
 import type { NeteaseModule } from "../core/types";

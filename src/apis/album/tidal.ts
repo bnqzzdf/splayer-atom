@@ -1,10 +1,3 @@
-/**
- * TIDAL 专辑详情（含曲目列表）
- *
- * 参照 MemoryPlay L10080-10096：
- * TIDAL album_get 只返回元数据，曲目列表需单独调用 album_getTracks。
- * 两者并行请求后合并。
- */
 
 import type { Album, Track } from "@shared/types/player";
 import { tidalCall } from "@/apis/tidal";
@@ -36,11 +29,6 @@ const fetchAlbumTracks = async (
   return tracks;
 };
 
-/**
- * 拉取专辑：元数据 + 全部曲目
- * 参照 MemoryPlay: Promise.all([tidalGetAlbum(id), tidalGetAlbumTracks(id)])
- * @param albumId 专辑 id
- */
 export const fetchAlbum = async (
   albumId: string,
 ): Promise<{ album: Album; tracks: Track[]; description?: string } | null> => {

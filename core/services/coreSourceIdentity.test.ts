@@ -15,7 +15,6 @@ import {
 const SHA = "ce1f8bcba9ed115a8212c40b9ae7f3e596bfa989";
 const REPO_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
-/** 建一个不含 .git 的临时目录，模拟解压后的源码交付包。 */
 const makePackageDir = (sourceCommit?: string): string => {
   const dir = mkdtempSync(path.join(tmpdir(), "atom-pkg-"));
   if (sourceCommit !== undefined) {
@@ -26,7 +25,6 @@ const makePackageDir = (sourceCommit?: string): string => {
 
 const ENV_KEYS = ["ATOM_COMMIT", "ATOM_COMMIT_DIRTY", "ATOM_COMMIT_DATE"] as const;
 
-/** 临时改写身份相关环境变量，结束后无条件还原。 */
 const withEnv = (
   values: Partial<Record<(typeof ENV_KEYS)[number], string>>,
   run: () => void,
@@ -56,13 +54,6 @@ const withPackageDir = (sourceCommit: string | undefined, run: (dir: string) => 
   }
 };
 
-/**
- * 建一个临时 git 仓库，用来验证「已发布」判定。
- *
- * `remoteUrl` 给网络地址时顺带登记一个远端跟踪分支（模拟已推送）；
- * 给本地路径时只留本地分支，正是历史上「构建机锚定本地参考仓库」的形态。
- * `null` 表示不配远端。
- */
 const makeGitRepo = (remoteUrl: string | null): string => {
   const dir = mkdtempSync(path.join(tmpdir(), "atom-git-"));
   const git = (...gitArgs: string[]): string => {
@@ -101,7 +92,6 @@ test("SOURCE_COMMIT 文件支持 key=value 与裸 SHA 两种写法", () => {
   assert.deepEqual(parseSourceCommitFile(`${SHA}\n`), { commit: SHA, dirty: false });
   assert.equal(parseSourceCommitFile(`commit=${SHA}\ndirty=true\n`)?.dirty, true);
 
-  // 拒绝不像 commit 的内容，避免把垃圾写进 runtime.json
   assert.equal(parseSourceCommitFile("not-a-sha\n"), null);
   assert.equal(parseSourceCommitFile(""), null);
   assert.equal(parseSourceCommitFile("# 只有注释\n"), null);
@@ -156,7 +146,6 @@ test("三条来源都不可用时返回 null，由调用方报错而不是编造
     withEnv({}, () => {
       assert.equal(resolveSourceIdentity(dir), null);
     });
-    // 环境变量存在但不像 commit 时同样不能采信
     withEnv({ ATOM_COMMIT: "  not-a-sha  " }, () => {
       assert.equal(resolveSourceIdentity(dir), null);
     });
@@ -193,8 +182,6 @@ test("已发布判定：网络远端不包含本地新提交时判为未发布",
 });
 
 test("已发布判定：本地路径的参考仓库不算已发布（历史事故的形态）", () => {
-  // build-from-pkg.sh 曾把工作树锚定到 /root/... 这样的本地仓库，
-  // 产物因此带上了一个远端查不到的提交；本地路径远端必须判为未发布。
   withGitRepo("/root/splayer-atom-dev/splayer-atom-dev", (dir) => {
     const identity = resolveSourceIdentity(dir);
     assert.equal(identity?.origin, "git");
@@ -214,7 +201,6 @@ test("已发布判定：没有远端跟踪分支的仓库不算已发布", () =>
 test("SOURCE_COMMIT 的 remote/published 决定已发布状态", () => {
   const declared = (remote: string): string => `commit=${SHA}\npublished=true\nremote=${remote}\n`;
 
-  // 声明了网络远端：交付包能自证提交来源
   withPackageDir(declared("https://github.com/bnqzzdf/splayer-atom.git"), (dir) => {
     withEnv({}, () => assert.equal(resolveSourceIdentity(dir)?.published, true));
   });
@@ -222,12 +208,10 @@ test("SOURCE_COMMIT 的 remote/published 决定已发布状态", () => {
     withEnv({}, () => assert.equal(resolveSourceIdentity(dir)?.published, true));
   });
 
-  // 声明 published=true 但 remote 只是本地路径：一律按未发布处理
   withPackageDir(declared("/root/splayer-atom-dev/splayer-atom-dev"), (dir) => {
     withEnv({}, () => assert.equal(resolveSourceIdentity(dir)?.published, false));
   });
 
-  // 根本没声明：判不出来，交给发布构建拒绝，不要默认成已发布
   withPackageDir(`commit=${SHA}\ndirty=false\n`, (dir) => {
     withEnv({}, () => assert.equal(resolveSourceIdentity(dir)?.published, undefined));
   });
@@ -241,7 +225,6 @@ test("SOURCE_COMMIT 解析：未声明 published 时该字段留空", () => {
   );
   assert.equal(parseSourceCommitFile(`commit=${SHA}\npublished=false\n`)?.published, false);
   assert.equal(parseSourceCommitFile(`commit=${SHA}\n`)?.published, undefined);
-  // 只有裸 SHA 的旧包仍能解析，只是判不出发布状态
   assert.deepEqual(parseSourceCommitFile(`${SHA}\n`), { commit: SHA, dirty: false });
 });
 
@@ -256,14 +239,12 @@ test("SOURCE_COMMIT 渲染与解析往返一致，且渲染结果自证为已发
   };
   const text = renderSourceCommitFile(identity);
 
-  // 写入端渲染出来的文件，解析端必须还原出同一份身份
   assert.deepEqual(parseSourceCommitFile(text), {
     commit: SHA,
     dirty: false,
     date: "2026-09-24T10:25:05+08:00",
     published: true,
   });
-  // 而且构建端要判定它为已发布——否则交付包会被自己的身份文件挡住
   withPackageDir(text, (dir) => {
     withEnv({}, () => {
       const resolved = resolveSourceIdentity(dir);
@@ -273,7 +254,6 @@ test("SOURCE_COMMIT 渲染与解析往返一致，且渲染结果自证为已发
     });
   });
 
-  // 没有网络远端时拒绝生成，而不是写一个校验端不认的包
   const { remote: _remote, ...withoutRemote } = identity;
   assert.throws(() => renderSourceCommitFile(withoutRemote), /需要网络远端地址/);
   assert.throws(

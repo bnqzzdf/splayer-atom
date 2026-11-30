@@ -1,6 +1,3 @@
-/**
- * 获取二维码登录 unikey
- */
 
 import { createOption } from "../core/option";
 import type { NeteaseModule } from "../core/types";

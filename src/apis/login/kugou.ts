@@ -1,9 +1,3 @@
-/**
- * KG（酷狗音乐）账号适配器
- *
- * 后端实现位于 core/apis/kugou；扫码成功后由 Core 写入 account_sessions，
- * 登录态通过 /providers/sessions 投影回渲染层。
- */
 
 import type { PlatformProfile } from "@shared/types/platform";
 import { kugouCall } from "@/apis/kugou";
@@ -29,7 +23,6 @@ interface KgQrCheckResponse {
   avatarUrl?: string;
 }
 
-/** KG 扫码登录适配器（后端 login_qr_key 返回的是待渲染的 URL 内容） */
 export const kugouQrLoginAdapter: QrLoginAdapter = {
   create: async () => {
     const res = await kugouCall<KgQrKeyResponse>("login_qr_key");
@@ -38,7 +31,6 @@ export const kugouQrLoginAdapter: QrLoginAdapter = {
   },
   check: async (key: string) => {
     const res = await kugouCall<KgQrCheckResponse>("login_qr_check", { key });
-    // KG 状态语义：4 = 已确认（成功后端已落库 token/userid）。
     const state: QrLoginState =
       res.status === 0
         ? "expired"
@@ -51,10 +43,6 @@ export const kugouQrLoginAdapter: QrLoginAdapter = {
   },
 };
 
-/**
- * 获取当前 KG 登录状态与用户资料
- * @returns 已登录返回 profile，未登录返回 null
- */
 export const fetchKugouLoginStatus = async (): Promise<PlatformProfile | null> => {
   try {
     const data = await kugouCall<KgUserDetailResponse>("user_detail");
@@ -66,12 +54,10 @@ export const fetchKugouLoginStatus = async (): Promise<PlatformProfile | null> =
   }
 };
 
-/** 清除 KG 登录会话（登出，保留设备标识） */
 export const logoutKugou = async (): Promise<void> => {
   await providerClient.clearSession("kugou");
 };
 
-/** 手动设置 KG Cookie */
 export const setKugouCookie = async (cookieString: string): Promise<boolean> => {
   const res = await providerClient.setCookie("kugou", cookieString);
   return res.ok;

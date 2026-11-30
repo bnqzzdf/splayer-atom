@@ -108,7 +108,6 @@ const normalizeBaseUrl = (raw: string): string => {
   return url.origin;
 };
 
-/** 解析硬件验收 CLI；所有会改变播放/输出状态的动作都要求显式参数。 */
 export const parseHardwareReleaseArgs = (args: string[]): HardwareReleaseOptions => {
   const options: HardwareReleaseOptions = {
     baseUrl: DEFAULT_BASE_URL,
@@ -152,7 +151,6 @@ export const parseHardwareReleaseArgs = (args: string[]): HardwareReleaseOptions
   return options;
 };
 
-/** 只保留验收需要的 canonical Track 元数据，排除路径、封面和可播放 URL。 */
 export const sanitizeTrack = (track: Track): SanitizedTrack => ({
   id: track.id,
   source: track.source,
@@ -234,11 +232,6 @@ const sessionFingerprint = (session: PlaybackSessionSnapshot): string =>
 const wait = (durationMs: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, durationMs));
 
-/**
- * 采集结构化硬件发布诊断；默认只读，动作失败不会通过修改 settings/database/session 绕过。
- * @param options - 已校验的 CLI 选项。
- * @returns 脱敏诊断报告。
- */
 export const collectHardwareReleaseDiagnostic = async (
   options: HardwareReleaseOptions,
 ): Promise<HardwareReleaseReport> => {

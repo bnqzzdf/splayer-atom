@@ -8,17 +8,11 @@ import {
 type SRadioSize = GroupSize;
 
 export interface SRadioProps {
-  /** 选中状态（语义优先） */
   checked?: boolean;
-  /** 兼容默认 v-model（不推荐） */
   modelValue?: GroupValue | null;
-  /** 当前项值 */
   value?: GroupValue;
-  /** 禁用状态 */
   disabled?: boolean;
-  /** 尺寸 */
   size?: SRadioSize;
-  /** 文本标签（也可用默认插槽） */
   label?: string;
 }
 
@@ -32,9 +26,7 @@ const props = withDefaults(defineProps<SRadioProps>(), {
 });
 
 const emit = defineEmits<{
-  /** 语义事件：单项点击选中 */
   change: [value: GroupValue];
-  /** 兼容默认 v-model（不推荐） */
   "update:modelValue": [value: GroupValue];
 }>();
 

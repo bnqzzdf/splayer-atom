@@ -1,13 +1,7 @@
-/**
- * 歌词引擎 seek 后行位置回归测试
- *
- * 模拟快速长距离拖动进度条，检验所有行最终是否严格顺序排布（无重叠 / 残留伪影）
- */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { LyricRenderer } from "./index";
 import type { LyricLine } from "@shared/types/lyrics";
 
-/** 手动步进的 rAF 队列 */
 let rafQueue: { id: number; cb: (t: number) => void }[] = [];
 let rafNextId = 0;
 let frameClock = 0;
@@ -50,11 +44,6 @@ const createContainer = () => {
 const VIEW_HEIGHT = 800;
 const LINE_HEIGHT = 40;
 
-/**
- * 校验视口内无残留伪影：
- * - 可见行之间不重叠
- * - 可见行的 DOM 位置必须与弹簧当前位置一致（未同步的行必须已被移出视口）
- */
 const expectNoVisibleGhost = (renderer: LyricRenderer) => {
   const engine = renderer as unknown as {
     lineElements: HTMLDivElement[];
@@ -115,7 +104,6 @@ describe("歌词引擎 seek 后布局", () => {
     const renderer = new LyricRenderer(container, { playing: true });
     renderer.setLyrics(makeLines(400));
 
-    // 正常播放一段时间，让入场动画与首行激活完成
     let time = 0;
     for (let i = 0; i < 600; i++) {
       time += 30;
@@ -123,7 +111,6 @@ describe("歌词引擎 seek 后布局", () => {
       stepFrame();
     }
 
-    // 快速长距离拖动：每帧跨越约 200 行（600s）
     for (let jump = 0; jump < 2; jump++) {
       time += 600000;
       renderer.setCurrentTime(time);
@@ -170,7 +157,6 @@ describe("歌词引擎 seek 后布局", () => {
       stepFrame();
     }
 
-    // 每帧 1500ms，低于 2000ms 的 seek 阈值，走激活/停用路径
     for (let i = 0; i < 40; i++) {
       time += 1500;
       renderer.setCurrentTime(time);

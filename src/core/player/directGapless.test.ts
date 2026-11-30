@@ -52,7 +52,8 @@ test("Direct gapless boundary is committed exclusively by Core", () => {
 });
 
 test("Direct staging respects Core playback semantics before handing audio to native", () => {
-  assert.match(preloaderSource, /renderer 只利用 Chromium 预热下一首歌词与封面/);
+  assert.match(preloaderSource, /preloadLyricForTrack\(candidate\.track\)/);
+  assert.match(preloaderSource, /preloadCover\(candidate\.track\.cover\)/);
   assert.doesNotMatch(
     preloaderSource,
     /stageDirectNext|cancelDirectNext|directGeneration|materializeDirectInput/,

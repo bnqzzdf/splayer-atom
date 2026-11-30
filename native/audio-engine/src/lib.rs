@@ -1,8 +1,3 @@
-//! 垫片（shim）：仅保留 NAPI 绑定入口，实现整体委托给 audio-engine-core。
-//!
-//! 通过把 core 的模块 re-export 到 crate 根，bindings 代码中的 `crate::`
-//! 路径无需修改即可解析到 core 实现，从而与上游 audio-engine 的绑定层
-//! 保持逐字一致，便于后续同步。
 
 mod atom_media_extract;
 mod bindings;

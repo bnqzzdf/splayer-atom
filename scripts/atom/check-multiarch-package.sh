@@ -1,5 +1,4 @@
 #!/bin/sh
-# 多架构发布包闸门：包名/架构/变体/ELF/Node/sqlite/runtime.json/SHA256SUMS 自洽。
 set -eu
 export LC_ALL=C LANG=C
 

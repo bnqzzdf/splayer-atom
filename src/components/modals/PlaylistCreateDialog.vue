@@ -6,14 +6,11 @@ import { toast } from "@/composables/useToast";
 
 const props = defineProps<{
   open: boolean;
-  /** 默认新建类型 */
   mode: ContentScope;
-  /** 预填歌单名 */
   initialName?: string;
 }>();
 const emit = defineEmits<{
   "update:open": [value: boolean];
-  /** 新建成功：歌单 id + 实际类型 */
   created: [playlistId: string, scope: ContentScope];
 }>();
 

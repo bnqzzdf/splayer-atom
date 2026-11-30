@@ -1,10 +1,3 @@
-/**
- * 删除歌单
- *
- * params:
- * - id  歌单 id（单个）
- * 响应：`{ code }`
- */
 
 import { createOption } from "../core/option";
 import type { NeteaseModule } from "../core/types";

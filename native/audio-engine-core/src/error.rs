@@ -1,6 +1,3 @@
-//! NAPI 边界错误分类。
-//!
-//! 分类只读取显式业务标记和稳定的错误类型，不依赖第三方错误文案。
 
 use std::io::ErrorKind;
 
@@ -8,7 +5,6 @@ use ffmpeg_audio::error::HttpError;
 use ffmpeg_audio::AudioError;
 use thiserror::Error;
 
-/// 原生层内部使用的稳定错误类别
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AudioErrorKind {
     NetworkUnreachable,
@@ -19,14 +15,12 @@ pub enum AudioErrorKind {
     Other,
 }
 
-/// 附加在 anyhow 错误链中的显式业务分类
 #[derive(Error, Debug)]
 #[error("audio error kind: {kind:?}")]
 struct AudioErrorContext {
     kind: AudioErrorKind,
 }
 
-/// 为 anyhow 结果附加稳定业务分类
 pub trait AudioResultExt<T> {
     fn with_audio_kind(self, kind: AudioErrorKind) -> anyhow::Result<T>;
 }
@@ -37,7 +31,6 @@ impl<T> AudioResultExt<T> for anyhow::Result<T> {
     }
 }
 
-/// 暴露给 JS 侧的错误分类
 #[derive(Error, Debug)]
 pub enum AudioEngineError {
     #[error("network unreachable: {0}")]
@@ -60,7 +53,6 @@ pub enum AudioEngineError {
 }
 
 impl AudioEngineError {
-    /// 错误码，给 JS 侧用于分支判断
     pub fn code(&self) -> &'static str {
         match self {
             Self::NetworkUnreachable(_) => "NetworkUnreachable",
@@ -72,7 +64,6 @@ impl AudioEngineError {
         }
     }
 
-    /// 从显式标记或错误源类型取得稳定分类
     pub fn classify(error: &anyhow::Error) -> Self {
         let kind = error
             .downcast_ref::<AudioErrorContext>()
@@ -96,8 +87,6 @@ impl AudioEngineError {
                 | ErrorKind::ConnectionAborted
                 | ErrorKind::NotConnected
                 | ErrorKind::AddrNotAvailable => AudioErrorKind::NetworkUnreachable,
-                // 裸 BrokenPipe 多为本地文件读取中断，属于数据源故障；
-                // 设备流错误会由输出模块边界显式标记为 Device，不会落入这里
                 ErrorKind::BrokenPipe => AudioErrorKind::DecodeFailed,
                 _ => return None,
             });
@@ -128,7 +117,6 @@ impl AudioEngineError {
                 | ErrorKind::ConnectionAborted
                 | ErrorKind::NotConnected
                 | ErrorKind::AddrNotAvailable => AudioErrorKind::NetworkUnreachable,
-                // 与裸 io::Error 同理由：BrokenPipe 归为数据源故障，设备错误不走此路径
                 ErrorKind::BrokenPipe => AudioErrorKind::DecodeFailed,
                 _ => AudioErrorKind::DecodeFailed,
             },

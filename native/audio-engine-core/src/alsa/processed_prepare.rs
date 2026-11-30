@@ -22,7 +22,6 @@ impl OutputLimiter {
         Self { gain: 1.0 }
     }
 
-    /// 最终增益之后，按完整多声道 frame 做削波保护。
     fn process(&mut self, samples: &mut [f32], channels: u16) {
         let channels = usize::from(channels);
         debug_assert!(channels > 0 && samples.len().is_multiple_of(channels));
@@ -70,7 +69,6 @@ fn apply_final_processing(
     }
 }
 
-/// 在 DSP 生产线程准备最终字节，ALSA writer 只接收和提交已备块。
 pub fn prepare_chunk(
     mut chunk: AudioChunk,
     shared: &Shared,
@@ -78,7 +76,6 @@ pub fn prepare_chunk(
     limiter: &mut OutputLimiter,
 ) -> Result<PreparedPcmChunk> {
     if chunk.track_boundary.is_some() {
-        // staged 曲目沿用同一 writer，但下一首不能继承上一首的限幅历史。
         limiter.reset();
     }
     let channels = usize::from(shared.channels());

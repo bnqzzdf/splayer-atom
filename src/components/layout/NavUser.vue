@@ -12,23 +12,15 @@ const { t } = useI18n();
 const router = useRouter();
 const user = useUserStore();
 
-/**
- * 统一登录弹窗。
- *
- * 这个按钮以前只弹网易登录（LoginDialog），其他平台散在搜索页、平台页、设置里；
- * 现在一律走同一个带平台页签的弹窗——不传 tab，弹窗自己落到第一个未登录的平台。
- */
 const loginOpen = ref(false);
 const popoverOpen = ref(false);
 
-/** 启动时同步登录状态 */
 onMounted(() => {
   void user.fetchStatus();
 });
 
 const isVip = computed(() => !!user.profile?.vipType && user.profile.vipType !== 0);
 
-/** 收藏计数 */
 const stats = computed(() => [
   {
     key: "playlist" as const,
@@ -56,16 +48,11 @@ const onTriggerClick = (): void => {
   if (!user.isLoggedIn) loginOpen.value = true;
 };
 
-/** 已登录时也能从这里进统一弹窗：连接别的平台、或重新走一遍某个平台的登录 */
 const openPlatformLogin = (): void => {
   popoverOpen.value = false;
   loginOpen.value = true;
 };
 
-/**
- * 关窗后复核网易账号态：弹窗可能刚把网易登进来或退出去，
- * 头像栏要在它关掉的那一刻就变成对应形态（图标按钮 ↔ 账号气泡）。
- */
 const onLoginDialogClose = async (open: boolean): Promise<void> => {
   if (open) return;
   await user.fetchStatus().catch(() => {});
@@ -149,7 +136,7 @@ const handleLogout = async (): Promise<void> => {
         {{ user.profile.signature }}
       </span>
       <SDivider class="w-full" />
-      <!-- 收藏计数 -->
+
       <div class="w-full flex items-stretch justify-around gap-1">
         <div
           v-for="item in stats"

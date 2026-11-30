@@ -207,8 +207,6 @@ fn configure_candidate(
     })
 }
 
-/// 输入是 MSB-first logical DSD，且已按目标 word 宽度做 channel grouping。
-/// BE/U8 可直接发送；LE 只反转每声道 word 内的字节顺序，不反转 byte 内 bit。
 pub fn pack_grouped_msb_dsd(
     input: &[u8],
     channels: u16,

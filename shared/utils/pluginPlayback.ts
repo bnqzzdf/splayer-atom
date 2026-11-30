@@ -8,14 +8,9 @@ const PLATFORM_TO_PLUGIN_SOURCE: Partial<Record<Platform, string>> = {
   kugou: "kg",
 };
 
-/** 上游插件协议沿用的在线平台 source key；Atom 不在这里扩展新 provider。 */
 export const pluginPlaybackSource = (source: TrackSource): string | null =>
   PLATFORM_TO_PLUGIN_SOURCE[source as Platform] ?? null;
 
-/**
- * 把 canonical Track 映射成现有 musicUrl 插件协议所需的兼容对象。
- * 字段保持与 upstream renderer resolver 一致，供下载兼容与 Core playback 共用。
- */
 export const buildPluginPlaybackMusicInfo = (
   track: Track,
   pluginSource: string,

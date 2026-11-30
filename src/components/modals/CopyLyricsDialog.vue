@@ -15,16 +15,12 @@ const media = useMediaStore();
 const theme = useThemeStore();
 const { copy } = useCopyText();
 
-/** 复制内容过滤项 */
 type CopyFilter = "translation" | "romaji" | "emptyLine" | "songName" | "artist";
 
-/** 选中的过滤项（默认开启翻译/音译/歌名/歌手，空行默认关闭） */
 const selectedFilters = ref<CopyFilter[]>(["translation", "romaji", "songName", "artist"]);
 
-/** 选中的歌词行索引 */
 const selectedLines = ref<number[]>([]);
 
-/** 展示用歌词行 */
 const displayLyrics = computed(() =>
   media.parsedLyric
     .filter((line) => !line.isBG)
@@ -40,7 +36,6 @@ const displayLyrics = computed(() =>
 const showTranslation = computed(() => selectedFilters.value.includes("translation"));
 const showRomaji = computed(() => selectedFilters.value.includes("romaji"));
 
-/** 歌名 / 歌手后缀 */
 const suffix = computed(() => {
   const withSongName = selectedFilters.value.includes("songName");
   const withArtist = selectedFilters.value.includes("artist");
@@ -53,14 +48,12 @@ const suffix = computed(() => {
   return `—— ${artistName}`;
 });
 
-/** 已选行集合，加速勾选判断 */
 const pickedSet = computed(() => new Set(selectedLines.value));
 
 const isAllSelected = computed(
   () => displayLyrics.value.length > 0 && selectedLines.value.length === displayLyrics.value.length,
 );
 
-/** 打开时默认全选 */
 watch(
   () => props.open,
   (open) => {
@@ -68,7 +61,6 @@ watch(
   },
 );
 
-/** 勾选 / 取消某一行 */
 const toggleLine = (index: number, checked: boolean): void => {
   if (!checked) {
     selectedLines.value = selectedLines.value.filter((item) => item !== index);
@@ -81,7 +73,6 @@ const toggleSelectAll = (): void => {
   selectedLines.value = isAllSelected.value ? [] : displayLyrics.value.map((line) => line.index);
 };
 
-/** 反选 */
 const invertSelection = (): void => {
   const picked = pickedSet.value;
   selectedLines.value = displayLyrics.value
@@ -89,7 +80,6 @@ const invertSelection = (): void => {
     .filter((index) => !picked.has(index));
 };
 
-/** 复制歌词 */
 const handleCopy = async (): Promise<void> => {
   const separator = selectedFilters.value.includes("emptyLine") ? "\n\n" : "\n";
   let content = displayLyrics.value
@@ -110,16 +100,13 @@ const handleCopy = async (): Promise<void> => {
   await copy(content);
 };
 
-/** 复制歌词原文 */
 const handleCopyRaw = async (): Promise<void> => {
   const content = media.lyricContent?.content;
   if (content) await copy(content);
 };
 
-/** 导出中，防重复点击 */
 const exporting = ref(false);
 
-/** 导出歌词图片 */
 const handleExport = async (): Promise<void> => {
   const track = media.track;
   if (exporting.value || !track || !selectedLines.value.length) return;
@@ -165,7 +152,7 @@ const handleExport = async (): Promise<void> => {
     @update:open="emit('update:open', $event)"
   >
     <div class="flex flex-col gap-3">
-      <!-- 歌词列表 -->
+
       <div class="max-h-[46vh] overflow-y-auto flex flex-col">
         <SCheckbox
           v-for="line in displayLyrics"
@@ -185,7 +172,7 @@ const handleExport = async (): Promise<void> => {
           </div>
         </SCheckbox>
       </div>
-      <!-- 复制内容选项 -->
+
       <div class="flex flex-col gap-2 border-t border-outline-variant/30 pt-3">
         <span v-if="suffix" class="text-right text-xs text-on-surface/50 truncate">
           {{ suffix }}

@@ -16,12 +16,6 @@ interface KGAlbumDetailResponse {
   songs?: KGSong[];
 }
 
-/**
- * 获取KG专辑详情与歌曲列表
- * @param id - 专辑 ID
- * @param fallbackName - 兜底名称
- * @returns 专辑元数据与 Track 列表
- */
 export const fetchKugouAlbum = async (
   id: string,
   fallbackName: string,

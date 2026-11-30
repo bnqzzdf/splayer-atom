@@ -13,7 +13,6 @@ export const isAlsaDirectOutput = (
   mode: AlsaPlaybackMode,
 ): boolean => mode === "direct" && deviceId != null && isDirectAlsaHardwareOutput(deviceId);
 
-/** 当前 Core 投影是否选择了本地 Direct 路径。 */
 export const isDirectOutputSelected = (): boolean => {
   const settings = useSettingsStore();
   const deviceId = settings.player.outputDevice;
@@ -43,9 +42,6 @@ export const isAlsaHardwareOutputSelected = (): boolean => {
 export const isUpnpOutputSelected = (): boolean =>
   isUpnpOutput(useSettingsStore().player.outputDevice);
 
-/**
- * 输出模式被选中后，UI 层只投影 Core 的处理能力；保存的 processed 参数始终保持休眠。
- */
 export const useDirectModeState = () => {
   const settings = useSettingsStore();
   const status = useStatusStore();

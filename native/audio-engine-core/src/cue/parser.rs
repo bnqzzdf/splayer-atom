@@ -1,10 +1,3 @@
-//! CUE Sheet 结构与时码解析器
-//!
-//! 具备以下核心特性：
-//! 1. 自动编码识别与转换（GBK / Shift-JIS / Big5 / UTF-8 等）；
-//! 2. 75fps 标准 CD 帧时码转换（`MM:SS:FF` <-> 帧数 / 秒数）；
-//! 3. 多 FILE 与单 FILE CUE Sheet 规范解析；
-//! 4. 虚拟分轨路径生成与物理文件关联。
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -13,34 +6,21 @@ use chardetng::EncodingDetector;
 
 use super::matcher::resolve_audio_path;
 
-/// 单条 CUE 分轨信息
 #[derive(Debug, Clone, PartialEq)]
 pub struct CueTrack {
-    /// 轨道编号（1, 2, ...）
     pub track_num: u16,
-    /// 标题
     pub title: Option<String>,
-    /// 艺术家 / 表演者
     pub artist: Option<String>,
-    /// 专辑名称
     pub album: Option<String>,
-    /// 对应音频母版的物理绝对路径
     pub physical_path: PathBuf,
-    /// INDEX 00 前隙起始帧（如有）
     pub index0_frames: Option<u32>,
-    /// INDEX 01 音乐正式起始帧（75 fps）
     pub cue_start_frames: u32,
-    /// 起始秒数
     pub start_time: f64,
-    /// 分轨持续帧数
     pub cue_duration_frames: Option<u32>,
-    /// 分轨持续秒数
     pub duration: Option<f64>,
-    /// 虚拟分轨路径：`physical_path|start_time|duration|track_num`
     pub virtual_path: String,
 }
 
-/// 解析后的完整 CUE Sheet
 #[derive(Debug, Clone, PartialEq)]
 pub struct CueSheet {
     pub global_title: Option<String>,
@@ -48,18 +28,14 @@ pub struct CueSheet {
     pub tracks: Vec<CueTrack>,
 }
 
-/// 自动检测字节流文本编码并解码为 UTF-8 字符串
 pub fn decode_text_auto(bytes: &[u8]) -> String {
-    // 1. 优先尝试直接作为 UTF-8 解码
     if let Ok(utf8_str) = std::str::from_utf8(bytes) {
-        // 过滤 UTF-8 BOM
         return utf8_str
             .strip_prefix('\u{feff}')
             .unwrap_or(utf8_str)
             .to_string();
     }
 
-    // 2. 使用 chardetng 自动探测编码
     let mut detector = EncodingDetector::new();
     detector.feed(bytes, true);
     let guessed_encoding = detector.guess(None, true);
@@ -69,7 +45,6 @@ pub fn decode_text_auto(bytes: &[u8]) -> String {
     s.strip_prefix('\u{feff}').unwrap_or(&s).to_string()
 }
 
-/// 解析 `MM:SS:FF` 格式时码为 CD 帧数（1 秒 = 75 帧）
 pub fn parse_timestamp_frames(ts: &str) -> Option<u32> {
     let parts: Vec<&str> = ts.split(':').collect();
     if parts.len() != 3 {
@@ -83,25 +58,21 @@ pub fn parse_timestamp_frames(ts: &str) -> Option<u32> {
     Some((minutes * 60 + seconds) * 75 + frames)
 }
 
-/// 将 CD 帧数转换为秒数
 #[inline]
 pub fn frames_to_seconds(frames: u32) -> f64 {
     frames as f64 / 75.0
 }
 
-/// 将秒数转换为 CD 帧数
 #[inline]
 pub fn seconds_to_frames(sec: f64) -> u32 {
     (sec * 75.0).round() as u32
 }
 
-/// 去除字符串头尾空白及引号
 fn trim_quotes(s: &str) -> &str {
     s.trim().trim_matches('"').trim_matches('\'').trim()
 }
 
 impl CueSheet {
-    /// 从文件读取并解析 CUE Sheet
     pub fn parse_file<P: AsRef<Path>>(cue_path: P) -> anyhow::Result<Self> {
         let cue_path = cue_path.as_ref();
         let bytes = fs::read(cue_path)?;
@@ -109,7 +80,6 @@ impl CueSheet {
         Self::parse_str(&content, cue_path.parent().unwrap_or(Path::new(".")))
     }
 
-    /// 解析 CUE 文本字符串
     pub fn parse_str(content: &str, base_dir: &Path) -> anyhow::Result<Self> {
         let mut global_title: Option<String> = None;
         let mut global_performer: Option<String> = None;
@@ -159,7 +129,6 @@ impl CueSheet {
                     }
                 }
                 "FILE" => {
-                    // FILE "path/to/audio.flac" WAVE 或 FILE audio.flac WAVE
                     let raw_filename = if let Some(start_q) = val.find('"') {
                         if let Some(end_q) = val[start_q + 1..].find('"') {
                             &val[start_q + 1..start_q + 1 + end_q]
@@ -176,7 +145,6 @@ impl CueSheet {
                     current_file = Some(resolved);
                 }
                 "TRACK" => {
-                    // TRACK 01 AUDIO
                     let track_tokens: Vec<&str> = val.split_whitespace().collect();
                     let num = track_tokens
                         .first()
@@ -216,7 +184,6 @@ impl CueSheet {
             }
         }
 
-        // 计算各分轨的时长与持续帧数
         let mut final_tracks: Vec<CueTrack> = Vec::with_capacity(raw_tracks.len());
 
         for i in 0..raw_tracks.len() {
@@ -227,12 +194,10 @@ impl CueSheet {
             let (duration_frames, duration_sec) = if i + 1 < raw_tracks.len()
                 && raw_tracks[i + 1].physical_path == cur.physical_path
             {
-                // 下一条轨属于同一物理文件
                 let next_start = raw_tracks[i + 1].index1_frames.unwrap_or(start_frames);
                 let dur_frames = next_start.saturating_sub(start_frames);
                 (Some(dur_frames), Some(frames_to_seconds(dur_frames)))
             } else {
-                // 属于文件的最后一轨（或多 FILE 边界），由外部注入或通过 FFmpeg probe 补齐
                 (None, None)
             };
 

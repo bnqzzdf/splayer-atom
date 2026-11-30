@@ -1,6 +1,3 @@
-//! FFmpeg 音频解码 + ALSA / Diretta 播放。
-//!
-//! 作为 Atom 唯一音频实现，由薄 NAPI wrapper 暴露给 Node Core。
 
 #![allow(dead_code)]
 

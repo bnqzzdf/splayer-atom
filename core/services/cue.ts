@@ -42,21 +42,14 @@ export interface CueSheetInspection {
 
 const commandPattern = /^\s*([A-Z0-9]+)\s*(.*)$/i;
 
-/** 生成 CUE 分轨在库中的稳定虚拟路径 */
 export const toCueTrackPath = (cuePath: string, trackNumber: number): string =>
   `cue://${cuePath}#track=${trackNumber.toString().padStart(2, "0")}`;
 
-/**
- * 从 CUE 虚拟路径中提取真实的 CUE 文件路径
- * @param cueTrackPath - 虚拟路径，格式为 `cue://{cuePath}#track={number}`
- * @returns 真实的 CUE 文件路径，格式不匹配时返回 null
- */
 export const extractCuePath = (cueTrackPath: string): string | null => {
   const match = cueTrackPath.match(/^cue:\/\/(.+)#track=\d+$/);
   return match?.[1] ?? null;
 };
 
-/** 从 CUE 命令参数中取第一个字段，支持双引号包裹的值 */
 const readToken = (value: string): string => {
   const trimmed = value.trim();
   if (!trimmed.startsWith('"')) return trimmed.split(/\s+/)[0] ?? "";
@@ -69,7 +62,6 @@ const readToken = (value: string): string => {
   return token;
 };
 
-/** 解析 mm:ss:ff 为 CUE 原始 75fps 整数帧。 */
 const parseIndexFrame75 = (value: string): number | null => {
   const match = value.trim().match(/^(\d+):(\d{2}):(\d{2})$/);
   if (!match) return null;
@@ -82,7 +74,6 @@ const parseIndexFrame75 = (value: string): number | null => {
 
 const cueFrame75ToMs = (frame: number): number => Math.round((frame * 1000) / 75);
 
-/** 解析 CUE 文本为内部结构 */
 const parseState = (content: string): CueSheetState => {
   const state: CueSheetState = { files: [] };
   let currentFile: CueFile | null = null;
@@ -140,21 +131,12 @@ const parseState = (content: string): CueSheetState => {
   return state;
 };
 
-/**
- * 读取单文件 CUE 指向的真实音频路径。
- * @param content - CUE 文件内容
- * @param cuePath - CUE 文件路径
- */
 export const getCueAudioPath = (content: string, cuePath: string): string | null => {
   const state = parseState(content);
   if (state.files.length !== 1) return null;
   return path.resolve(path.dirname(cuePath), state.files[0].path);
 };
 
-/**
- * 仅检查单文件 CUE 的物理引用与 INDEX 01 结构，不做音频 metadata probe。
- * Folder 浏览用它在未入库状态判断 backing audio 是否可被容器安全替代。
- */
 export const inspectCueSheet = (content: string, cuePath: string): CueSheetInspection | null => {
   const state = parseState(content);
   if (state.files.length !== 1) return null;
@@ -167,12 +149,6 @@ export const inspectCueSheet = (content: string, cuePath: string): CueSheetInspe
   };
 };
 
-/**
- * 解析单文件 CUE。
- * @param content - CUE 文件内容
- * @param cuePath - CUE 文件路径
- * @param audioDurationMs - 真实音频总时长
- */
 export const parseCueSheet = (
   content: string,
   cuePath: string,

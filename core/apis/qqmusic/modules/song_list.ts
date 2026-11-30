@@ -1,11 +1,3 @@
-/**
- * 歌单详情
- * 使用 c.y.qq.com 的 GET 接口（不走 musicu.fcg）
- * 端点：https://c.y.qq.com/qzone/fcg-bin/fcg_ucc_getcdinfo_byids_cp.fcg
- *
- * params:
- * - id  disstid（歌单 ID，必填）
- */
 
 import { requestQmWebList } from "../core/request";
 import { normalizeQmWebSong, type QmWebSong } from "../core/song";

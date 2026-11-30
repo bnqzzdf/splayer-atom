@@ -6,22 +6,12 @@ import { fetchHeartModeList } from "@/apis/recommend/netease";
 import { toast } from "@/composables/useToast";
 import * as player from "@/core/player";
 
-/**
- * 心动模式
- *
- * 以种子歌曲 + 「我喜欢的音乐」歌单调用网易云智能播放接口，
- * 生成推荐队列并进入心动模式。
- */
 export const useHeartMode = () => {
   const { t } = useI18n();
   const user = useUserStore();
   const media = useMediaStore();
   const status = useStatusStore();
 
-  /**
-   * 进入心动模式
-   * @param seed - 指定种子歌曲；缺省时取当前播放的网易云歌曲，再退而取随机红心歌曲 id
-   */
   const enterHeartMode = async (seed?: Track): Promise<void> => {
     if (status.heartMode) {
       toast.info(t("player.heartMode.already"));

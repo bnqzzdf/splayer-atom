@@ -17,10 +17,6 @@ export interface RuntimePluginHostChild {
 
 export type RuntimePluginHostSpawner = (entry: string) => RuntimePluginHostChild;
 
-/**
- * Node 插件 Host 保留原有权限配置以减少意外访问，但不将其视为恶意插件安全沙箱。
- * @param entry - plugin-host 入口路径
- */
 export const pluginHostExecArgv = (entry: string): string[] => [
   "--permission",
   `--allow-fs-read=${path.dirname(path.resolve(entry))}`,
@@ -28,7 +24,6 @@ export const pluginHostExecArgv = (entry: string): string[] => [
 
 const spawnNodePluginHost: RuntimePluginHostSpawner = (entry) => {
   const bunParent = Boolean(process.versions.bun);
-  // Bun 未实现等价的权限开关，实验版只执行用户信任的插件，不承诺安全隔离恶意代码。
   const child = fork(entry, [], {
     stdio: ["ignore", "pipe", "pipe", "ipc"],
     serialization: bunParent ? "json" : "advanced",

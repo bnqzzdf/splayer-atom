@@ -17,7 +17,6 @@ const parseNodeVersion = (version: string): NodeVersion | null => {
   };
 };
 
-/** Core 当前正式支持的最低 Node 版本。 */
 export const isSupportedCoreNodeRuntime = (version: string): boolean => {
   const parsed = parseNodeVersion(version);
   if (!parsed) return false;
@@ -28,10 +27,6 @@ export const isSupportedCoreNodeRuntime = (version: string): boolean => {
   return parsed.patch >= 0;
 };
 
-/**
- * 在任何 Core database/native/plugin 模块加载前验证实际 Node runtime。
- * 支持范围与 reference runtime 分离：运行最低要求 Node 22.19，release 门禁固定 24.22.2。
- */
 export const assertSupportedCoreNodeRuntime = (version = process.versions.node): void => {
   if (isSupportedCoreNodeRuntime(version)) return;
   throw new Error(

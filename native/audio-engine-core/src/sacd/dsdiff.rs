@@ -1,4 +1,3 @@
-//! 流式写出 SACD DSDIFF，DST 帧保持压缩字节，不解码。
 
 use std::fs::File;
 use std::io::{Seek, SeekFrom, Write};

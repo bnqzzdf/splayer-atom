@@ -13,19 +13,15 @@ const emit = defineEmits<{
 
 const { t } = useI18n();
 
-/** 权限图标 */
 const GRANT_ICONS: Record<PluginGrant, Component> = {
   network: IconGlobe,
   control: IconGamepad,
   ui: IconMenu,
 };
 
-/** ready 时的状态对象（含 sources/events/controls/settings/ui） */
 const ready = computed(() => (props.info?.status.state === "ready" ? props.info.status : null));
 
-/** 已声明的权限行（只展示声明的）：图标 + 是否 lx 自动授予 */
 const grantRows = computed(() => {
-  // 音源类的 network 是自动授予（非作者声明），标注出来
   const isSource = props.info?.manifest.type !== "control";
   return (props.info?.manifest.grant ?? []).map((key) => ({
     key,
@@ -55,7 +51,7 @@ const setOpen = (value: boolean): void => emit("update:open", value);
     @update:open="setOpen"
   >
     <div v-if="info" class="flex flex-col gap-5">
-      <!-- 头部 -->
+
       <div class="flex flex-col gap-2">
         <div class="flex items-center gap-2">
           <span class="text-base font-semibold text-on-surface">{{ info.manifest.name }}</span>
@@ -74,7 +70,7 @@ const setOpen = (value: boolean): void => emit("update:open", value);
         </div>
       </div>
 
-      <!-- 简介 -->
+
       <section class="flex flex-col gap-1.5">
         <h4 class="text-xs font-medium text-on-surface-variant/60">
           {{ t("settings.plugins.detail.intro") }}
@@ -89,7 +85,7 @@ const setOpen = (value: boolean): void => emit("update:open", value);
         </p>
       </section>
 
-      <!-- 权限 -->
+
       <section class="flex flex-col gap-1.5">
         <h4 class="text-xs font-medium text-on-surface-variant/60">
           {{ t("settings.plugins.detail.grants") }}
@@ -115,7 +111,7 @@ const setOpen = (value: boolean): void => emit("update:open", value);
         </div>
       </section>
 
-      <!-- 能力 -->
+
       <section v-if="ready" class="flex flex-col gap-1.5">
         <h4 class="text-xs font-medium text-on-surface-variant/60">
           {{ t("settings.plugins.detail.contributes") }}
@@ -164,7 +160,7 @@ const setOpen = (value: boolean): void => emit("update:open", value);
         </div>
       </section>
 
-      <!-- 信息 -->
+
       <section class="flex flex-col gap-1">
         <h4 class="text-xs font-medium text-on-surface-variant/60">
           {{ t("settings.plugins.detail.info") }}

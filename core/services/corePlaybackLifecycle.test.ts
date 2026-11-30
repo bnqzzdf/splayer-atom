@@ -29,7 +29,7 @@ test("Core owns CUE virtual-track end boundaries", () => {
     "export const onNativePosition = (enginePositionMs: number): boolean => {",
   )[1];
   assert.ok(cueBoundary);
-  const body = cueBoundary.split("/** Native ended")[0];
+  const body = cueBoundary.split("export const onNativeEnded")[0];
   assert.match(body, /const cueEndMs = track\?\.cueEndMs/);
   assert.match(body, /enginePositionMs < cueEndMs/);
   assert.match(body, /getPlayer\(\)\.pauseImmediately\(\)/);
@@ -41,7 +41,7 @@ test("Core is the only playable-input and Direct preload owner", () => {
   assert.match(preloaderSource, /materializeDirectInput|stageDirectPlaybackNext/);
   const rendererSchedule = rendererPreloaderSource
     .split("export const scheduleNextTrackPreload = (): void => {")[1]
-    ?.split("/** 安装预载上下文监听 */")[0];
+    ?.split("export const installNextTrackPreloadWatchers")[0];
   assert.ok(rendererSchedule);
   assert.match(rendererSchedule, /preloadLyricForTrack/);
   assert.match(rendererSchedule, /preloadCover/);

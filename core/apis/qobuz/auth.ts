@@ -63,19 +63,11 @@ const load = (): QobuzAuthState | null => {
   }
 };
 
-/**
- * 获取当前 Qobuz 登录态，首次读取时从环境变量或安全持久化文件恢复。
- * @returns 当前登录态，未登录时返回 null
- */
 export const getQobuzAuth = (): QobuzAuthState | null => {
   if (authState === undefined) authState = load();
   return authState;
 };
 
-/**
- * 保存 Qobuz 登录态。
- * @param state - 已验证的用户身份与 token
- */
 export const setQobuzAuth = (state: QobuzAuthState): void => {
   authState = state;
   try {
@@ -92,7 +84,6 @@ export const setQobuzAuth = (state: QobuzAuthState): void => {
   }
 };
 
-/** 清除 Qobuz 登录态。 */
 export const clearQobuzAuth = (): void => {
   authState = null;
   try {
@@ -102,10 +93,6 @@ export const clearQobuzAuth = (): void => {
   }
 };
 
-/**
- * 返回不包含 token 的登录状态。
- * @returns 可安全暴露给渲染进程的状态
- */
 export const getQobuzAuthStatus = (): { loggedIn: boolean; userId?: string; username?: string } => {
   const auth = getQobuzAuth();
   if (!auth) return { loggedIn: false };

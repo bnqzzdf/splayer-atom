@@ -9,7 +9,6 @@ import IconLucideArrowLeft from "~icons/lucide/arrow-left";
 
 const { initialCategory, initialHighlight, rememberCategory } = useSettingsDialog();
 
-// 同步后端配置
 useSettingsStore().syncSystem();
 const { t } = useI18n();
 const { isMobile } = useResponsiveLayout();
@@ -19,7 +18,6 @@ const highlightKey = ref(initialHighlight.value);
 const scrollRef = ref<HTMLElement>();
 const isSearchActive = ref(false);
 
-/** 移动端视图状态：分类菜单 vs 详情内容 */
 const mobileView = ref<"menu" | "content">(
   initialHighlight.value || (initialCategory.value && initialCategory.value !== "general")
     ? "content"
@@ -28,7 +26,6 @@ const mobileView = ref<"menu" | "content">(
 
 const activeCategory = computed(() => settingsSchema.find((c) => c.id === activeId.value));
 
-/** 计算每个 section 的全局起始索引 */
 const sectionStartIndices = computed(() => {
   const indices: number[] = [];
   let idx = 0;
@@ -93,7 +90,7 @@ onBeforeUnmount(clearHighlightTimers);
 
 <template>
   <div class="flex h-full overflow-hidden">
-    <!-- 左侧菜单：桌面端始终显示，移动端在 menu 视图时全宽显示 -->
+
     <div
       v-show="!isMobile || mobileView === 'menu'"
       class="flex flex-col bg-surface-panel p-4 sm:p-5"
@@ -104,14 +101,14 @@ onBeforeUnmount(clearHighlightTimers);
         {{ t("settings.subtitle") }}
       </p>
 
-      <!-- 搜索 -->
+
       <SettingsSearch
         class="mb-4"
         @select="onSearchSelect"
         @active-change="isSearchActive = $event"
       />
 
-      <!-- 菜单 -->
+
       <Transition name="fade">
         <div
           v-show="!isSearchActive"
@@ -125,7 +122,7 @@ onBeforeUnmount(clearHighlightTimers);
         </div>
       </Transition>
 
-      <!-- 底部 -->
+
       <div class="shrink-0 mt-auto pt-4 px-1 flex items-center gap-1">
         <SButton variant="text" size="tiny" @click="openExternal(REPO_URL)">
           <template #icon><IconLucideGithub /></template>
@@ -135,13 +132,13 @@ onBeforeUnmount(clearHighlightTimers);
       </div>
     </div>
 
-    <!-- 右侧内容：桌面端始终显示，移动端在 content 视图时全宽显示 -->
+
     <div
       v-show="!isMobile || mobileView === 'content'"
       ref="scrollRef"
       class="flex-1 overflow-y-auto bg-surface py-4 px-4 sm:py-6 sm:px-8"
     >
-      <!-- 移动端返回分类列表头部 -->
+
       <div v-if="isMobile" class="mb-4 flex items-center gap-2">
         <SButton variant="ghost" size="small" @click="mobileView = 'menu'">
           <template #icon><IconLucideArrowLeft class="size-4" /></template>

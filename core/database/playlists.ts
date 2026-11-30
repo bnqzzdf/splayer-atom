@@ -20,11 +20,6 @@ interface PlaylistRow {
   updated_at: number;
 }
 
-/**
- * 转换数据库歌单记录
- * @param row - 数据库查询结果
- * @returns renderer 可用的歌单列表项
- */
 const toSummary = (row: PlaylistRow): PlaylistSummary => ({
   id: row.id,
   type: row.type,
@@ -57,7 +52,6 @@ const getPlaylistSummary = (id: string): PlaylistSummary | null => {
   return row ? toSummary(row) : null;
 };
 
-/** 获取全部歌单列表 */
 export const getPlaylists = (): PlaylistSummary[] => {
   const rows = getDb()
     .prepare(
@@ -67,11 +61,6 @@ export const getPlaylists = (): PlaylistSummary[] => {
   return rows.map(toSummary);
 };
 
-/**
- * 获取歌单详情
- * @param id - 歌单 ID
- * @returns 歌单及有序歌曲
- */
 export const getPlaylist = (id: string): PlaylistDetail | null => {
   const summary = getPlaylistSummary(id);
   if (!summary) return null;
@@ -95,11 +84,6 @@ export const getPlaylist = (id: string): PlaylistDetail | null => {
   };
 };
 
-/**
- * 创建歌单
- * @param input - 歌单信息
- * @returns 新歌单
- */
 export const createPlaylist = (input: PlaylistCreateInput): PlaylistSummary => {
   const title = input.title.trim();
   if (!title) throw new Error("歌单名称不能为空");
@@ -116,12 +100,6 @@ export const createPlaylist = (input: PlaylistCreateInput): PlaylistSummary => {
   return getPlaylistSummary(id)!;
 };
 
-/**
- * 更新歌单信息
- * @param id - 歌单 ID
- * @param input - 更新内容
- * @returns 更新后的歌单
- */
 export const updatePlaylist = (id: string, input: PlaylistUpdateInput): PlaylistSummary | null => {
   const current = getPlaylistSummary(id);
   if (!current) return null;
@@ -143,10 +121,6 @@ export const updatePlaylist = (id: string, input: PlaylistUpdateInput): Playlist
   return getPlaylistSummary(id);
 };
 
-/**
- * 删除歌单
- * @param id - 歌单 ID
- */
 export const deletePlaylist = (id: string): void => {
   getDb().transaction(() => {
     getDb().prepare("DELETE FROM playlist_tracks WHERE playlist_id = ?").run(id);
@@ -154,12 +128,6 @@ export const deletePlaylist = (id: string): void => {
   })();
 };
 
-/**
- * 添加本地歌曲到歌单
- * @param id - 歌单 ID
- * @param trackIds - 本地歌曲 ID
- * @returns 实际新增数量
- */
 export const addPlaylistTracks = (id: string, trackIds: string[]): number => {
   const playlist = getPlaylistSummary(id);
   if (!playlist || playlist.type !== "local") return 0;
@@ -197,11 +165,6 @@ export const addPlaylistTracks = (id: string, trackIds: string[]): number => {
   })();
 };
 
-/**
- * 从本地歌单移除歌曲
- * @param id - 歌单 ID
- * @param trackIds - 歌曲 ID
- */
 export const removePlaylistTracks = (id: string, trackIds: string[]): number => {
   const playlist = getPlaylistSummary(id);
   if (!playlist || playlist.type !== "local") return 0;
@@ -232,10 +195,6 @@ export const removePlaylistTracks = (id: string, trackIds: string[]): number => 
   })();
 };
 
-/**
- * 导入旧版 renderer 本地歌单
- * @param records - IndexedDB 歌单记录
- */
 export const importLegacyPlaylists = (records: LegacyPlaylistRecord[]): void => {
   if (records.length === 0) return;
   const database = getDb();
@@ -268,7 +227,6 @@ export const importLegacyPlaylists = (records: LegacyPlaylistRecord[]): void => 
   })();
 };
 
-/** 清空全部歌单及歌曲关系 */
 export const clearPlaylists = (): void => {
   const database = getDb();
   database.transaction(() => {

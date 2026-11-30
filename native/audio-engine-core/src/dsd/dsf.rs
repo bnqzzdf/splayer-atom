@@ -1,8 +1,3 @@
-//! Sony DSF 格式解析与交织流式解包器
-//!
-//! 移植自 tinyLMS-old DsdDecoder::ParseAndDecodeDsf。
-//! DSF 特性：Little-Endian，LSB First，Planar 块组织（默认 4096 字节/声道）。
-//! 解码时通过预置 LUT 比特翻转为 MSB First，并按每声道 4 字节（L0..3, R0..3）交叉重组。
 
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -13,7 +8,6 @@ use tracing::info;
 
 use super::{reverse_byte, DsdRate};
 
-/// DSF 流式音频解析器
 pub struct DsfReader {
     file: File,
     pub sample_rate: u32,
@@ -25,7 +19,6 @@ pub struct DsfReader {
     pub data_offset: u64,
     pub data_size: u64,
 
-    // 读取状态
     current_data_pos: u64,
     io_buf: Vec<u8>,
     interleave_buf: Vec<u8>,
@@ -33,7 +26,6 @@ pub struct DsfReader {
 }
 
 impl DsfReader {
-    /// 打开并解析 DSF 音频文件头部
     pub fn open<P: AsRef<Path>>(path: P) -> Result<Self> {
         let mut file = File::open(path.as_ref())
             .with_context(|| format!("Failed to open DSF file: {:?}", path.as_ref()))?;
@@ -46,7 +38,6 @@ impl DsfReader {
             bail!("Invalid DSF magic header, expected 'DSD '");
         }
 
-        // 读取 'fmt ' chunk
         let mut fmt_header = [0u8; 52];
         file.read_exact(&mut fmt_header)
             .context("Failed to read DSF fmt chunk")?;
@@ -83,7 +74,6 @@ impl DsfReader {
             );
         }
 
-        // 定位 'data' chunk
         file.seek(SeekFrom::Start(28 + fmt_size))?;
         let mut data_chunk_header = [0u8; 12];
         file.read_exact(&mut data_chunk_header)
@@ -93,7 +83,6 @@ impl DsfReader {
             let size = u64::from_le_bytes(data_chunk_header[4..12].try_into().unwrap());
             (28 + fmt_size + 12, size.saturating_sub(12))
         } else {
-            // 兜底扫描 data chunk
             let mut found = None;
             while let Ok(_) = file.read_exact(&mut data_chunk_header) {
                 let size = u64::from_le_bytes(data_chunk_header[4..12].try_into().unwrap());
@@ -150,7 +139,6 @@ impl DsfReader {
         Ok(reader)
     }
 
-    /// 跳转到数据块中的指定字节偏移
     fn seek_to_data(&mut self, offset: u64) -> Result<()> {
         let aligned_offset = (offset / (self.block_size as u64 * self.channels as u64))
             * (self.block_size as u64 * self.channels as u64);
@@ -162,7 +150,6 @@ impl DsfReader {
         Ok(())
     }
 
-    /// 按秒为单位进行 Seek
     pub fn seek_seconds(&mut self, seconds: f64) -> Result<()> {
         if self.duration_seconds <= 0.0 {
             return self.seek_to_data(0);
@@ -172,15 +159,10 @@ impl DsfReader {
         self.seek_to_data(target_bytes)
     }
 
-    /// 读取解包并完成 4 字节 L/R 交织与 MSB 比特翻转的 DSD 原生数据
-    ///
-    /// 输出格式：每 8 字节包含 [L0, L1, L2, L3, R0, R1, R2, R3] (MSB First)，
-    /// 符合 Diretta DSD_SIZ_32 及行业标准 Native DSD DAC 输入规范。
     pub fn read_interleaved_dsd(&mut self, out_buf: &mut [u8]) -> Result<usize> {
         let mut total_written = 0;
 
         while total_written < out_buf.len() {
-            // 如果内部交织缓冲区还有剩余未读数据，优先提供
             if self.interleave_pos < self.interleave_buf.len() {
                 let available = self.interleave_buf.len() - self.interleave_pos;
                 let needed = out_buf.len() - total_written;
@@ -195,12 +177,10 @@ impl DsfReader {
                 continue;
             }
 
-            // 检查是否已达到数据尾部
             if self.current_data_pos >= self.data_size {
                 break;
             }
 
-            // 从文件读取一个完整的 Planar 块组 (Left + Right)
             let read_size = (self.block_size * 2) as usize;
             self.interleave_buf.clear();
             self.interleave_pos = 0;
@@ -214,7 +194,6 @@ impl DsfReader {
             self.current_data_pos += bytes_read as u64;
 
             if bytes_read == read_size {
-                // 核心交织算法：4 字节 L + 4 字节 R 交叉，应用 BitReverseLUT 翻转为 MSB
                 let p_l = &self.io_buf[0..self.block_size as usize];
                 let p_r = &self.io_buf[self.block_size as usize..read_size];
 
@@ -239,7 +218,6 @@ impl DsfReader {
                     i += 4;
                 }
             } else {
-                // 不足一个完整块时填充静音 (0x69 为标准 DSD 静音字节)
                 break;
             }
         }
@@ -247,7 +225,6 @@ impl DsfReader {
         Ok(total_written)
     }
 
-    /// 获取当前播放进度（秒）
     pub fn current_position_seconds(&self) -> f64 {
         if self.data_size == 0 {
             0.0

@@ -5,7 +5,6 @@ use super::QobuzClient;
 use crate::error::StreamingError;
 
 impl QobuzClient {
-    /// 获取用户收藏 (tracks, albums, artists, playlists)
     pub async fn user_get_favorites(
         &self,
         params: &HashMap<String, Value>,
@@ -40,7 +39,6 @@ impl QobuzClient {
             .await
     }
 
-    /// 添加收藏
     pub async fn favorite_create(
         &self,
         params: &HashMap<String, Value>,
@@ -63,7 +61,6 @@ impl QobuzClient {
             .await
     }
 
-    /// 取消收藏
     pub async fn favorite_delete(
         &self,
         params: &HashMap<String, Value>,

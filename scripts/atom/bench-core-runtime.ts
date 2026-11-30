@@ -54,7 +54,6 @@ const getMemory = (pid: number): { rssMiB: number; pssMiB: number | null } => {
     const rollup = readFileSync(`/proc/${pid}/smaps_rollup`, "utf8");
     pssMiB = Number(rollup.match(/^Pss:\s+(\d+) kB/m)?.[1] || 0) / 1024;
   } catch {
-    // smaps_rollup may be unavailable to unprivileged callers.
   }
   return { rssMiB: rssKiB / 1024, pssMiB };
 };

@@ -69,7 +69,7 @@ const onOpenContainingFolder = async (track: Track): Promise<void> => {
         </SButton>
       </div>
     </div>
-    <!-- 列表 -->
+
     <div
       v-if="queueLength > 0"
       class="flex-1 min-h-0"
@@ -101,7 +101,7 @@ const onOpenContainingFolder = async (track: Track): Promise<void> => {
               "
               @click="playAt(index)"
             >
-              <!-- 当前播放：左侧 indicator -->
+
               <span
                 v-if="index === statusStore.playIndex"
                 class="absolute left-0 top-3 bottom-3 w-0.5 rounded-full bg-cover"
@@ -150,7 +150,7 @@ const onOpenContainingFolder = async (track: Track): Promise<void> => {
         </template>
       </SVirtualList>
     </div>
-    <!-- 空 -->
+
     <div v-else class="flex-1 flex items-center justify-center text-cover/35">
       <div class="text-center">
         <IconLucideListMusic class="size-10 mx-auto mb-2 opacity-40" />
@@ -158,7 +158,7 @@ const onOpenContainingFolder = async (track: Track): Promise<void> => {
       </div>
     </div>
 
-    <!-- 清空确认 -->
+
     <SDialog v-model:open="clearConfirmOpen" :title="t('playlist.clearConfirmTitle')">
       {{ t("playlist.clearConfirmContent") }}
       <template #footer="{ close }">

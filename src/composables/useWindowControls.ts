@@ -1,4 +1,3 @@
-/** 浏览器全屏控制。 */
 export const useWindowControls = () => {
   const isFullscreen = ref(document.fullscreenElement !== null);
 

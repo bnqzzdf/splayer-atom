@@ -67,10 +67,6 @@ impl DirectWriterInput for PcmInput {
     }
 }
 
-/// Strict PCM 的 ALSA transport。
-///
-/// 源 storage 与 ALSA slot 一致时保持零拷贝；需要 S24/S24_3/S32 无损整数适配时，
-/// 由独立的有界 preparer 完成，writer 只负责提交已准备好的 frame。
 pub struct AlsaDirectPcmConnection {
     source: DirectPcmSource,
     source_format: DirectPcmFormat,

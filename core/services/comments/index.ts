@@ -220,11 +220,9 @@ const normalizeQuery = (args: MusicCommentQuery): MusicCommentQuery => ({
   limit: Math.min(MAX_LIMIT, Math.max(1, Math.floor(Number(args.limit) || DEFAULT_LIMIT))),
 });
 
-/** 获取当前可用评论源 */
 export const getCommentSources = (): CommentSource[] =>
   buildCommentSources(pluginRegistry.listInfo());
 
-/** 获取歌曲评论 */
 export const getMusicComments = async (args: MusicCommentQuery): Promise<MusicCommentPage> => {
   const query = normalizeQuery(args);
   if (query.sourceId === NETEASE_SOURCE_ID) return getNeteaseComments(query);

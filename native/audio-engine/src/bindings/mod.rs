@@ -12,10 +12,6 @@ pub use player::*;
 pub use scanner::*;
 pub use tags::*;
 
-/// anyhow::Error → napi::Error 统一转换。
-///
-/// 经 `AudioEngineError::classify` 启发式分类，错误消息附带 `[CODE]` 前缀，
-/// JS 侧可解析 code 走分支（网络中断 vs 解码失败 vs 取消等）
 trait IntoNapiResult<T> {
     fn into_napi(self) -> napi::Result<T>;
 }
@@ -29,7 +25,6 @@ impl<T> IntoNapiResult<T> for anyhow::Result<T> {
     }
 }
 
-/// 初始化原生日志系统。重复调用是无害的（HMR 重载时主进程可能多次注入）
 #[napi]
 pub fn init_logger(log_dir: String, is_dev: bool) {
     static INIT: Once = Once::new();

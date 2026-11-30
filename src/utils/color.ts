@@ -9,20 +9,13 @@ import type { ThemePalette } from "@/types/theme";
 import { useSettingsStore } from "@/stores/settings";
 import { useThemeStore } from "@/stores/theme";
 
-/** 默认主色 */
 export const DEFAULT_PRIMARY = "#fe7971";
-/** 封面取色竞态 token */
 let coverColorToken = 0;
-/** 封面取样大小 */
 const COVER_SAMPLE_SIZE = 64;
-/** 封面边缘留白 */
 const COVER_EDGE_MARGIN = 3;
-/** 封面最小色度 */
 const MIN_COVER_CHROMA = 8;
-/** 彩色区域至少覆盖该比例，避免少量点缀色覆盖大面积中性色 */
 const MIN_COLORFUL_POPULATION_RATIO = 0.12;
 
-/** 将 ARGB 整数转为 HEX 字符串 */
 const argbToHex = (argb: number): string => {
   const r = (argb >> 16) & 0xff;
   const g = (argb >> 8) & 0xff;
@@ -30,7 +23,6 @@ const argbToHex = (argb: number): string => {
   return `#${r.toString(16).padStart(2, "0")}${g.toString(16).padStart(2, "0")}${b.toString(16).padStart(2, "0")}`;
 };
 
-/** 根据位置给中心主体区域更高权重，降低边框和角落装饰干扰 */
 const sampleWeight = (x: number, y: number): number => {
   const center = (COVER_SAMPLE_SIZE - 1) / 2;
   const dx = (x - center) / center;
@@ -41,7 +33,6 @@ const sampleWeight = (x: number, y: number): number => {
   return 1;
 };
 
-/** 从量化后的候选中选封面代表色 */
 const pickRepresentativeCoverColor = (colors: Map<number, number>): number | null => {
   const entries = Array.from(colors);
   if (entries.length === 0) return null;
@@ -70,7 +61,6 @@ const pickRepresentativeCoverColor = (colors: Map<number, number>): number | nul
   return best;
 };
 
-/** 把真实代表色约束到适合作为背景基色的范围 */
 const toCoverBaseColor = (argb: number): string => {
   const hct = Hct.fromInt(argb);
   const tone = Math.min(72, Math.max(28, hct.tone));
@@ -78,7 +68,6 @@ const toCoverBaseColor = (argb: number): string => {
   return argbToHex(Hct.from(hct.hue, chroma, tone).toInt());
 };
 
-/** 从封面代表色派生播放器前景 UI 色 */
 const toCoverUiColor = (hex: string): string => {
   const hct = Hct.fromInt(argbFromHex(hex));
   const tone = 88;
@@ -86,22 +75,18 @@ const toCoverUiColor = (hex: string): string => {
   return argbToHex(Hct.from(hct.hue, chroma, tone).toInt());
 };
 
-/** 将 HEX 字符串转为 "R G B" 字符串 */
 export const hexToRgb = (hex: string): string => {
   return `${parseInt(hex.slice(1, 3), 16)} ${parseInt(hex.slice(3, 5), 16)} ${parseInt(hex.slice(5, 7), 16)}`;
 };
 
-/** 根据主色 HEX 和明暗模式生成色板 */
 export const generatePalette = (hex: string, isDark: boolean, globalTint = false): ThemePalette => {
   const safeHex = typeof hex === "string" && hex.startsWith("#") ? hex : DEFAULT_PRIMARY;
   const theme: Theme = themeFromSourceColor(argbFromHex(safeHex));
-  // 用 secondary palette 生成主色
   const { hue, chroma } = theme.palettes.secondary;
   const toneColor = (tone: number) => {
     const argb = Hct.from(hue, chroma, tone).toInt();
     return `${(argb >> 16) & 0xff} ${(argb >> 8) & 0xff} ${argb & 0xff}`;
   };
-  // 主色
   const primary = isDark ? toneColor(90) : toneColor(10);
   const primaryColors = {
     primary,
@@ -109,7 +94,6 @@ export const generatePalette = (hex: string, isDark: boolean, globalTint = false
     onPrimary: isDark ? toneColor(10) : toneColor(100),
     onPrimaryContainer: isDark ? toneColor(90) : toneColor(10),
   };
-  // 全局着色
   if (globalTint) {
     return {
       ...primaryColors,
@@ -125,12 +109,10 @@ export const generatePalette = (hex: string, isDark: boolean, globalTint = false
       outlineVariant: isDark ? toneColor(25) : toneColor(80),
     };
   }
-  // 非全局着色
   const base = isDark ? SOLID_PALETTE_DARK : SOLID_PALETTE_LIGHT;
   return { ...base, ...primaryColors };
 };
 
-/** 纯色色板 — 浅色（基于 Zinc 色系，带微弱冷色调） */
 export const SOLID_PALETTE_LIGHT: ThemePalette = {
   primary: "24 24 27",
   primaryContainer: "228 228 231",
@@ -148,7 +130,6 @@ export const SOLID_PALETTE_LIGHT: ThemePalette = {
   outlineVariant: "228 228 231",
 };
 
-/** 纯色色板 — 深色 */
 export const SOLID_PALETTE_DARK: ThemePalette = {
   primary: "244 244 245",
   primaryContainer: "63 63 70",
@@ -166,12 +147,6 @@ export const SOLID_PALETTE_DARK: ThemePalette = {
   outlineVariant: "46 46 51",
 };
 
-/**
- * 从图片 URL 提取主色并应用（不依赖 DOM 渲染）
- * 适用于启动时组件还未挂载的场景
- * http(s) URL 通过 fetch 获取字节构造 blob URL，依赖目标图片支持跨域访问
- * @param url 封面图片 URL，传 null 清除颜色
- */
 export const extractColorFromUrl = (url: string | null): void => {
   const themeStore = useThemeStore();
   const token = ++coverColorToken;
@@ -196,7 +171,6 @@ export const extractColorFromUrl = (url: string | null): void => {
   img.src = url;
 };
 
-/** 远程封面：浏览器拉字节后转 blob URL 给 canvas 取色。 */
 const loadColorFromRemote = async (url: string, token: number): Promise<void> => {
   const settings = useSettingsStore();
   const themeStore = useThemeStore();
@@ -231,10 +205,6 @@ const loadColorFromRemote = async (url: string, token: number): Promise<void> =>
   }
 };
 
-/**
- * 从图片 URL 提取主色
- * @returns 主色 HEX 或 null（图片加载失败 / 单调 / 低彩度）
- */
 export const extractColorFromImageUrl = (url: string): Promise<string | null> => {
   return new Promise((resolve) => {
     const img = new Image();
@@ -245,17 +215,12 @@ export const extractColorFromImageUrl = (url: string): Promise<string | null> =>
   });
 };
 
-/**
- * 从 HTMLImageElement 提取主色 HEX，纯计算，不操作 store
- * @returns 主色 HEX 或 null（单调/低彩度时）
- */
 const extractColorFromImageElement = (img: HTMLImageElement): string | null => {
   const canvas = document.createElement("canvas");
   canvas.width = COVER_SAMPLE_SIZE;
   canvas.height = COVER_SAMPLE_SIZE;
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   if (!ctx) return null;
-  // 跨域无 CORS 头会污染 canvas；图片状态异常时 drawImage 也可能抛错
   let data: Uint8ClampedArray;
   try {
     ctx.drawImage(
@@ -276,7 +241,6 @@ const extractColorFromImageElement = (img: HTMLImageElement): string | null => {
     canvas.width = 0;
     canvas.height = 0;
   }
-  // RGBA → ARGB int
   const pixels: number[] = [];
   for (let y = COVER_EDGE_MARGIN; y < COVER_SAMPLE_SIZE - COVER_EDGE_MARGIN; y++) {
     for (let x = COVER_EDGE_MARGIN; x < COVER_SAMPLE_SIZE - COVER_EDGE_MARGIN; x++) {
@@ -294,9 +258,6 @@ const extractColorFromImageElement = (img: HTMLImageElement): string | null => {
   return toCoverBaseColor(picked);
 };
 
-/**
- * 将色板和封面主色写入 CSS 自定义属性，并切换明暗 class
- */
 export const applyThemeToDOM = (
   palette: ThemePalette,
   coverColorHex: string | null,

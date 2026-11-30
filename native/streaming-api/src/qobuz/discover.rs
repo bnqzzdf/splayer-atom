@@ -1,10 +1,3 @@
-//! Qobuz 首页（发现页）与分类导航。
-//!
-//! 端点来自 play.qobuz.com bundle：
-//!   - `discover/index`  → 首页聚合（榜单 / 新发行 / 推荐歌单等分区）
-//!   - `genre/list`      → 分类（流派）导航
-//!
-//! 两者都需要登录态，因此 `auth_required = true`。
 
 use serde_json::Value;
 use std::collections::HashMap;
@@ -13,10 +6,6 @@ use super::QobuzClient;
 use crate::error::StreamingError;
 
 impl QobuzClient {
-    /// 首页聚合：`discover/index`。
-    ///
-    /// 可选参数 `genre_id`（限定流派）、`limit` / `offset`。
-    /// 返回体保留原始结构，由 Core/前端决定如何分区渲染。
     pub async fn discover_index(
         &self,
         params: &HashMap<String, Value>,
@@ -26,9 +15,6 @@ impl QobuzClient {
             .await
     }
 
-    /// 分类（流派）导航：`genre/list`。
-    ///
-    /// 可选参数 `parent_id`（子分类）、`locale`。
     pub async fn genre_list(
         &self,
         params: &HashMap<String, Value>,
@@ -58,9 +44,6 @@ impl QobuzClient {
             .await
     }
 
-    /// 单个发现分区的通用入口（`discover/newReleases` 等）。
-    ///
-    /// `section` 白名单化，避免把任意字符串拼进端点。
     pub async fn discover_section(
         &self,
         params: &HashMap<String, Value>,

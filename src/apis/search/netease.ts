@@ -40,7 +40,6 @@ interface CloudSearchBody {
   };
 }
 
-/** cloudsearch type 编码 */
 const TYPE = { songs: 1, albums: 10, artists: 100, playlists: 1000 } as const;
 
 const call = (

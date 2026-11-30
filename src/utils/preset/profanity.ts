@@ -1,10 +1,4 @@
-/**
- * 歌词屏蔽词还原
- *
- * 把歌词里被星号遮盖的脏话还原为原词
- */
 
-/** 还原被星号遮盖的脏话 */
 const unmask = (text: string): string => {
   if (!text) return text;
   return text
@@ -30,10 +24,6 @@ interface UncensorLine {
   romanLyric: string;
 }
 
-/**
- * 对歌词行数组应用屏蔽词还原（原地修改）
- * @param lines - 解析后的歌词行
- */
 export const applyProfanityUncensor = <T extends UncensorLine>(lines: T[]): T[] => {
   for (const line of lines) {
     for (const w of line.words) {

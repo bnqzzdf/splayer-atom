@@ -33,7 +33,6 @@ const userDetail: KGModule = async () => {
   const data = response.data ?? {};
   const nickname = data.nickname ?? data.username ?? data.user_name ?? session.nickname;
   const avatar = data.pic ?? data.userpic ?? data.user_pic ?? data.avatar ?? session.avatar;
-  // vip_type 只反映标准版会员；概念版（含签到领取的会员）查 union_vip
   let isVip = Number(data.vip_type ?? 0) > 0;
   if (!isVip) {
     const unionResp = await kgGatewayRequest<{

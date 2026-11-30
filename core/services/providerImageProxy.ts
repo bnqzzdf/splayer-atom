@@ -3,7 +3,6 @@ import { fetchWithProxy } from "@main/utils/proxy";
 const PROVIDER_IMAGE_HOSTS = new Set(["resources.tidal.com", "static.qobuz.com"]);
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
-/** 仅允许代理已知音乐服务的公开 HTTPS 图片 CDN，避免把 Control 路由变成通用 SSRF 代理。 */
 export const parseProviderImageUrl = (value: string | undefined): URL | null => {
   if (!value) return null;
   try {
@@ -28,11 +27,6 @@ export interface ProviderImageAsset {
   contentType: string;
 }
 
-/**
- * 通过 Core 网络栈读取 provider 封面，并限制类型、重定向和响应大小。
- * @param value - TIDAL/Qobuz 图片 URL
- * @returns 可直接返回给 Control 的图片内容
- */
 export const fetchProviderImage = async (value: string): Promise<ProviderImageAsset> => {
   const url = parseProviderImageUrl(value);
   if (!url) throw new Error("unsupported provider image URL");

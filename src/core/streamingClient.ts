@@ -38,7 +38,6 @@ const mapSearch = (result: StreamingSearchResult): StreamingSearchResult => ({
   playlists: result.playlists.map(mapPlaylist),
 });
 
-/** Web Control 的 Streaming Core Protocol client；不暴露最终 playable URL。 */
 export const streamingClient = {
   loadServers: (): Promise<StreamingConfigSnapshot> => request("/streaming/config"),
   addServer: (input: StreamingServerInput): Promise<StreamingServerConfig> =>

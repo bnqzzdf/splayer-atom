@@ -5,7 +5,6 @@ const props = withDefaults(
   defineProps<{
     section: SettingSection;
     highlightKey?: string;
-    /** 全局动画起始索引 */
     startIndex?: number;
   }>(),
   { startIndex: 0 },

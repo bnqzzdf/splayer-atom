@@ -6,23 +6,17 @@ import { toast } from "@/composables/useToast";
 import { prepareDownloadLyrics } from "@/services/download/resolver";
 import { downloadClient } from "@/core/downloadClient";
 
-/** 下载选项 */
 interface EnqueueOptions {
-  /** 临时音质，覆盖设置 */
   quality?: QualityLevel;
-  /** 复用已有任务 id（重试） */
   taskId?: string;
 }
 
 interface EnqueueManyOptions {
-  /** 批量下载时统一使用的音质 */
   quality?: QualityLevel;
 }
 
-/** 可下载音质档位（展示顺序） */
 const DOWNLOAD_QUALITY_LEVELS: QualityLevel[] = ["hi-res", "lossless", "hq", "sq", "lq"];
 
-/** 生成下载任务 UUID；LAN HTTP 下 randomUUID 不可用时回退到 getRandomValues。 */
 export const createDownloadTaskId = (): string => {
   if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
   const bytes = crypto.getRandomValues(new Uint8Array(16));
@@ -32,11 +26,6 @@ export const createDownloadTaskId = (): string => {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 };
 
-/**
- * 构建下载音质菜单项
- * @param defaultLabel - 「跟随默认」项文案
- * @param keyPrefix - key 前缀；右键菜单用 "download:" 做路由，空音质表示默认
- */
 export const buildDownloadQualityItems = (
   defaultLabel: string,
   keyPrefix = "",
@@ -51,10 +40,6 @@ export const buildDownloadQualityItems = (
 export const useDownload = () => {
   const { t } = useI18n();
 
-  /**
-   * 构建不含网络解析的下载请求
-   * @returns 本地曲目返回 null
-   */
   const prepareRequest = async (
     track: Track,
     opts: EnqueueOptions,
@@ -83,10 +68,6 @@ export const useDownload = () => {
     return req;
   };
 
-  /**
-   * 单曲下载（不等待完成）
-   * @returns 是否成功入队
-   */
   const enqueue = async (track: Track, opts: EnqueueOptions = {}): Promise<boolean> => {
     try {
       const req = await prepareRequest(track, opts);
@@ -109,7 +90,6 @@ export const useDownload = () => {
     }
   };
 
-  /** 批量下载 */
   const enqueueMany = async (tracks: Track[], opts: EnqueueManyOptions = {}): Promise<void> => {
     try {
       const requests: DownloadRequest[] = [];
@@ -126,7 +106,6 @@ export const useDownload = () => {
     }
   };
 
-  /** 重试：用任务保存的完整 Track 重新入队（复用 taskId） */
   const retry = (task: DownloadTask): Promise<boolean> =>
     enqueue(task.track, { quality: task.qualityLevel, taskId: task.taskId });
 

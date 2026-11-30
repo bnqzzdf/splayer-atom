@@ -7,7 +7,6 @@ import type {
 import { toServerTrack } from "./controlAssets";
 import { request } from "./controlClient";
 
-/** Web Control 的 Core Comments request client。 */
 export const commentsClient: CommentsApi = {
   sources: () => request<CommentSource[]>("/comments/sources"),
   get: (args: MusicCommentQuery) =>

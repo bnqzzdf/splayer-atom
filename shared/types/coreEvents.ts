@@ -6,7 +6,6 @@ import type { NowPlayingLyricOffsetSync } from "./nowPlaying";
 import type { PluginInfo } from "./plugin";
 import type { StreamingConfigSnapshot } from "./streaming";
 
-/** 已确认不携带 Host command/recovery 语义的 Player projection。 */
 export type CorePlayerProjectionEvent = Extract<
   PlayerEvent,
   {
@@ -14,7 +13,6 @@ export type CorePlayerProjectionEvent = Extract<
   }
 >;
 
-/** Core Domain 向 Control 投影的业务事件。 */
 export type CoreControlEvent =
   | { type: "providerSessions"; data: ProviderSessionsSnapshot }
   | { type: "libraryScanProgress"; data: ScanProgress }

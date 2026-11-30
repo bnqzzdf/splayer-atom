@@ -1,19 +1,3 @@
-/**
- * QM 新歌首发
- *
- * module: newsong.NewSongServer / get_new_song_info
- *
- * 官方「新歌首发」按地区/语种分栏（`lanlist` 就是那份地区表），默认取 `type: 5`
- * （最新），与官方首屏一致。实测匿名可拉，一次 40+ 首。
- *
- * 与榜单不同，这个 musicu 接口的 `songlist[]` **自带 `file.media_mid`**——正是
- * 取流（song_url）需要的文件名基底。榜单那边 musicu 只给 songId、没有 mid，才不得不
- * 改走 Web 榜单通道（见 leaderboard.ts 的说明）；新歌这里没有这个问题。
- *
- * params:
- * - type    地区/语种：1 内地 / 2 欧美 / 3 日本 / 4 韩国 / 5 最新（默认） / 6 港台
- * - limit   返回条数，默认 50
- */
 
 import { formatSingerName } from "../core/config";
 import { qmRequest } from "../core/request";

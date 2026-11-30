@@ -2,31 +2,18 @@
 import { vRipple } from "@/directives/ripple";
 
 export interface SButtonProps {
-  /** 按钮类型 */
   type?: "default" | "primary" | "cover" | "info" | "success" | "warning" | "error";
-  /** 按钮变体 */
   variant?: "filled" | "outline" | "bordered" | "secondary" | "tertiary" | "ghost" | "text";
-  /** 虚线边框 */
   dashed?: boolean;
-  /** 全圆角胶囊形 */
   round?: boolean;
-  /** 纯圆形（等宽高） */
   circle?: boolean;
-  /** 尺寸：预设名称或自定义数值（px） */
   size?: "auto" | "tiny" | "small" | "medium" | "large" | number;
-  /** 图标尺寸（px） */
   iconSize?: number;
-  /** 禁用 */
   disabled?: boolean;
-  /** 加载中（禁止点击，显示 spinner） */
   loading?: boolean;
-  /** 块级按钮 */
   block?: boolean;
-  /** 加粗字体 */
   strong?: boolean;
-  /** 涟漪效果 */
   ripple?: boolean;
-  /** 禁用按下缩放反馈 */
   static?: boolean;
 }
 
@@ -42,7 +29,6 @@ const enableRipple = computed(() => props.ripple && !props.disabled && !props.lo
 
 const pressScale = computed(() => (props.static ? undefined : "not-disabled:active:scale-96"));
 
-/** 预设尺寸名称 */
 type SizePreset = "tiny" | "small" | "medium" | "large";
 
 const circleSizePresets: Record<SizePreset, string> = {
@@ -72,7 +58,6 @@ const sizeClass = computed(() => {
   return props.circle ? circleSizePresets[preset] : normalSizePresets[preset];
 });
 
-/** 数值 size 时的内联样式 */
 const numericSizeStyle = computed(() => {
   if (!isNumericSize.value) return undefined;
   const px = `${props.size}px`;
@@ -90,7 +75,6 @@ const iconSizeClass = computed(() => {
   return iconSizePresets[props.size as SizePreset];
 });
 
-/** 图标尺寸内联样式：iconSize 优先，否则数值 size 按 50% 自动计算 */
 const numericIconStyle = computed(() => {
   if (typeof props.iconSize === "number") {
     const px = `${props.iconSize}px`;
@@ -197,7 +181,6 @@ const variantStyles = {
   },
 };
 
-/** 计算按钮的变体类 */
 const variantClass = computed(() => {
   const styles = variantStyles[props.variant];
   const semanticType = props.type in styles ? props.type : "default";

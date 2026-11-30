@@ -1,6 +1,4 @@
 #!/bin/sh
-# AudioSys 菜单后端：管理 /audiosys/splayer-atom-core 的 SPlayer Atom Core。
-# 用法：splayeratomctl.sh -Action status|start|stop|restart|update|rollback|boot|enable|disable [-Pkg <tar.gz>] [-Autostart keep|enable|disable] [-KeepNative]
 set -u
 export LC_ALL=C LANG=C
 trap '' PIPE
@@ -203,7 +201,6 @@ do_start() {
     rm -f "$ATOM_PID" 2>/dev/null || true
     (
         cd "$ATOM_DIR" || exit 1
-        # 清理宿主或其他播放器的运行时覆盖与预加载变量，确保使用包内运行时。
         unset LD_PRELOAD MALLOC_CONF EF_POLL_USEC ATOM_NODE_BIN ATOM_BUN_BIN
         export NODE_ENV=production
         export ATOM_APP_PACKAGED=1
@@ -317,7 +314,6 @@ do_boot() {
     _boot_pid=$(find_boot_ancestor || true)
     (
         if [ -n "$_boot_pid" ]; then
-            # 沿祖先进程定位的 diretta.sh 才是开机主流程，不受后台网络挂载子 shell 干扰。
             _w=0
             while [ "$_w" -lt 180 ] && pid_alive_non_zombie "$_boot_pid"; do
                 sleep 1
@@ -421,7 +417,6 @@ do_update() {
         echo "[Atom] 升级包内没有 install.sh + variants/manifest.txt。" >&2
         return 1
     fi
-    # 升级调用的新安装器内部会再次调用 splayeratomctl，必须先释放锁避免自锁。
     release_lock
     echo "[Atom] 运行新安装器（保留 data/）..."
     sh "$_top/install.sh" --prefix "$ATOM_DIR" --cpu auto --init audiosys

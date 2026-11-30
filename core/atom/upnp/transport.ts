@@ -52,7 +52,6 @@ export const parseUpnpTime = (value: unknown): number => {
   return Math.max(0, Math.round((hours * 3600 + minutes * 60 + seconds + fraction) * 1000));
 };
 
-/** 构造当前媒体最小 DIDL-Lite 描述。 */
 export const buildDidlLite = (resource: UpnpMediaResource): string => {
   const duration =
     resource.durationMs > 0 ? ` duration="${formatUpnpTime(resource.durationMs)}"` : "";

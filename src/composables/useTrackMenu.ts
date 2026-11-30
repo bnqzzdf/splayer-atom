@@ -32,31 +32,17 @@ import IconPuzzle from "~icons/lucide/puzzle";
 import IconFolderOpen from "~icons/lucide/folder-open";
 
 export interface TrackMenuOptions {
-  /** 集合类型 */
   collectionType?: CollectionType;
-  /** 是否有权从集合中移除曲目 */
   canRemove?: boolean;
-  /** 隐藏播放相关菜单项 */
   hidePlayActions?: boolean;
-  /** 播放来源上下文 */
   playbackContext?: Ref<PlaybackContext | undefined>;
-  /** 添加到歌单 */
   onAddToPlaylist?: (track: Track) => void;
-  /** 从集合移除回调 */
   onRemove?: (track: Track) => void;
-  /** 编辑元数据回调 */
   onEditTags?: (track: Track) => void;
-  /** 下载回调；quality 为空表示用设置中的默认音质 */
   onDownload?: (track: Track, quality?: QualityLevel) => void;
-  /** 从云盘删除回调 */
   onRemoveFromCloud?: (track: Track) => void;
 }
 
-/**
- * 歌曲操作菜单
- * @param track - 当前操作的歌曲
- * @param options - 配置项
- */
 export const useTrackMenu = (
   track: Ref<Track | null | undefined>,
   options: TrackMenuOptions = {},
@@ -72,7 +58,6 @@ export const useTrackMenu = (
   const showPlay = !options.hidePlayActions;
   const canRemove = options.canRemove !== false;
 
-  /** Track 业务动作模型；右键、长按、`...` 等 presentation 共用。 */
   const actions = computed<ControlAction[]>(() => {
     const source = track.value?.source;
     const isLocal = source === "local";
@@ -194,7 +179,6 @@ export const useTrackMenu = (
       }),
     ];
 
-    // 插件贡献：每个有 ui 权限的插件折叠成一个以插件名命名的子菜单
     const pluginGroups: ControlAction[] = [];
     for (const group of plugins.menuContributions) {
       const children = group.menus
@@ -240,13 +224,11 @@ export const useTrackMenu = (
   const handleSelect = async (key: string): Promise<void> => {
     const current = track.value;
     if (!current) return;
-    // 下载子菜单：download:<音质>，空音质表示默认
     if (key.startsWith("download:")) {
       const quality = key.slice("download:".length);
       options.onDownload?.(current, quality ? (quality as QualityLevel) : undefined);
       return;
     }
-    // 插件菜单：plugin:<插件id>:<菜单id>（插件 id 不含冒号，按首个冒号切分）
     if (key.startsWith("plugin:")) {
       const rest = key.slice("plugin:".length);
       const sep = rest.indexOf(":");
@@ -261,7 +243,6 @@ export const useTrackMenu = (
           if (res?.error) toast.error(res.error);
           return;
         }
-        // 复制 / 开链由渲染层代执行（沙箱内无剪贴板、无法开窗）
         if (res.copyText) await copy(res.copyText);
         if (res.openUrl) openExternal(res.openUrl);
         if (res.toast) toast.success(res.toast);

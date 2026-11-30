@@ -1,8 +1,6 @@
 <script setup lang="ts">
 defineProps<{
-  /** 标签文本 */
   label: string;
-  /** 描述文本 */
   description?: string;
 }>();
 </script>

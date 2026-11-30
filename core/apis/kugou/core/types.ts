@@ -1,6 +1,3 @@
-/**
- * KG 模块类型定义
- */
 
 export type KGParams = Record<string, unknown>;
 

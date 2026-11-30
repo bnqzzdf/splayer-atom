@@ -21,7 +21,6 @@ const dedup = <T>(key: string, run: () => Promise<T>): Promise<T> => {
   return promise;
 };
 
-/** 按平台 ID 获取歌词。 */
 export const matchLyricById = (platform: Platform, id: string): Promise<LyricMatchResponse> =>
   dedup(`byId:${platform}:${id}`, async () => {
     try {
@@ -41,7 +40,6 @@ export const matchLyricById = (platform: Platform, id: string): Promise<LyricMat
     }
   });
 
-/** 按 Track 元数据模糊匹配歌词。 */
 export const matchLyricByQuery = (platform: Platform, track: Track): Promise<LyricMatchResponse> =>
   dedup(`byQuery:${platform}:${track.id}`, async () => {
     try {
@@ -61,7 +59,6 @@ export const matchLyricByQuery = (platform: Platform, track: Track): Promise<Lyr
     }
   });
 
-/** 按 Track 与平台查找 AMLL TTML overlay。 */
 export const fetchLyricTTMLOverlay = (
   track: Track,
   platform: "netease" | "qqmusic",
@@ -86,7 +83,6 @@ export const fetchLyricTTMLOverlay = (
     }
   });
 
-/** 匹配 Core 本机 TTML 歌词库。 */
 export const matchCoreLocalTTML = async (track: Track): Promise<LyricTTMLResponse> => {
   try {
     return { ok: true, data: await matchLocalTTML(track) };

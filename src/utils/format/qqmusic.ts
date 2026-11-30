@@ -57,22 +57,12 @@ export const qqAlbumCover = (mid: string, size = 300): string =>
 export const qqArtistCover = (mid: string, size = 300): string =>
   `https://y.gtimg.cn/music/photo_new/T001R${size}x${size}M000${mid}.jpg`;
 
-/**
- * 将 QM 付费标识转换为应用层等级
- * @param song - QM 歌曲
- * @returns 付费等级
- */
 const qqTrackFee = (song: QMSong): TrackFee => {
   if (song.pay?.payalbum === 1) return 4;
   if (song.pay?.payplay === 1) return 1;
   return 0;
 };
 
-/**
- * 根据 QM 搜索结果选择最高可用音质
- * @param song - QM 歌曲
- * @returns 音质和对应文件大小
- */
 const qqTrackQuality = (song: QMSong): { quality: AudioQuality; fileSize: number } | undefined => {
   const durationSeconds = song.duration / 1000;
   const create = (

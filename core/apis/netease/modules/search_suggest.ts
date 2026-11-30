@@ -1,6 +1,3 @@
-/**
- * 搜索建议（web / mobile）
- */
 
 import { createOption } from "../core/option";
 import type { NeteaseModule } from "../core/types";

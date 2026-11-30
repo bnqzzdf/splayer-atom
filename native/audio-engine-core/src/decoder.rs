@@ -22,24 +22,16 @@ use crate::metadata::{self, AudioMetadata};
 use crate::shared::{AudioChunk, ProcessedTrackBoundary, Shared, MAX_PROCESSED_FRAMES_PER_CHUNK};
 use crate::tempo::StretchProcessor;
 
-/// 无输出设备信息时初始化 DSP 使用的默认声道数
 pub const DEFAULT_OUTPUT_CHANNELS: u16 = 2;
 
-/// 播放输出默认采样率
 pub const DEFAULT_TARGET_SAMPLE_RATE: u32 = 48_000;
 
-/// 自定义 File IO 读取失败时，ffmpeg_audio 的 read 回调可能映射为此错误码
 const AVERROR_EIO: i32 = sys::averror(libc::EIO);
 
-/// 解码会话所需的资源（跨 seek 复用，避免重建 ffmpeg_audio 上下文）
-///
-/// 播放重采样器输出设备采样率、设备声道数的交错 f32
 pub struct DecoderData {
     reader: AudioReader,
     player_resampler: Resampler,
-    /// 网络中断句柄仅由远端源持有，stop() 取消后可在 seek 前重置
     cancel_handle: Option<HttpCancelHandle>,
-    /// CUE 虚拟分轨及当前相对位置，用于精确限制解码边界
     cue_info: Option<CueVirtualInfo>,
     cue_position_secs: f64,
 }
@@ -87,7 +79,6 @@ impl ProcessedStageHandle {
         }
     }
 
-    /// 为一次异步 prepare 预留代次；晚到结果只有代次仍匹配时才能安装。
     pub fn begin_stage(&self) -> u64 {
         let epoch = self.state.epoch.fetch_add(1, Ordering::AcqRel) + 1;
         if let Some(previous) = self.state.slot.lock().take() {
@@ -139,9 +130,6 @@ fn run_decode_safely(shared: &Shared, decode: impl FnOnce()) {
 }
 
 impl DecoderData {
-    /// 在已有 reader 上 seek，失败时调用方应回退到完整 load
-    ///
-    /// seek 后重采样器要 flush 掉残留样本，避免带上上一段尾巴
     pub fn seek(&mut self, position_secs: f64) -> bool {
         if let Some(handle) = &self.cancel_handle {
             handle.reset();
@@ -171,16 +159,11 @@ impl DecoderData {
         true
     }
 
-    /// 获取网络中断句柄，恢复解码时绑定到新的共享状态
     pub fn cancel_handle(&self) -> Option<HttpCancelHandle> {
         self.cancel_handle.clone()
     }
 }
 
-/// 启动解码线程，返回音频元数据和线程句柄
-///
-/// 线程结束时返回 `DecoderData`，调用方可通过 `handle.join()` 回收并复用于后续 seek，
-/// 避免重建 ffmpeg_audio 上下文。
 pub fn probe_metadata(
     source: &str,
     cover_cache_dir: Option<&str>,
@@ -249,7 +232,6 @@ pub fn prepare_processed_stage(
     })
 }
 
-/// 按已经打开的输出流采样率启动解码，避免为探测音源信息重复打开网络源
 pub fn start_prepared_decode(
     prepared: PreparedDecoder,
     shared: Arc<Shared>,
@@ -281,7 +263,6 @@ pub fn start_prepared_decode(
     Ok((metadata, handle, cancel_handle, stage_handle))
 }
 
-/// 用已有的 DecoderData 继续解码（seek 后复用）
 pub fn resume_decode(
     data: DecoderData,
     shared: Arc<Shared>,
@@ -599,24 +580,20 @@ fn apply_normalization_gain(
     }
 }
 
-/// 核心解码循环：每帧解码一次，使用复用缓冲分发到播放
 fn run_decoding_loop(
     data: &mut DecoderData,
     shared: &Shared,
     mut track_boundary: Option<ProcessedTrackBoundary>,
 ) {
-    // 响度归一化：有 ReplayGain 标签时用固定增益，否则用实时分析
     let has_replay_gain = (shared.normalization_gain() - 1.0).abs() > f32::EPSILON;
     let mut loudness = LoudnessAnalyzer::new(shared.sample_rate(), shared.channels());
     loudness.set_has_replay_gain(has_replay_gain);
     let max_player_samples = cue_player_sample_limit(data, shared.sample_rate(), shared.channels());
     let mut emitted_player_samples = 0_u64;
 
-    // 用于日志诊断：记录是否曾成功解码过帧
     let mut had_success = false;
 
     loop {
-        // 背压：缓冲区满时阻塞等待消费
         if !shared.wait_for_space() {
             return;
         }
@@ -626,7 +603,6 @@ fn run_decoding_loop(
 
         match data.reader.receive_frame() {
             Ok(Some(frame)) => {
-                // 1-to-N: 同一帧顺序喂两个重采样器
                 if data.player_resampler.process::<f32>(Some(&frame)).is_err() {
                     debug!("player resampler 处理失败，结束解码");
                     shared.mark_decode_failed();
@@ -635,7 +611,6 @@ fn run_decoding_loop(
                 let mut player_samples = shared.take_player_buffer();
                 player_samples.extend_from_slice(data.player_resampler.output_as::<f32>());
 
-                // 重采样可能还在攒样本，本轮没出数据就跳过
                 if player_samples.is_empty() {
                     shared.recycle_player_buffer(player_samples);
                     continue;
@@ -659,7 +634,6 @@ fn run_decoding_loop(
                 }
             }
             Ok(None) | Err(AudioError::Eof) => {
-                // EOF flush：把重采样器内部残留挤出来，否则最后几十毫秒丢失
                 let _ = data.player_resampler.process::<f32>(None);
                 let mut player_samples = shared.take_player_buffer();
                 player_samples.extend_from_slice(data.player_resampler.output_as::<f32>());
@@ -679,23 +653,15 @@ fn run_decoding_loop(
                 return;
             }
             Err(e) => {
-                // stop/切歌触发的 HTTP 取消不是源故障
                 if shared.is_stopping() {
                     debug!(error = %e, "解码线程因停止信号退出");
                     return;
                 }
-                // 本地 File 的 io::Error 可能经 ffmpeg_audio read 回调映射为 AVERROR(EIO)
                 let io_failure = match &e {
                     AudioError::Io(_) => true,
                     AudioError::FFmpeg(code, _) => *code == AVERROR_EIO,
                     _ => false,
                 };
-                // 统一标记 decode_failed：包括 IO 错误和 FFmpeg 数据错误
-                // 长时间暂停后 HTTP 流断开重连、URL 过期等场景下 FFmpeg 会报
-                // INVALIDDATA（非 EIO），但本质仍是数据源故障，需要标记以触发
-                // SourceError 让 JS 重新解析播放地址
-                // 尾部坏帧（FLAC ID3v1 / VBR 末帧）容忍由 position timer 的 3s
-                // 阈值保障：mark_decode_failed 后若 position 接近末尾仍发 Ended
                 shared.mark_decode_failed();
                 debug!(error = %e, had_success, io_failure, "解码线程异常结束");
                 return;
@@ -922,7 +888,6 @@ mod tests {
             });
         }
         shared.mark_eof();
-        // DSP 输出队列只有 4 块；消费线程与 producer 并行，验证真实背压路径。
         let worker_shared = Arc::clone(&shared);
         let worker = std::thread::spawn(move || run_dsp_safely(worker_shared, equalizer, tempo));
         let mut frames = 0;

@@ -28,7 +28,6 @@ const WEB_CONTROL_SETTING_PATHS = new Set(["system.onboardingCompleted", "system
 const LEGACY_FOLDER_VIEW_MODE_KEY = "atom-folder-view-mode";
 const LEGACY_LIBRARY_NAV_KEY = "/library";
 const SONGS_NAV_KEY = "/songs";
-/** 在线平台页；首次随版本引入时定位到首页之后 */
 const PLATFORMS_NAV_KEY = "/platforms";
 const HOME_NAV_KEY = "/";
 const LEGACY_DEFAULT_FIRST_NAV_GROUP = [
@@ -40,7 +39,6 @@ const LEGACY_DEFAULT_FIRST_NAV_GROUP = [
   "/stats",
 ];
 
-/** 读取当前浏览器 Control 自己持有的轻量配置。 */
 const loadWebControlEntries = (): Record<string, unknown> => {
   try {
     const raw = localStorage.getItem(WEB_CONTROL_CONFIG_KEY);
@@ -54,14 +52,12 @@ const loadWebControlEntries = (): Record<string, unknown> => {
   }
 };
 
-/** 应用只影响当前浏览器 Control 的展示配置。 */
 const applyWebControlEntry = (keyPath: string, value: unknown): void => {
   if (keyPath !== "system.uiZoom" || typeof value !== "number" || !Number.isFinite(value)) return;
   const percent = Math.max(50, Math.min(200, value));
   document.documentElement.style.setProperty("zoom", `${percent}%`);
 };
 
-/** 持久化当前浏览器 Control 自己持有的配置。 */
 const saveWebControlEntry = (keyPath: string, value: unknown): void => {
   if (!WEB_CONTROL_SETTING_PATHS.has(keyPath)) {
     throw new Error(`Setting is not owned by Web Control: ${keyPath}`);
@@ -72,33 +68,17 @@ const saveWebControlEntry = (keyPath: string, value: unknown): void => {
   applyWebControlEntry(keyPath, value);
 };
 
-/**
- * 对账有序集合：保留存档中仍有效的项（顺序不变），
- * 末尾补上完整集合里缺失的新项，剔除已失效的项
- * 用于平台/格式偏好——新增平台或格式时无需用户手动重置即可生效
- * @param stored - 存档顺序
- * @param all - 当前完整集合
- * @returns 对账后的顺序
- */
 const reconcileOrder = <T>(stored: T[], all: readonly T[]): T[] => {
   const known = stored.filter((item) => all.includes(item));
   const missing = all.filter((item) => !known.includes(item));
   return [...known, ...missing];
 };
 
-/**
- * 对账侧边栏导航分组：仅保留已知导航项并去重（空组保留），
- * 新增的导航项补到末组，存档无效时回退默认分组
- * @param stored - 存档分组
- * @returns 对账后的分组
- */
 export const reconcileNavGroups = (stored: unknown): SidebarNavGroup[] => {
   const all = DEFAULT_SIDEBAR_NAV_GROUPS.flatMap((group) => group.keys);
   const seen = new Set<string>();
   const groups: SidebarNavGroup[] = [];
   const source = Array.isArray(stored) ? stored : [];
-  // 存档里是否已见过「在线平台」项——用来区分「本次随版本首次引入」与
-  // 「用户已在侧边栏设置里调整过位置」。只有前者才替它选位置。
   const hadPlatforms = source.some(
     (group) =>
       Array.isArray((group as { keys?: unknown } | null)?.keys) &&
@@ -130,7 +110,6 @@ export const reconcileNavGroups = (stored: unknown): SidebarNavGroup[] => {
     return DEFAULT_SIDEBAR_NAV_GROUPS.map((group) => ({ ...group, keys: [...group.keys] }));
   const missing = all.filter((key) => !seen.has(key));
   if (missing.length > 0) groups[groups.length - 1].keys.push(...missing);
-  // 首次引入时把它从「末组」挪到首页之后；用户调整过则完全尊重其位置。
   if (!hadPlatforms) {
     const first = groups[0];
     const at = first.keys.indexOf(PLATFORMS_NAV_KEY);
@@ -141,11 +120,6 @@ export const reconcileNavGroups = (stored: unknown): SidebarNavGroup[] => {
   return groups;
 };
 
-/**
- * 对账侧边栏隐藏键：仅保留有效的导航项、歌单分组与歌单路由键，首页不可隐藏
- * @param stored - 存档隐藏键
- * @returns 对账后的隐藏键
- */
 export const reconcileHiddenKeys = (stored: string[]): string[] => {
   const valid = new Set([
     ...DEFAULT_SIDEBAR_NAV_GROUPS.flatMap((group) => group.keys),
@@ -157,11 +131,6 @@ export const reconcileHiddenKeys = (stored: string[]): string[] => {
     .filter((key) => key !== "/" && (valid.has(key) || key.startsWith("/collection/")));
 };
 
-/**
- * 对账侧边栏歌单顺序：剔除非法存档，保证各字段均为字符串数组
- * @param stored - 存档顺序
- * @returns 对账后的顺序
- */
 const reconcilePlaylistOrder = (stored: unknown): SidebarPlaylistOrder => {
   const record = (stored ?? {}) as Partial<Record<keyof SidebarPlaylistOrder, unknown>>;
   const orderOf = (value: unknown): string[] =>
@@ -176,10 +145,8 @@ const reconcilePlaylistOrder = (stored: unknown): SidebarPlaylistOrder => {
 export const useSettingsStore = defineStore(
   "settings",
   () => {
-    /** 界面语言 */
     const locale = ref<LocaleCode>("zh-CN");
 
-    /** 外观 */
     const appearance = reactive<AppearanceSettings>({
       songListDensity: "normal",
       songSortPreferences: {},
@@ -205,7 +172,6 @@ export const useSettingsStore = defineStore(
       fontFamily: "",
     });
 
-    /** 播放器 */
     const player = reactive<PlayerSettings>({
       playerBgType: "blur",
       playerBgFps: 30,
@@ -226,7 +192,6 @@ export const useSettingsStore = defineStore(
       showLyricInBar: true,
     });
 
-    /** 强迫症设置 */
     const preset = reactive<PresetSettings>({
       uncensorProfanity: false,
       hideVipTag: false,
@@ -234,7 +199,6 @@ export const useSettingsStore = defineStore(
       showSubtitle: true,
     });
 
-    /** 歌词 */
     const lyric = reactive<LyricSettings>({
       lyricSourcePreference: "auto",
       lyricSourceOrder: [...DEFAULT_LYRIC_SOURCE_ORDER],
@@ -288,13 +252,8 @@ export const useSettingsStore = defineStore(
       amllResetLineTimestamps: true,
     });
 
-    /** 系统配置 - 传递主进程 */
     const system = reactive<SystemConfig>(structuredClone(defaultSystemConfig));
 
-    /**
-     * 深合并：嵌套对象原地 mutate，叶子值不变就不写
-     * 避免浅 Object.assign 替换嵌套引用，导致依赖路径的 watcher 误触
-     */
     const deepAssign = (target: Record<string, unknown>, source: Record<string, unknown>): void => {
       for (const key of Object.keys(source)) {
         const next = source[key];
@@ -314,7 +273,6 @@ export const useSettingsStore = defineStore(
       }
     };
 
-    /** 同步 This Control 配置与 Core Settings；Core snapshot 最后覆盖 Core-owned domain。 */
     const syncSystem = async (): Promise<void> => {
       try {
         for (const [keyPath, value] of Object.entries(loadWebControlEntries())) {
@@ -330,10 +288,6 @@ export const useSettingsStore = defineStore(
       } catch {}
     };
 
-    /**
-     * 写入后端配置并同步本地
-     * 先就地 mutate 叶子保证 UI 即时反馈，IPC 落盘异步执行
-     */
     const setSystem = async (keyPath: string, value: unknown): Promise<void> => {
       setByPath(system, keyPath, value);
       try {
@@ -347,7 +301,6 @@ export const useSettingsStore = defineStore(
       }
     };
 
-    /** 本地配置写入后处理 */
     const afterLocalChange = (path: string, value: unknown): void => {
       if (path === "lyric.springPreset" && value !== "custom") {
         const params = SPRING_PRESETS[value as Exclude<SpringPreset, "custom">];
@@ -390,7 +343,6 @@ export const useSettingsStore = defineStore(
         if (typeof lyric.detectBackgroundLyrics !== "boolean") {
           lyric.detectBackgroundLyrics = true;
         }
-        // 已有的跨标签设置优先；首次升级时才沿用当前标签页的旧会话值。
         const saved = JSON.parse(localStorage.getItem(store.$id) || "{}") as {
           appearance?: {
             songListDensity?: unknown;
@@ -445,7 +397,6 @@ export const useSettingsStore = defineStore(
           appearance.folderBrowseOrder = "asc";
           persistAppearanceMigration = true;
         }
-        // 水合钩子早于自动持久化订阅，迁移结果需要立即写入。
         if (persistAppearanceMigration || persistPlayerMigration) store.$persist();
         lyric.lyricSourceOrder = reconcileOrder(lyric.lyricSourceOrder, SUPPORTED_LYRIC_PLATFORMS);
         if (lyric.lyricSourcePreference === "qobuz" || lyric.lyricSourcePreference === "tidal") {

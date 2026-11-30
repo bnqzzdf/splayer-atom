@@ -2,13 +2,9 @@
 import { radioGroupContextKey, type GroupSize, type SRadioGroupValue } from "./group-context";
 
 export interface SRadioGroupProps {
-  /** 组选中值 */
   value?: SRadioGroupValue | null;
-  /** 原生分组名 */
   name?: string;
-  /** 组禁用 */
   disabled?: boolean;
-  /** 组内统一尺寸 */
   size?: GroupSize;
 }
 

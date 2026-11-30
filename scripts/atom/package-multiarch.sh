@@ -1,19 +1,4 @@
 #!/bin/sh
-# 把共享 app/renderer/node_modules 与多组 native addon 打成两个架构包。
-#
-# x86_64：variants/v1 .. v4/zen4（v1 为 ALSA-only）
-# aarch64：variants/arm64
-#
-# 用法：
-#   package-multiarch.sh --arch x86_64 \
-#     --base out/splayer-atom-core-...-linux-x64.tar.gz \
-#     --native-root out/native --out out
-#
-#   package-multiarch.sh --arch aarch64 \
-#     --base out/splayer-atom-core-...-linux-x64.tar.gz \
-#     --native-root /path/to/arm-native-root --out out \
-#     --arm-node /path/to/node-v24.22.2-linux-arm64/bin/node \
-#     --arm-sqlite /path/to/prebuilds/linux-arm64.node
 set -eu
 
 ROOT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
@@ -27,7 +12,23 @@ INSTALL_SCRIPT="$ROOT_DIR/scripts/atom/core-system/install-multiarch.sh"
 
 die() { echo "[MultiArchPackage] $*" >&2; exit 1; }
 usage() {
-    sed -n '2,/^set -eu/p' "$0" | sed 's/^# \{0,1\}//' | sed '$d'
+    cat <<'USAGE'
+把共享 app/renderer/node_modules 与多组 native addon 打成两个架构包。
+
+x86_64：variants/v1 .. v4/zen4（v1 为 ALSA-only）
+aarch64：variants/arm64
+
+用法：
+  package-multiarch.sh --arch x86_64 \
+    --base out/splayer-atom-core-...-linux-x64.tar.gz \
+    --native-root out/native --out out
+
+  package-multiarch.sh --arch aarch64 \
+    --base out/splayer-atom-core-...-linux-x64.tar.gz \
+    --native-root /path/to/arm-native-root --out out \
+    --arm-node /path/to/node-v24.22.2-linux-arm64/bin/node \
+    --arm-sqlite /path/to/prebuilds/linux-arm64.node
+USAGE
 }
 
 while [ $# -gt 0 ]; do
@@ -161,7 +162,6 @@ variants: $NATIVE_VARIANTS
 install: ./install.sh --cpu auto --prefix /opt/splayer-atom-core
 EOF
 
-# 包内自校验；C locale 防止 sha256sum 本地化导致 grep 失效。
 export LC_ALL=C LANG=C
 (
     cd "$PKG_ROOT"

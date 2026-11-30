@@ -1,23 +1,19 @@
 import type { PluginInfo } from "@shared/types/plugin";
 import { pluginClient } from "@/core/pluginClient";
 
-/** 插件管理 Pinia store */
 export const usePluginsStore = defineStore("plugins", () => {
   const list = shallowRef<PluginInfo[]>([]);
   const loaded = ref(false);
   let unsubscribe: (() => void) | null = null;
 
-  /** 仅 manifest.type 不为 "control" 的插件（音源类，含 type 缺省） */
   const sourcePlugins = computed(() =>
     list.value.filter((info) => info.manifest.type !== "control"),
   );
 
-  /** manifest.type === "control" 的插件（控制类） */
   const controlPlugins = computed(() =>
     list.value.filter((info) => info.manifest.type === "control"),
   );
 
-  /** 启用且就绪的插件贡献的歌曲菜单项，按插件归组（无 ui 权限的已被主进程过滤为空，不在此出现） */
   const menuContributions = computed(() =>
     list.value
       .filter(
@@ -31,7 +27,6 @@ export const usePluginsStore = defineStore("plugins", () => {
       })),
   );
 
-  /** 拉取列表并建立状态订阅 */
   const load = async (): Promise<void> => {
     list.value = await pluginClient.list();
     loaded.value = true;
@@ -46,7 +41,6 @@ export const usePluginsStore = defineStore("plugins", () => {
     }
   };
 
-  /** 从远端 URL 下载并导入 */
   const installFromUrl = async (
     url: string,
   ): Promise<{ ok: boolean; id?: string; error?: string }> => {
@@ -61,25 +55,13 @@ export const usePluginsStore = defineStore("plugins", () => {
     return res;
   };
 
-  /**
-   * 启用或禁用指定插件
-   * @param id - 插件 ID
-   * @param enabled - 目标启用状态
-   */
   const setEnabled = async (id: string, enabled: boolean): Promise<void> => {
     const info = list.value.find((item) => item.manifest.id === id);
     if (!info) return;
-    // 本地先改，开关即时反映
     list.value = list.value.map((item) => (item.manifest.id === id ? { ...item, enabled } : item));
     await pluginClient.setEnabled(id, enabled);
   };
 
-  /**
-   * 写入控制类插件的单个配置项。
-   * @param id - 插件 ID
-   * @param key - 配置项 key
-   * @param value - 新值
-   */
   const setSetting = async (id: string, key: string, value: unknown): Promise<void> => {
     list.value = list.value.map((info) =>
       info.manifest.id === id
@@ -89,11 +71,6 @@ export const usePluginsStore = defineStore("plugins", () => {
     await pluginClient.setSetting(id, key, value);
   };
 
-  /**
-   * 手动检查插件更新：有新版时用返回的最新信息替换列表项，卡片随即显示更新提示。
-   * @param id - 插件 ID
-   * @returns ok 是否成功联网比对；hasUpdate 是否发现新版
-   */
   const checkUpdate = async (
     id: string,
   ): Promise<{ ok: boolean; hasUpdate: boolean; plugin?: PluginInfo; error?: string }> => {
@@ -107,11 +84,6 @@ export const usePluginsStore = defineStore("plugins", () => {
     return res;
   };
 
-  /**
-   * 一键更新插件：拉取 updateUrl 原地覆盖，成功后用返回的最新信息替换列表项。
-   * @param id - 插件 ID
-   * @returns ok 成功;失败时 fallbackUrl 为可手动打开的更新地址(若有)
-   */
   const applyUpdate = async (
     id: string,
   ): Promise<{ ok: boolean; plugin?: PluginInfo; error?: string; fallbackUrl?: string }> => {

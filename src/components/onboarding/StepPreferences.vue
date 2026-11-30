@@ -50,7 +50,7 @@ const isColorActive = (hex: string): boolean =>
     </p>
 
     <div class="flex flex-col mb-6">
-      <!-- 语言 -->
+
       <h3 class="text-sm font-medium text-on-surface-variant/80 mb-2 px-1">
         {{ t("settings.section.language") }}
       </h3>
@@ -68,7 +68,7 @@ const isColorActive = (hex: string): boolean =>
         </div>
       </div>
 
-      <!-- 主题 -->
+
       <h3 class="text-sm font-medium text-on-surface-variant/80 mt-5 mb-2 px-1">
         {{ t("settings.section.theme") }}
       </h3>

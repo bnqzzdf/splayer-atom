@@ -103,7 +103,6 @@ test("Core rejects nested scan roots before writing, without touching tracks or 
     assert.deepEqual(store.get("library.scanDirs"), [album, sibling]);
     assert.deepEqual(before(), original);
 
-    // Control 可能还持有旧投影：Core 必须独立识别反向嵌套。
     const staleControl = await post("/library/scan-dirs/add", { dir: music });
     assert.equal(staleControl.status, 409);
     assert.equal(staleControl.body.error, "SCAN_DIR_NESTED");

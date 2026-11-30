@@ -131,7 +131,6 @@ impl DirectPcmFrame {
         let source = unsafe { slice::from_raw_parts(self.payload_ptr()?.cast::<i16>(), samples) };
         self.pcm32_wire.resize(samples, 0);
         for (dest, &sample) in self.pcm32_wire.iter_mut().zip(source) {
-            // 用高 16 位保存原样本，低位补零以保持原量程和有效位。
             *dest = i32::from(sample) << 16;
         }
         Ok((
@@ -409,7 +408,6 @@ impl DirectPcmFrame {
         Ok(())
     }
 
-    /// 保留当前 frame 起点后的前 keep 个每声道 sample，不修改任何样本值。
     fn trim_end_samples(&mut self, keep: usize) -> Result<()> {
         let format = self.format()?;
         let available = self.samples_per_channel();
@@ -473,7 +471,6 @@ unsafe fn interleave_planar<T: Copy>(
 }
 
 fn lossy_float_to_s32(sample: f32) -> i32 {
-    // 只在有损解码器输出 float 时作 PCM 表示转换，原始无损整数样本不经过此计算。
     ((sample as f64) * 2_147_483_648.0)
         .round()
         .clamp(i32::MIN as f64, i32::MAX as f64) as i32
@@ -486,7 +483,6 @@ impl Drop for DirectPcmFrame {
     }
 }
 
-// AVFrame 由单一拥有者移动，底层 AVBufferRef 只通过 FFmpeg 引用计数共享。
 unsafe impl Send for DirectPcmFrame {}
 
 #[derive(Debug, Clone, Copy)]
@@ -502,9 +498,6 @@ struct DirectPcmActivePacketTimeline {
     consumed_samples: u64,
 }
 
-/// APE 等解码器可能不给 AVFrame 填 timestamp，且一个 packet 会拆成多个 frame。
-/// Source Direct seek 不能因此放弃样本级定位：按 demux packet 的时间轴和持续时长
-/// 推导每个 frame 的起点，只用于 seek 裁切，不修改 PCM 数据。
 fn seek_packet_frame_timestamp(
     timeline: &mut VecDeque<DirectPcmPacketTimeline>,
     active: &mut Option<DirectPcmActivePacketTimeline>,
@@ -520,8 +513,6 @@ fn seek_packet_frame_timestamp(
 
     if active.is_none() {
         let mut current = timeline.pop_front()?;
-        // 部分 APE 的 seek 首包没有 PTS/DTS；下一包的时间戳减去本包 duration
-        // 可以恢复首包起点，且不依赖 codec 私有 frame timestamp。
         if current.timestamp == sys::AV_NOPTS_VALUE && current.duration > 0 {
             if let Some(next) = timeline.front() {
                 if next.timestamp != sys::AV_NOPTS_VALUE {
@@ -749,7 +740,6 @@ impl DirectPcmDecoder {
         Ok(sample_rate)
     }
 
-    /// 按源 sample frame 精确 seek；用于 CUE 75fps 边界，避免先量化到微秒造成 off-by-one。
     pub(crate) fn seek_sample_frame(
         &mut self,
         target_sample: u64,
@@ -1014,7 +1004,6 @@ impl DirectPcmDecoder {
     }
 }
 
-// FFmpeg 上下文只在线程间移动，不会被两个线程并发调用。
 unsafe impl Send for DirectPcmDecoder {}
 
 impl Drop for DirectPcmDecoder {
@@ -1065,7 +1054,6 @@ impl DirectPcmSlot {
     }
 }
 
-// slot 的 frame 只在 FILLING 时由 producer 修改，在 READY/IN_FLIGHT 时只读。
 unsafe impl Sync for DirectPcmSlot {}
 
 enum DirectPcmCommand {

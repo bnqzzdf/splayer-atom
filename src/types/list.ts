@@ -1,4 +1,3 @@
-/** 歌曲列表排序字段 */
 export type SortField =
   | "none"
   | "title"
@@ -11,7 +10,6 @@ export type SortField =
   | "ctime"
   | "track";
 
-/** 歌曲列表排序方向 */
 export type SortOrder = "asc" | "desc";
 
 export type SongSortScope =
@@ -44,7 +42,6 @@ const SONG_SORT_FIELDS: SortField[] = [
   "track",
 ];
 
-/** 不接受任意专辑/歌单 ID 作为偏好键，避免长期积累失效键值。 */
 export const normalizeSongSortPreferences = (input: unknown): SongSortPreferences => {
   if (!input || typeof input !== "object" || Array.isArray(input)) return {};
   const record = input as Record<string, unknown>;

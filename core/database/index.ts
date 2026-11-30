@@ -5,27 +5,22 @@ import { libraryLog } from "@main/utils/logger";
 import { databaseDir } from "@main/utils/paths";
 import { migrate } from "./migration";
 
-/** 数据库文件路径 */
 const dbPath = path.join(databaseDir, "library.db");
 
 let db: Database.Database | null = null;
 
-/** 获取数据库实例 */
 export const getDb = (): Database.Database => {
   if (!db) throw new Error("Database not initialized");
   return db;
 };
 
-/** 数据库是否已打开 */
 export const isDbOpen = (): boolean => db !== null;
 
-/** 初始化数据库：打开连接、启用 WAL、建表建索引、执行迁移 */
 export const initDatabase = (): void => {
   fs.mkdirSync(databaseDir, { recursive: true });
   db = new Database(dbPath);
   db.pragma("journal_mode = WAL");
 
-  // lyric_cache 是纯缓存表：如果老 DB 里的 schema 跟当前代码期望的不一致，直接丢重建
   const cols = db.prepare("PRAGMA table_info(lyric_cache)").all() as { name: string }[];
   if (cols.length > 0 && !cols.some((c) => c.name === "data")) {
     db.exec("DROP TABLE lyric_cache");
@@ -234,7 +229,6 @@ export const initDatabase = (): void => {
   libraryLog.info(`数据库已初始化: ${dbPath}`);
 };
 
-/** 关闭数据库连接 */
 export const closeDatabase = (): void => {
   if (db) {
     db.close();

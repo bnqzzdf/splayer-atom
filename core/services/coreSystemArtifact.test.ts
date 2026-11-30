@@ -50,7 +50,7 @@ test("Core production build targets Node 24 and keeps only better-sqlite3 extern
 });
 
 test("Web Control uses a standalone Vite build without Electron main or preload", () => {
-  assert.match(webConfigSource, /SPlayer Atom 唯一 Web Control 构建配置/);
+  assert.match(webConfigSource, /export default defineConfig\(\{/);
   assert.match(webConfigSource, /out", "renderer"/);
   assert.match(webConfigSource, /index: resolve\(root, "index\.html"\)/);
   assert.doesNotMatch(webConfigSource, /electron|preload|ATOM_CORE_WEB_BUILD/);
@@ -127,7 +127,7 @@ test("system-runtime launcher and systemd unit execute the same Core entry", () 
   assert.match(launcherSource, /app\/index\.js/);
   assert.match(serviceSource, /WorkingDirectory=\/opt\/splayer-atom-core/);
   assert.match(serviceSource, /ExecStart=\/opt\/splayer-atom-core\/bin\/splayer-atom-core/);
-  assert.match(serviceSource, /Diretta Host.*root/);
+  assert.match(serviceSource, /^# @ATOM_SERVICE_USER@$/m);
 });
 
 test("final tar artifact smoke starts the extracted Core on an isolated port", () => {
@@ -184,15 +184,11 @@ test("system and bundled runtime remain deployment variants of the same staged C
     /splayer-atom-core-\$\{version\}-\$\{shortCoreCommit\(commit\)\}-\$\{buildDate\}-\$\{buildTime\}\$\{coreArtifactSuffix\(bundleNode, direttaVariant, runtime\)\}/,
   );
 
-  // 打包时刻进入文件名：同一天多次构建不会互相覆盖
   assert.match(artifactNameSource, /resolveCoreBuildTime/);
   assert.match(artifactNameSource, /ATOM_BUILD_TIME 必须使用 HHMMSS 格式/);
-  // 内容可复现性保持不变：runtime.json 仍然只记日期，不记时刻
   assert.match(stageSource, /buildDate: formatCoreBuildDate\(buildDate\)/);
   assert.doesNotMatch(stageSource, /buildTime: buildTime/);
-  // build-core-system 把时刻一次性下发，保证 stage 与 check 算出同一个文件名
   assert.match(buildSource, /ATOM_BUILD_TIME: buildTime/);
-  // 单独运行/跨天复核时退回「取最新产物」，不再依赖秒级重建
   assert.match(
     artifactCheckSource,
     /findLatestCoreArtifact\(root, bundleRuntime, direttaVariant, runtimeFlavor\)/,
@@ -224,9 +220,6 @@ test("Core artifact paths are bundle-relative and scanner stays Electron-free", 
 });
 
 test("产物解包后直接是安装根，不再套 core-system/ 这一层", () => {
-  // 归档从暂存目录内部创建（cwd = out/core-system，成员是 "."），
-  // 于是解包到目标路径即得到 app/ renderer/ bin/ runtime.json …。
-  // 一旦有人改回 `cwd: out` + 成员 "core-system"，部署脚本又会多出一层目录。
   const tarStart = stageSource.indexOf("const tar = spawnSync(");
   const tarEnd = stageSource.indexOf("if (tar.error)", tarStart);
   assert.ok(tarStart > 0 && tarEnd > tarStart, "未找到 tar 调用");
@@ -236,7 +229,6 @@ test("产物解包后直接是安装根，不再套 core-system/ 这一层", () 
   assert.doesNotMatch(tarCall, /"core-system"/);
   assert.match(tarCall, /cwd: outputDir/);
 
-  // 校验脚本按同一个约定解包：安装根就是解包目录本身
   assert.match(artifactCheckSource, /const installRoot = tempDir;/);
   assert.doesNotMatch(artifactCheckSource, /path\.join\(tempDir, "core-system"\)/);
 });

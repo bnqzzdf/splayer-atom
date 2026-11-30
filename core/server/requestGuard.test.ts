@@ -45,7 +45,6 @@ test("request guard rejects cross-site, opaque-origin and DNS-rebinding requests
     ).status,
     403,
   );
-  // 非开发模式下同主机不同端口也属跨源。
   assert.equal(
     (await post(app, { host: "192.168.1.5:14558", origin: "http://192.168.1.5:5173" })).status,
     403,

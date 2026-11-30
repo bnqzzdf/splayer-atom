@@ -143,7 +143,6 @@ const streamMaterial = async (c: Context) => {
   }
 };
 
-/** Core-owned Local Folder Browser routes. */
 export const buildFolderRoutes = (): Hono => {
   const api = new Hono();
 

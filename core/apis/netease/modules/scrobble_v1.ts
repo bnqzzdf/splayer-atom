@@ -1,8 +1,3 @@
-/**
- * 听歌打卡 - NCBL 加密版
- *
- * 仿桌面客户端 PLV/PLD 上报。
- */
 
 import type { NeteaseModule } from "../core/types";
 import {

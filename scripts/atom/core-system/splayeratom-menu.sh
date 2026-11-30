@@ -1,6 +1,4 @@
 #!/bin/sh
-# 生成 /opt/{.gentooplayer,script-server}/web/conf/runners/zz_splayeratom_ctl.json。
-# 安装器与开机钩子共用；幂等，菜单序号稳定。
 set -u
 export LC_ALL=C LANG=C
 

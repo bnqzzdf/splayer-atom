@@ -98,7 +98,6 @@ const configuredRoots = (): string[] =>
     collator.compare(a, b),
   );
 
-/** 将 Folder 逻辑路径限制在已配置音乐根目录；不 realpath，保持 symlink 的 root-relative 身份。 */
 export const resolveFolderPath = (input: string): { path: string; root: string } => {
   const candidate = path.resolve(input.trim());
   const root = configuredRoots()
@@ -286,7 +285,6 @@ const hasPrefix = (buffer: Buffer, bytes: number[]): boolean =>
 
 const looksLikeText = (buffer: Buffer): boolean => {
   if (buffer.length === 0) return true;
-  // UTF-16 BOM 文本允许大量 NUL；其余 NUL 基本可判定为二进制。
   if (hasPrefix(buffer, [0xff, 0xfe]) || hasPrefix(buffer, [0xfe, 0xff])) return true;
   let control = 0;
   for (const byte of buffer) {
@@ -298,10 +296,6 @@ const looksLikeText = (buffer: Buffer): boolean => {
   return control / buffer.length <= 0.02;
 };
 
-/**
- * 附属文本在 UTF/BOM 之外兼顾常见 Windows rip log。
- * 大量成对 GBK/GB18030 高位字节时优先中文编码，否则回退 Windows-1252。
- */
 const decodeMaterialText = (buffer: Buffer): string => {
   if (buffer.length === 0) return "";
   if (
@@ -581,7 +575,6 @@ const compareBrowseEntries = (
     return mtime !== 0 ? mtime : compareNamesAndPaths(a, b);
   }
 
-  // 曲目排序只作用于媒体组；目录、资料和未知轨号媒体始终保持名称升序。
   if (entryRank(a) !== 1) return compareNamesAndPaths(a, b);
   const aTrack = validTrackPosition(a);
   const bTrack = validTrackPosition(b);
@@ -734,7 +727,6 @@ export const browseFolder = async (
   const associationTracks: Track[] = [];
   let associationsReliable = true;
 
-  // CUE backing audio 在浏览层即可通过 FILE 行确认，无需 metadata probe。
   const cueInspections = new Map<string, { backingPath: string; trackCount: number }>();
   const cueBackings = new Set<string>();
   for (const entry of files.filter((item) => extension(item.path) === "cue")) {
@@ -829,7 +821,6 @@ export const browseFolder = async (
           mtime: entry.mtime,
         });
       } catch {
-        // 扩展名白名单不是内容信任边界；伪装/损坏的二进制文件不进入 Folder 视图。
       }
     }
   }
@@ -1107,7 +1098,6 @@ const resolveDirectoryAction = async (
       if (inspection && tracks.length > 0) backing.add(pathKey(inspection.backingPath));
       directTracks.push(...tracks);
     } catch {
-      // 无效 CUE 不能隐藏 backing audio；音频稍后仍会正常加入。
     }
   }
 
@@ -1197,7 +1187,6 @@ const resolveActionTracks = async (
   }
 };
 
-/** Folder 播放动作的纯解析阶段；供动作组合与验证复用，不修改队列。 */
 export const resolveFolderPlaybackTracks = async (
   input: string,
   recursive = true,
@@ -1444,8 +1433,6 @@ export const searchFolders = async (
   if (signal?.aborted) throw new Error("FOLDER_SEARCH_CANCELLED");
 
   const data = matches.slice(offset, offset + limit);
-  // truncated 表示本次搜索触及遍历预算，不伪造无法推进的 offset cursor。
-  // 只有已经实际拿到下一条结果时才暴露 nextCursor，避免稀疏匹配下空页死循环。
   const hasMore = matches.length > offset + data.length;
   return {
     data,
@@ -1559,7 +1546,6 @@ const folderDirectoryArtworkPath = async (physical: PhysicalEntry[]): Promise<st
       await verifyMaterialSignature(found.path, "image");
       return found.path;
     } catch {
-      // 损坏或伪装图片继续尝试下一个候选。
     }
   }
   if (images.length === 1) {

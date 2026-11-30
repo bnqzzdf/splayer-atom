@@ -30,7 +30,6 @@ const mapArtist = (artist: ArtistSummary): ArtistSummary => ({
   cover: controlAssetUrl(artist.cover),
 });
 
-/** Library Core Domain request client。 */
 export const libraryClient: LibraryApi = {
   scan: (incremental = true) =>
     request<IpcResponse>("/library/scan", json({ incremental })).catch((error) => ({

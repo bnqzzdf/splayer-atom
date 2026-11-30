@@ -35,7 +35,6 @@ async fn call_qobuz(
 
     match action {
         "auth_login" | "login" => client.auth_login(&params).await,
-        // 一键 OAuth：起本地回调监听 → 等浏览器回跳 → 兑换 token。
         "auth_oauth_start" | "oauth_start" => client.auth_oauth_start(&params).await,
         "auth_oauth_await" | "oauth_await" => client.auth_oauth_await(&params).await,
         "auth_status" | "status" | "user_detail" => client.auth_status().await,
@@ -49,7 +48,6 @@ async fn call_qobuz(
         "user_getFavorites" | "favorites" => client.user_get_favorites(&params).await,
         "favorite_create" => client.favorite_create(&params).await,
         "favorite_delete" => client.favorite_delete(&params).await,
-        // 首页（发现页）与分类导航
         "discover_index" | "home" => client.discover_index(&params).await,
         "discover_section" => client.discover_section(&params).await,
         "genre_list" | "genres" => client.genre_list(&params).await,
@@ -59,7 +57,6 @@ async fn call_qobuz(
     }
 }
 
-/// 一次 provider 调用及其可能产生的认证更新。
 pub struct ProviderCallResult {
     pub value: Value,
     pub refreshed_tokens: Option<(String, Option<String>, Option<u64>)>,
@@ -140,7 +137,6 @@ async fn call_tidal_with_client(
         "playlist_get" | "playlist" => client.playlist_get(&params).await,
         "playlist_getTracks" => client.playlist_get_tracks(&params).await,
         "user_getFavorites" | "favorites" => client.user_get_favorites(&params).await,
-        // 首页（pages）与分类导航
         "pages_home" | "home" => client.pages_home(&params).await,
         "pages_get" => client.pages_get(&params).await,
         "genres" | "genre_list" => client.genres(&params).await,
@@ -150,9 +146,6 @@ async fn call_tidal_with_client(
     }
 }
 
-/// 调用 Atom 正式维护的流媒体协议实现。
-///
-/// 登录态与持久化由 Node Core 持有；这里仅根据本次调用传入的认证上下文执行平台协议。
 pub async fn call_provider(
     platform: &str,
     action: &str,

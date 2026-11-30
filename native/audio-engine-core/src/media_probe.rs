@@ -7,9 +7,6 @@ use ffmpeg_audio::{AudioReader, HttpAudioSource, HttpCancelHandle, SeekMode};
 use crate::cue::CueVirtualInfo;
 use crate::metadata::{self, AudioMetadata};
 
-/// 已打开且完成元数据探测的音源。
-///
-/// 这里只拥有输入、元数据与分轨信息，不创建播放重采样器或 DSP 实例。
 pub struct PreparedMedia {
     pub(crate) reader: AudioReader,
     pub(crate) metadata: AudioMetadata,
@@ -19,17 +16,14 @@ pub struct PreparedMedia {
 }
 
 impl PreparedMedia {
-    /// 音源原始采样率，供后续输出协商使用。
     pub fn original_sample_rate(&self) -> u32 {
         self.metadata.original_sample_rate
     }
 
-    /// 源声道数；ALSA processed 必须保持声道语义，不允许隐式 remix。
     pub fn original_channels(&self) -> u16 {
         self.metadata.channels
     }
 
-    /// 只消费探测结果，不启动播放链路。
     pub fn into_metadata(self) -> AudioMetadata {
         self.metadata
     }
@@ -98,7 +92,6 @@ pub fn prepare_media(
     })
 }
 
-/// 根据 source 类型建立可 seek 的输入；不包含任何输出或 DSP 决策。
 fn open_source(
     source: &str,
     cancel_handle: HttpCancelHandle,

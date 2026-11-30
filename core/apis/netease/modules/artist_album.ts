@@ -1,13 +1,3 @@
-/**
- * 歌手专辑列表
- *
- * params:
- * - id     歌手 id
- * - limit  返回数量，默认 30
- * - offset 偏移
- *
- * 响应：`{ code, hotAlbums: [...], more, artist }`
- */
 
 import { createOption } from "../core/option";
 import type { NeteaseModule } from "../core/types";

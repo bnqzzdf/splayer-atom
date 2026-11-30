@@ -1,10 +1,3 @@
-/**
- * KG 请求层
- *
- * 提供两种请求方式：
- * - kgRequest: 基础 HTTP GET 请求（用于 mobilecdn、songsearch、lyrics 等公开接口）
- * - kgGatewayRequest: KG网关鉴权请求（自动注入设备标识、时间戳、签名与网关路由头）
- */
 
 import { KG_GATEWAY_URL, getKgAppid, getKgClientver } from "./config";
 import { cleanKgResponse, getDeviceMid, signatureAndroidParams } from "./crypto";
@@ -25,12 +18,6 @@ export interface KGRawBody {
   [key: string]: unknown;
 }
 
-/**
- * 基础 GET 请求
- * @param url - 请求 URL
- * @param options - 请求配置
- * @returns 解析后的 JSON body
- */
 export const kgRequest = async <T = unknown>(
   url: string,
   options: FetchOptions = {},
@@ -62,12 +49,6 @@ export interface GatewayRequestOptions {
   timeoutMs?: number;
 }
 
-/**
- * 发送带 Android 签名的KG网关请求
- * @param path - 网关相对路径（如 /v1/search/album）
- * @param options - 请求配置项
- * @returns 解析后的 JSON body
- */
 export const kgGatewayRequest = async <T = KGRawBody>(
   path: string,
   options: GatewayRequestOptions = {},

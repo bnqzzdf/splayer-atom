@@ -14,15 +14,12 @@ const enLocale = JSON.parse(read("../../src/i18n/locales/en-US.json")) as {
 
 test("认证失效时平台首页给出「去登录」入口而不是裸错误串", () => {
   assert.match(platformHomeSource, /const isAuthError = \(message: string\): boolean =>/);
-  // 各平台对「需要登录」的措辞不同，实测遇到的都要认出来
   assert.match(platformHomeSource, /not logged in/);
   assert.match(platformHomeSource, /authentication is required/);
   assert.match(platformHomeSource, /const errorNeedsLogin = computed/);
-  // 模板：认证类错误显示去登录按钮，其余才展示原始报文
   assert.match(platformHomeSource, /v-if="errorNeedsLogin"/);
   assert.match(platformHomeSource, /platformHome\.signIn/);
   assert.match(platformHomeSource, /v-else>\{\{ error \}\}/);
-  // 登录成功后自动重载，省掉用户手动刷新
   assert.match(platformHomeSource, /const onLoginDialogClose = async \(open: boolean\)/);
   assert.match(
     platformHomeSource,

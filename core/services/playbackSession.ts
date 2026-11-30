@@ -151,7 +151,6 @@ const publishPlaybackError = (code: ErrorCode): void => {
   publishCoreControlEvent(event);
 };
 
-/** Linux Core Diretta Host requires root privileges in the supported deployment model. */
 const assertCoreDirettaPrivilege = (deviceId: string | null | undefined): void => {
   if (
     process.platform === "linux" &&
@@ -234,11 +233,6 @@ const logicalDsdQuality = (quality: AudioQuality | undefined): AudioQuality | un
   return /(?:sacd|dsd|dsf|dff|dst)/i.test(quality.codec) ? quality : undefined;
 };
 
-/**
- * FFmpeg exposes DSD as packed 8-bit samples at DSD clock / 8 (DSD64 => 352.8 kHz / 8 bit).
- * Playback presentation must keep the scanner's logical 1-bit DSD clock instead of leaking that
- * decoder storage representation into Control.
- */
 const projectLogicalDsdPlaybackMetadata = (
   track: Track,
   detail?: TrackDetail,
@@ -274,7 +268,6 @@ const publishTrackLoaded = (
   publishCoreControlEvent(event);
 };
 
-/** gapless/full load 都用同一规则补齐未扫描本地文件的轻量 Track。 */
 const enrichLocalTrackFromMediaInfo = (track: Track, mediaInfo?: MediaInfo): Track => {
   if (track.source !== "local" || !mediaInfo) return track;
   const fileName = track.path?.split(/[/\\]/).pop() ?? "";
@@ -467,7 +460,6 @@ const loadIndex = async (
 ): Promise<void> => {
   const sourceRecovery = runtime.sourceRecovery === true;
   if (targetIndex < 0 || targetIndex >= queue.length) throw new Error("queue index out of range");
-  // Direct staging/cancel 与 full load 共享同一个 native runtime；先收敛旧控制命令，避免跨格式重连竞态。
   await waitForPlaybackPreloadIdle();
   if (!selectedOutputId()) {
     throw new CorePlaybackLoadError(
@@ -570,8 +562,6 @@ const loadIndex = async (
   active = index >= 0;
   const loadedTrack = item.track;
   const duration = Math.max(loadedTrack.duration || 0, result.data.mediaInfo.duration);
-  // 成功加载后的 session publish 必须晚于 NowPlaying 提交：Control 即使漏掉一次
-  // trackLoaded，也能用 session.current 与 /now-playing 做一致性恢复。
   nowPlaying.update({ ...loadedTrack, duration }, result.data.detail);
   nowPlaying.onPosition(0, autoPlay);
   nowPlaying.onPlayStateChange(autoPlay ? "playing" : "paused");
@@ -636,7 +626,6 @@ export const initPlaybackSession = async (): Promise<void> => {
   }
   const player = getPlayer();
   player.setAlsaPlaybackMode(store.get("player.alsaPlaybackMode"));
-  // Core 启动时恢复持久化样本域设置。
   player.setVolume(store.get("player.volume"));
   player.setNormalizationEnabled(store.get("player.loudnessNormalization"));
   player.setClippingProtectionEnabled(store.get("player.clippingProtection"));
@@ -670,7 +659,6 @@ export const initPlaybackSession = async (): Promise<void> => {
   }
 };
 
-/** 释放 Atom-owned 远端输出运行态；本地 audio-engine 继续使用既有 lifecycle。 */
 export const shutdownPlaybackSession = async (): Promise<void> => {
   ++loadGeneration;
   invalidatePlaybackPreload();
@@ -687,10 +675,8 @@ export const shutdownPlaybackSession = async (): Promise<void> => {
 
 export const getPlaybackSession = (): PlaybackSessionSnapshot => snapshot();
 
-/** Core playback policy 改变后重算下一首预载；若不再满足条件会取消已有 Direct staging。 */
 export const refreshPlaybackPreload = (): void => scheduleNextPlaybackPreload();
 
-/** 一次性接收旧 renderer IndexedDB 队列；已有 main session 时绝不覆盖。 */
 export const migrateLegacyQueue = (
   items: PlaybackQueueItem[],
   legacyOriginalQueue: PlaybackQueueItem[] | null,
@@ -730,7 +716,6 @@ const applyPersonalFmPool = (tracks: Track[]): boolean => {
   return active;
 };
 
-/** 保持当前曲在首位并随机其余队列；originalQueue 始终保留未随机顺序。 */
 const shuffleKeepingCurrent = (): void => {
   if (queue.length <= 1) {
     index = queue.length === 1 ? 0 : -1;
@@ -878,10 +863,6 @@ export const seek = (positionMs: number): Promise<void> =>
     ? seekUpnpOutput(Math.max(0, positionMs))
     : getPlayer().seek(toEnginePositionMs(Math.max(0, positionMs)) / 1000);
 
-/**
- * 重新解析并热替换当前 canonical Track。
- * 用于音质/凭据策略变化等必须 fresh source 的场景；不进入普通 skip loop，避免把旧进度套到下一首。
- */
 export const reloadCurrent = async (forcePlay?: boolean): Promise<boolean> => {
   if (!ownsPlayback() || index < 0 || index >= queue.length) return false;
   const currentStatus = getPlaybackStatus();
@@ -902,10 +883,6 @@ export const reloadCurrent = async (forcePlay?: boolean): Promise<boolean> => {
   }
 };
 
-/**
- * 用户显式重建当前本地输出。
- * 生命周期仍由 Core authoritative session 驱动：重新解析当前 Track、重载、恢复位置与原播放意图。
- */
 export const reinitOutput = async (): Promise<void> => {
   if (isUpnpSelected() || !ownsPlayback() || index < 0 || index >= queue.length) return;
   const currentStatus = getPlaybackStatus();
@@ -1117,7 +1094,6 @@ export const setShuffle = (mode: ShuffleMode): PlaybackSessionSnapshot => {
   return snapshot();
 };
 
-/** 启动或更新 Core 定时关闭；deadline 到点后即使没有 Control 仍会执行。 */
 export const setAutoClose = (
   durationMin: number,
   waitSongEnd: boolean,
@@ -1137,7 +1113,6 @@ export const setAutoClose = (
   return snapshot();
 };
 
-/** 取消 Core 定时关闭并恢复正常 next-track preload。 */
 export const cancelAutoClose = (): PlaybackSessionSnapshot => {
   resetAutoClose();
   publish();
@@ -1145,7 +1120,6 @@ export const cancelAutoClose = (): PlaybackSessionSnapshot => {
   return snapshot();
 };
 
-/** Direct staged boundary 发生后由 Core 提交 queue/index/now-playing，不再经过 Control load。 */
 export const onNativeDirectTrackBoundary = (
   generation: number,
   eventDurationMs: number,
@@ -1233,7 +1207,6 @@ const commitGaplessSessionProjection = (
   scheduleNextPlaybackPreload();
 };
 
-/** processed staged decoder 已在 DAC-side 越过边界后提交 authoritative queue。 */
 export const onNativeProcessedTrackBoundary = (
   generation: number,
   eventDurationMs: number,
@@ -1303,7 +1276,6 @@ const advanceAfterNaturalEnd = (): void => {
   void advance.catch((error) => playerLog.error("[session] automatic next failed", error));
 };
 
-/** CUE 使用母版文件播放时，由 Core 在虚拟分轨结束位置收口并推进权威队列。 */
 export const onNativePosition = (enginePositionMs: number): boolean => {
   if (!ownsPlayback() || isUpnpSelected()) return false;
   if (isActiveDirectCueSegment()) return false;
@@ -1325,14 +1297,12 @@ export const onNativePosition = (enginePositionMs: number): boolean => {
   return true;
 };
 
-/** Native ended 由唯一 Core session 消费；Control 不再拥有 auto-next。 */
 export const onNativeEnded = (): boolean => {
   if (!ownsPlayback()) return false;
   advanceAfterNaturalEnd();
   return true;
 };
 
-/** sourceError 最多 fresh resolve 当前 canonical Track 一次；再次失败后跳过当前项。 */
 export const onNativeSourceError = (): boolean => {
   if (!ownsPlayback()) return false;
   const track = queue[index]?.track;
@@ -1629,7 +1599,6 @@ export const setOutputDevice = async (deviceId: string | null): Promise<void> =>
     }
 
     try {
-      // output selection 本身不拥有 reload；Core 统一先释放旧 runtime。
       player.stop();
       syncNativeAlsaModeForTarget(player, deviceId);
       await player.setOutputDevice(deviceId ?? undefined);
@@ -1665,12 +1634,6 @@ export const setOutputDevice = async (deviceId: string | null): Promise<void> =>
   }
 };
 
-/**
- * 切换 ALSA 的显式播放模式。
- *
- * 模式不是 writer 热路径上的开关：Core 先准备当前源，再释放旧 runtime，提交 native mode，
- * 最后按同一 Track/位置重建。失败不提交持久化偏好，也不自动恢复旧播放。
- */
 export const setAlsaPlaybackMode = async (requested: AlsaPlaybackMode): Promise<void> => {
   const targetMode = parseAlsaPlaybackMode(requested);
   const previousMode = store.get("player.alsaPlaybackMode");
@@ -1680,7 +1643,6 @@ export const setAlsaPlaybackMode = async (requested: AlsaPlaybackMode): Promise<
   const player = getPlayer();
   const selected = store.get("player.outputDevice");
 
-  // Diretta / UPnP / 未选择输出时只保存 ALSA 偏好；不打断当前非 ALSA runtime。
   if (!selected || !isDirectAlsaHardwareOutput(selected)) {
     store.set("player.alsaPlaybackMode", targetMode);
     scheduleNextPlaybackPreload();
@@ -1703,7 +1665,6 @@ export const setAlsaPlaybackMode = async (requested: AlsaPlaybackMode): Promise<
     const item = queue[index];
     const resolved = await resolvePlaybackSource(item.track);
 
-    // Native DSD 在 processed 中没有合法路径；必须在旧 direct runtime 仍完整时拒绝。
     if (targetMode === "processed" && isNativeDsdPlaybackSource(item.track, resolved.source)) {
       scheduleNextPlaybackPreload();
       throw new Error("Native DSD requires ALSA direct mode");
@@ -1722,7 +1683,6 @@ export const setAlsaPlaybackMode = async (requested: AlsaPlaybackMode): Promise<
   }
 
   try {
-    // 模式切换和设备切换遵循同一条规则：先释放旧 runtime，再提交新选择。
     player.stop();
     player.setAlsaPlaybackMode(targetMode);
 
@@ -1732,17 +1692,14 @@ export const setAlsaPlaybackMode = async (requested: AlsaPlaybackMode): Promise<
         preserveListenBrainzSession: true,
       });
       if (resumePositionMs > 0) await seek(resumePositionMs);
-      // processed→direct 保持暂停，避免软件衰减突然变满幅。
       if (shouldResumePlaying) await play();
     }
 
     store.set("player.alsaPlaybackMode", targetMode);
-    // loadIndex 结束时可能按旧持久化 mode 启动过一次 preload；提交后立即淘汰并按新 mode 重建。
     invalidatePlaybackPreload();
   } catch (switchError) {
     if (managedDirectInput) void discardDirectInput(managedDirectInput);
     try {
-      // 不恢复旧播放，只恢复未提交的 mode 偏好，使 native 与 durable state 保持一致。
       player.stop();
       player.setAlsaPlaybackMode(previousMode);
     } catch (rollbackError) {
@@ -1754,13 +1711,11 @@ export const setAlsaPlaybackMode = async (requested: AlsaPlaybackMode): Promise<
   }
 };
 
-/** 当前 Native 实际选择的输出设备，而不是仅返回持久化偏好。 */
 export const getSelectedOutputDevice = (): string | null =>
   isUpnpOutput(store.get("player.outputDevice"))
     ? (getSelectedUpnpOutput() ?? store.get("player.outputDevice") ?? null)
     : (getPlayer().getSelectedDeviceName() ?? null);
 
-/** Core Control 使用的当前输出状态；UPnP 不改变既有 PlayerStatus schema。 */
 export const getPlaybackStatus = (): PlayerStatus => {
   const player = getPlayer();
   if (isUpnpSelected()) {
@@ -1793,11 +1748,9 @@ export const getPlaybackStatus = (): PlayerStatus => {
   };
 };
 
-/** 当前输出是否允许本地样本处理。唯一依据是 authoritative PlayerStatus output 投影。 */
 export const isSampleProcessingAvailable = (): boolean =>
   getPlaybackStatus().output.sampleProcessingAvailable;
 
-/** Core 侧样本处理最终门禁；HTTP/WS/plugin/settings 共用。 */
 export const assertSampleProcessingAvailable = (): void => {
   if (!isSampleProcessingAvailable()) {
     throw new Error("processing_unavailable");

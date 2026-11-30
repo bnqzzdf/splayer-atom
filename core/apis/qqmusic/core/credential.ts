@@ -18,11 +18,6 @@ export interface QQMusicCredential {
   avatarUrl?: string;
 }
 
-/**
- * 生成发送给 QM 的 Cookie 请求头
- * @param session - 本地保存的 QM 会话
- * @returns Cookie 请求头；没有可发送字段时返回 undefined
- */
 export const sessionToCookieHeader = (session: Record<string, string>): string | undefined => {
   const entries = Object.entries(session).filter(([_, value]) => !!value);
   return entries.length > 0
@@ -30,22 +25,9 @@ export const sessionToCookieHeader = (session: Record<string, string>): string |
     : undefined;
 };
 
-/**
- * 获取凭据对应的真实音乐账号 ID
- * @param credential - QM 登录凭据
- * @param fallback - 未返回账号 ID 时的回退值
- * @returns 音乐账号 ID
- */
 export const getCredentialMusicId = (credential: QQMusicCredential, fallback = ""): string =>
   String(credential.str_musicid || credential.musicid || fallback).replace(/^o/, "");
 
-/**
- * 将登录凭据转换为持久化会话字段
- * @param credential - QM 登录凭据
- * @param loginType - 登录类型
- * @param fallbackMusicId - 未返回账号 ID 时的回退值
- * @returns 可持久化的会话字段
- */
 export const credentialToSession = (
   credential: QQMusicCredential,
   loginType: 1 | 2,

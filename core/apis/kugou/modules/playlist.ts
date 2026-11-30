@@ -1,10 +1,3 @@
-/**
- * KG 歌单详情与歌曲列表
- *
- * 接口：
- * - 歌单信息：GET http://mobilecdn.kugou.com/api/v3/special/info
- * - 歌单歌曲：GET http://mobilecdn.kugou.com/api/v3/special/song
- */
 
 import { decodeName, fillCover } from "../core/config";
 import { kgRequest } from "../core/request";

@@ -8,10 +8,6 @@ const fixture = resolve(
   "core/services/fixtures/coreOnlinePlaybackAcceptance.mock.ts",
 );
 
-/**
- * playbackSession 直接依赖 native/player/provider seams；单独 Node 进程用模块 mock
- * 驱动真实 session 行为，避免把测试专用注入点带进生产代码。
- */
 test("Core online playback lifecycle passes deterministic acceptance harness", () => {
   const result = spawnSync(
     process.execPath,

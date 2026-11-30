@@ -16,9 +16,7 @@ const refresh = (force = false): void => {
   streaming.refreshLibrary(force);
 };
 
-// 连接成功时自动拉
 watch(isConnected, (v) => v && refresh());
-// 首次挂载：已连接且数据为空才拉（store 有缓存就直接显示，避免重复请求）
 onMounted(() => {
   if (isConnected.value && songs.value.length === 0) refresh();
 });

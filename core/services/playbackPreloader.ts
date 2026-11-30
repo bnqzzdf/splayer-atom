@@ -72,12 +72,10 @@ let nextDirectGeneration = 0;
 let nextProcessedGeneration = 0;
 let directStageChain: Promise<void> = Promise.resolve();
 
-/** Direct 连续播放必须准备下一输入；普通输出仍尊重用户预载设置。 */
 const shouldPrepareNextInput = (): boolean =>
   store.get("player.preloadNextTrack") === true ||
   isLocalDirectOutput(store.get("player.outputDevice"));
 
-/** 只包含会改变实际播放输入的 Core policy；Control 展示状态不参与。 */
 const buildPreloadKey = (queueIndex: number, item: PlaybackQueueItem): string =>
   [
     queueIndex,
@@ -97,7 +95,6 @@ const buildPreloadKey = (queueIndex: number, item: PlaybackQueueItem): string =>
     store.get("player.alsaPlaybackMode"),
   ].join("::");
 
-/** 立即作废 native staged generation；新实现只改后台 staging slot，不触碰当前 producer/ring。 */
 const cancelDirectStageNow = (): void => {
   try {
     cancelDirectPlaybackNext();
@@ -152,7 +149,6 @@ export const invalidatePlaybackPreload = (): void => {
   clearPrepared(true);
 };
 
-/** normal/full load 开始前必须等待旧 Direct staging/control 命令完全静止。 */
 export const waitForPlaybackPreloadIdle = (): Promise<void> => directStageChain;
 
 const prepareDirectSource = async (
@@ -244,7 +240,6 @@ const canStageProcessed = (
   ) {
     return false;
   }
-  // SACD/Native DSD 不进入 processed；保持正常 Ended -> load/reject 语义。
   if (toNativeSacdPlaybackSource(resolved.source, track.track, track.duration) != null)
     return false;
   return true;
@@ -325,10 +320,6 @@ const stageProcessedSource = async (
   };
 };
 
-/**
- * 后台解析下一首 canonical Track：Diretta 准备 Native staging，UPnP 准备最终本地媒体表示。
- * 失败只丢弃对应优化结果，真正切歌时仍会走正常 fresh resolve/load。
- */
 export const schedulePlaybackPreload = (queueIndex: number, item: PlaybackQueueItem): void => {
   if (!shouldPrepareNextInput()) {
     invalidatePlaybackPreload();
@@ -448,7 +439,6 @@ export const schedulePlaybackPreload = (queueIndex: number, item: PlaybackQueueI
   })();
 };
 
-/** 仅当队列位置、canonical Track 与 Core playback policy 全部一致时消费普通预载。 */
 export const consumePlaybackPreload = (
   queueIndex: number,
   item: PlaybackQueueItem,
@@ -474,7 +464,6 @@ export const consumePlaybackPreload = (
   return result;
 };
 
-/** native 已跨过 Direct boundary 时，只接受仍匹配当前 Core queue/policy 的 staged generation。 */
 export const consumeDirectPlaybackBoundary = (
   generation: number,
   queue: readonly PlaybackQueueItem[],
@@ -499,7 +488,6 @@ export const consumeDirectPlaybackBoundary = (
   return result;
 };
 
-/** processed DAC-side boundary 只接受仍匹配当前 Core queue/policy 的 staged generation。 */
 export const consumeProcessedPlaybackBoundary = (
   generation: number,
   queue: readonly PlaybackQueueItem[],

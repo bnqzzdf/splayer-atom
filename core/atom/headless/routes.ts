@@ -172,10 +172,6 @@ const boundedInt = (
   return Number.isFinite(parsed) ? Math.max(min, Math.min(max, Math.trunc(parsed))) : fallback;
 };
 
-/**
- * Atom Headless 的 HTTP 控制面。
- * 只复用现有 main services / native player，不拥有第二份 player、queue 或 library 状态。
- */
 export const buildHeadlessRoutes = (): Hono => {
   const api = new Hono();
 
@@ -515,7 +511,6 @@ export const buildHeadlessRoutes = (): Hono => {
     }
     return c.json(await loadPlayerSource(body.source, body.options ?? {}));
   });
-  // 运行时 getter 返回实际生效值；Direct/UPnP 的保存音量仍只存在 Settings 中。
   api.get("/volume", (c) => c.json({ volume: getPlaybackStatus().volume }));
   api.post("/volume", async (c) => {
     if (sampleProcessingUnavailable()) return sampleProcessingUnavailableResponse(c);

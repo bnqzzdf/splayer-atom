@@ -37,10 +37,7 @@ if (args.size > 0) throw new Error(`[CoreArtifact] 未知参数: ${[...args].joi
 const release = readCoreReleaseMetadata();
 const buildDate = resolveCoreBuildDate();
 const buildTime = resolveCoreBuildTime();
-// 正常由 build-core-system 下发 ATOM_BUILD_TIME，能精确重建文件名；
-// 单独运行/跨天复核时退回「取 out/ 下最新的同 flavor 产物」。
 const sourceIdentity = resolveSourceIdentity(root);
-// 变体来自 native 构建落盘的 build.json，与 stage 用的是同一个来源
 const direttaVariant = readDirettaCpuVariantFromNativeBuild(root);
 const expectedArchive = sourceIdentity
   ? path.join(
@@ -120,7 +117,6 @@ const connectControl = (url: string): Promise<ConnectedControl> =>
           socket.off("error", onError);
           socket.off("close", onClose);
           socket.off("message", onMessage);
-          // 连接交给 closeControl 管理；保留 error listener 避免晚到的 socket 错误变成未处理事件。
           socket.on("error", () => {});
           resolve({ socket, hello: message });
         }
@@ -164,9 +160,6 @@ try {
     fail(`解包失败: ${`${extract.stdout ?? ""}${extract.stderr ?? ""}`.trim()}`);
   }
 
-  // 归档不再套一层目录：解包出来的就是安装根，`runtime.json` 直接在顶层。
-  // 早期产物带 `core-system/` 前缀，部署时还得 strip-components 或手动进目录，
-  // 多这一层只是把同一件事说了两遍。
   const installRoot = tempDir;
   const runtime = JSON.parse(readFileSync(path.join(installRoot, "runtime.json"), "utf8")) as {
     productName?: string;
@@ -375,7 +368,6 @@ try {
     fail(`Core settings schema 未初始化到 ${CONFIG_SCHEMA_VERSION}`);
   }
 
-  // 用同一份 data 重启一次，覆盖升级后最容易遗漏的持久化与 Web reconnect 路径。
   const restarted = spawn(path.join(installRoot, "bin", "splayer-atom-core"), [], {
     cwd: tempDir,
     env: {

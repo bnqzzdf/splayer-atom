@@ -7,19 +7,15 @@ const emit = defineEmits<{ "update:open": [value: boolean] }>();
 const { t } = useI18n();
 const settings = useSettingsStore();
 
-/** 当前缩放百分比 */
 const percent = ref(100);
 
-/** 写入当前浏览器 Control 的缩放配置。 */
 const apply = (value: number): void => {
   percent.value = value;
   void settings.setSystem("system.uiZoom", value);
 };
 
-/** 恢复默认 100% */
 const reset = (): void => apply(100);
 
-// 打开时读取当前 Control 已同步的缩放值
 watch(
   () => props.open,
   (isOpen) => {

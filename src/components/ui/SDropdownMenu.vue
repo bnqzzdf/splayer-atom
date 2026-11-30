@@ -2,33 +2,21 @@
 import type { Component } from "vue";
 
 export interface DropdownMenuItem {
-  /** 唯一标识 */
   key: string;
-  /** 显示文本 */
   label: string;
-  /** 图标组件 */
   icon?: Component;
-  /** 是否禁用 */
   disabled?: boolean;
-  /** 是否显示 */
   show?: boolean;
-  /** 分割线：在此项上方显示分割线 */
   separator?: boolean;
-  /** 子菜单 */
   children?: DropdownMenuItem[];
 }
 
 const props = withDefaults(
   defineProps<{
-    /** 菜单项列表 */
     items: DropdownMenuItem[];
-    /** 弹出位置 */
     side?: "top" | "right" | "bottom" | "left";
-    /** 对齐方式 */
     align?: "start" | "center" | "end";
-    /** 与触发元素的距离（px） */
     sideOffset?: number;
-    /** 封面主题模式 */
     cover?: boolean;
   }>(),
   {
@@ -43,7 +31,6 @@ const emit = defineEmits<{
   select: [key: string];
 }>();
 
-/** 显示的项 */
 const visibleItems = computed(() =>
   props.items
     .map((item) => {
@@ -60,7 +47,6 @@ const handleSelect = (item: DropdownMenuItem): void => {
   emit("select", item.key);
 };
 
-/** 内容区域样式 */
 const contentClass = computed(() =>
   [
     "z-300 min-w-32 rounded-lg shadow-lg p-1 text-sm data-[state=open]:animate-popover-in data-[state=closed]:animate-popover-out",
@@ -70,7 +56,6 @@ const contentClass = computed(() =>
   ].join(" "),
 );
 
-/** 菜单项样式 */
 const menuItemClass = computed(() =>
   [
     "flex items-center gap-2 px-2 py-1.5 rounded-md outline-none select-none cursor-pointer data-[disabled]:opacity-40 data-[disabled]:pointer-events-none",
@@ -98,7 +83,7 @@ const menuItemClass = computed(() =>
       >
         <template v-for="(item, index) in visibleItems" :key="item.key">
           <SDivider v-if="item.separator && index > 0" class="mx-1.5 my-0.5" />
-          <!-- 子菜单 -->
+
           <DropdownMenuSub v-if="item.children">
             <DropdownMenuSubTrigger :disabled="item.disabled" :class="menuItemClass">
               <component :is="item.icon" v-if="item.icon" class="size-3.5 opacity-60 shrink-0" />
@@ -130,7 +115,7 @@ const menuItemClass = computed(() =>
               </DropdownMenuSubContent>
             </DropdownMenuPortal>
           </DropdownMenuSub>
-          <!-- 普通菜单项 -->
+
           <DropdownMenuItem
             v-else
             :disabled="item.disabled"

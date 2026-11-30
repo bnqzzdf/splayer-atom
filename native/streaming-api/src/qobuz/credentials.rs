@@ -8,7 +8,6 @@ use tokio::sync::RwLock;
 use super::config::{CREDS_CACHE_TTL_SECS, QOBUZ_FIREFOX_UA, QOBUZ_WEB_BASE};
 use crate::error::StreamingError;
 
-/// atom-base 已验证可工作的 production app id / initialization 值。
 pub const PROD_APP_ID: &str = "798273057";
 pub const PROD_INIT: &str = "abb21364945c0583309667d13ca3d93a";
 
@@ -156,9 +155,6 @@ async fn fetch_dynamic_credentials(
     credentials_from_bundle(&js)
 }
 
-/// 获取当前 Qobuz 应用凭据。
-///
-/// 显式环境变量优先；自动发现结果只保存在当前进程内，不读取第三方配置，也不写入磁盘。
 pub async fn get_credentials(
     client: &reqwest::Client,
     force_refresh: bool,

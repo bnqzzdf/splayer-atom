@@ -5,7 +5,6 @@ import * as player from "@/core/player";
 
 withDefaults(
   defineProps<{
-    /** 紧凑模式 */
     compact?: boolean;
   }>(),
   { compact: false },

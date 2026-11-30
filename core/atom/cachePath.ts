@@ -1,6 +1,5 @@
 import path from "node:path";
 
-/** 将合法的 cache:// URL 还原为指定缓存根目录内的磁盘路径。 */
 export const resolveCacheUrl = (
   url: string | undefined | null,
   root: string,

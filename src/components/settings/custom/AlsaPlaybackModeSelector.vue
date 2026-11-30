@@ -7,7 +7,6 @@ defineOptions({ inheritAttrs: false });
 
 const props = withDefaults(
   defineProps<{
-    /** 落在封面玻璃弹层（暗底）上时改用封面色 */
     cover?: boolean;
   }>(),
   { cover: false },

@@ -94,7 +94,7 @@ onBeforeUnmount(clearBlurTimer);
       </template>
     </SInput>
 
-    <!-- 搜索结果 -->
+
     <Transition
       enter-active-class="transition-[opacity,transform] duration-200 ease-out"
       leave-active-class="transition-[opacity,transform] duration-150 ease-in"

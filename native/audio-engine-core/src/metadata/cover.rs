@@ -9,13 +9,11 @@ use ffmpeg_audio::AudioReader;
 
 use super::folder_cover::find_folder_cover;
 
-/// 缩略图最大边长（px）
 const THUMB_SIZE: u32 = 300;
 
 const DIRECTORY_THUMB_PREFIX: &str = "directory_cover_";
 static CACHE_TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
-/// 计算源文件对应的封面缩略图缓存路径（按源路径哈希命名）
 pub fn cover_thumb_path(source: &str, cache_dir: &str) -> std::path::PathBuf {
     let mut hasher = DefaultHasher::new();
     source.hash(&mut hasher);
@@ -23,12 +21,10 @@ pub fn cover_thumb_path(source: &str, cache_dir: &str) -> std::path::PathBuf {
     Path::new(cache_dir).join(format!("cover_{hash:016x}_thumb.jpg"))
 }
 
-/// 复用统一目录封面查找规则，避免 scanner 与单曲 metadata 产生两套优先级。
 pub fn find_directory_cover(source: &Path) -> Option<PathBuf> {
     find_folder_cover(source.to_string_lossy().as_ref())
 }
 
-/// 同目录封面按图片路径共享一份缩略图，避免同专辑每首曲目重复缓存。
 pub(crate) fn directory_cover_thumb_path(source: &Path, cache_dir: &str) -> PathBuf {
     let mut hasher = DefaultHasher::new();
     source.hash(&mut hasher);
@@ -64,7 +60,6 @@ pub(crate) fn is_directory_cover_thumbnail(path: &Path) -> bool {
         .is_some_and(|name| name.starts_with(DIRECTORY_THUMB_PREFIX))
 }
 
-/// 从 reader 中提取封面缩略图，写入缓存目录，返回缩略图路径。
 pub(crate) fn extract_cover_thumbnail_with_fallback(
     reader: &AudioReader,
     source: &str,
@@ -86,7 +81,6 @@ pub(crate) fn extract_cover_thumbnail_with_fallback(
     directory_cover()
 }
 
-/// 提取内嵌封面；没有内嵌图时查找同目录约定封面。
 pub fn extract_cover_thumbnail(
     reader: &AudioReader,
     source: &str,
@@ -98,13 +92,10 @@ pub fn extract_cover_thumbnail(
     })
 }
 
-/// 拿原始封面字节（供 SMTC / 全屏播放器使用，不缓存）
 pub fn read_attached_pic(reader: &AudioReader) -> Option<Vec<u8>> {
     reader.cover().map(|cover| cover.data)
 }
 
-/// 将任意图片字节缩放为 JPEG 缩略图字节（内存内，不落盘）。
-/// 用于选图预览：原生层缩好再交给渲染层，避免渲染层把整图解码成位图占内存
 pub fn make_thumbnail_jpeg(data: &[u8], max_size: u32) -> anyhow::Result<Vec<u8>> {
     let image = image::load_from_memory(data)?;
     let thumbnail = image.thumbnail(max_size, max_size);
@@ -113,7 +104,6 @@ pub fn make_thumbnail_jpeg(data: &[u8], max_size: u32) -> anyhow::Result<Vec<u8>
     Ok(output)
 }
 
-/// 将原始图片数据缩放为 JPEG 缩略图
 fn generate_cover_thumbnail(
     data: &[u8],
     output_path: &Path,
@@ -124,7 +114,6 @@ fn generate_cover_thumbnail(
     Ok(())
 }
 
-/// 通过唯一临时文件与 rename 发布缩略图，避免并行扫描读到半写入文件。
 fn generate_cover_thumbnail_atomic(
     data: &[u8],
     output_path: &Path,

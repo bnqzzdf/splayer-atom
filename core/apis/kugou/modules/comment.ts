@@ -1,7 +1,6 @@
 import { kgGatewayRequest } from "../core/request";
 import type { KGModule } from "../core/types";
 
-/** 获取 KG 歌曲精彩评论 */
 const comment: KGModule = async (params) => {
   return kgGatewayRequest("/mcomment/v1/cmtlist", {
     method: "POST",

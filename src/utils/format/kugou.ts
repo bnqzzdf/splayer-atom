@@ -57,14 +57,6 @@ export interface KGPlaylistItem {
   playCount?: number;
 }
 
-/**
- * 将 KG 付费标识转换为应用层等级
- * 0: 免费
- * 1: VIP
- * 4: 数字专辑 (EP)
- * @param song - KG 歌曲
- * @returns 付费等级
- */
 const kgTrackFee = (song: KGSong): TrackFee => {
   const payType = song.pay?.payplay ?? 0;
   const privilege = song.pay?.privilege ?? 0;
@@ -72,12 +64,10 @@ const kgTrackFee = (song: KGSong): TrackFee => {
   const pkgPrice = song.pay?.pkg_price ?? 0;
   const price = song.pay?.price ?? 0;
 
-  // 必须单独购买且不可通过 VIP 包月畅听 (pkg_price === 0 && price > 0)，或独立数字专辑 (pay_type === 2 或 feetype === 1)
   if (feeType === 1 || payType === 2 || (pkgPrice === 0 && price > 0)) {
     return 4;
   }
 
-  // VIP 会员专享
   if (payType === 1 || payType === 3 || privilege >= 8) {
     return 1;
   }
@@ -85,12 +75,6 @@ const kgTrackFee = (song: KGSong): TrackFee => {
   return 0;
 };
 
-/**
- * 标准化歌曲时长为毫秒
- * @param duration - 时长（可能是秒或毫秒）
- * @param interval - 时长（秒）
- * @returns 统一毫秒数
- */
 export const normalizeDurationMs = (duration?: number, interval?: number): number => {
   if (duration !== undefined && duration > 0) {
     if (interval && interval > 0 && duration === interval) {
@@ -110,12 +94,6 @@ export const normalizeDurationMs = (duration?: number, interval?: number): numbe
   return 0;
 };
 
-/**
- * 根据 KG 搜索结果选择最高可用音质
- * @param song - KG 歌曲
- * @param durationMs - 歌曲毫秒时长
- * @returns 音质和对应文件大小
- */
 const kgTrackQuality = (
   song: KGSong,
   durationMs: number,
@@ -146,11 +124,6 @@ const kgTrackQuality = (
   return undefined;
 };
 
-/**
- * 将 KG 歌曲转换为统一 Track 对象
- * @param song - KG 歌曲对象
- * @returns Track 实例
- */
 export const kgSongToTrack = (song: KGSong): Track => {
   const durationMs = normalizeDurationMs(song.duration, song.interval);
   const audio = kgTrackQuality(song, durationMs);
@@ -191,19 +164,9 @@ export const kgSongToTrack = (song: KGSong): Track => {
   };
 };
 
-/**
- * 将 KG 歌曲列表批量转换为统一 Track 列表
- * @param songs - KG 歌曲数组
- * @returns Track 数组
- */
 export const kgSongsToTracks = (songs: KGSong[] | undefined): Track[] =>
   songs?.map(kgSongToTrack) ?? [];
 
-/**
- * 将 KG 专辑转换为 CoverItem
- * @param album - KG 专辑
- * @returns CoverItem
- */
 export const kgAlbumToCoverItem = (album: KGAlbumItem): CoverItem => ({
   id: album.id,
   title: album.name,
@@ -212,11 +175,6 @@ export const kgAlbumToCoverItem = (album: KGAlbumItem): CoverItem => ({
   trackCount: album.trackCount ?? 0,
 });
 
-/**
- * 将 KG 歌手转换为 CoverItem
- * @param artist - KG 歌手
- * @returns CoverItem
- */
 export const kgArtistToCoverItem = (artist: KGArtistItem): CoverItem => ({
   id: artist.id,
   title: artist.name,
@@ -225,11 +183,6 @@ export const kgArtistToCoverItem = (artist: KGArtistItem): CoverItem => ({
   trackCount: artist.albumCount ?? 0,
 });
 
-/**
- * 将 KG 歌单转换为 CoverItem
- * @param playlist - KG 歌单
- * @returns CoverItem
- */
 export const kgPlaylistToCoverItem = (playlist: KGPlaylistItem): CoverItem => ({
   id: playlist.id,
   title: playlist.name,

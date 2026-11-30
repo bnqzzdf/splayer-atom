@@ -38,7 +38,7 @@ test("fresh installs default ALSA to direct while schema-v3 upgrades preserve pr
 
 test("Core restores the durable ALSA mode before activating a persisted local output", () => {
   const init =
-    session.split("export const initPlaybackSession = async")[1]?.split("/** 释放 Atom-owned")[0] ??
+    session.split("export const initPlaybackSession = async")[1]?.split("export const shutdownPlaybackSession")[0] ??
     "";
   const modeIndex = init.indexOf(
     'player.setAlsaPlaybackMode(store.get("player.alsaPlaybackMode"))',
@@ -50,7 +50,7 @@ test("Core restores the durable ALSA mode before activating a persisted local ou
 
 test("ALSA mode switch rejects Native DSD before releasing the old runtime", () => {
   const flow =
-    session.split("export const setAlsaPlaybackMode = async")[1]?.split("/** 当前 Native")[0] ?? "";
+    session.split("export const setAlsaPlaybackMode = async")[1]?.split("export const getSelectedOutputDevice")[0] ?? "";
   const dsdGuard = flow.indexOf('targetMode === "processed" && isNativeDsdPlaybackSource');
   const stopIndex = flow.indexOf("player.stop()");
   assert.ok(dsdGuard >= 0);
@@ -60,7 +60,7 @@ test("ALSA mode switch rejects Native DSD before releasing the old runtime", () 
 
 test("ALSA direct switch prepares remote bytes before stop and commits preference only after reload", () => {
   const flow =
-    session.split("export const setAlsaPlaybackMode = async")[1]?.split("/** 当前 Native")[0] ?? "";
+    session.split("export const setAlsaPlaybackMode = async")[1]?.split("export const getSelectedOutputDevice")[0] ?? "";
   const materializeIndex = flow.indexOf("await materializeSwitchTarget(resolved)");
   const stopIndex = flow.indexOf("player.stop()");
   const nativeModeIndex = flow.indexOf("player.setAlsaPlaybackMode(targetMode)");

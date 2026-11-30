@@ -6,7 +6,6 @@ import { getSessionCookies } from "@main/database/sessions";
 import { isKugouConceptMode, getKgAppid, getKgClientver } from "../core/config";
 import { coreLog } from "@main/utils/logger";
 
-/** 音质档位，按从低到高排序 */
 const QUALITY_LEVELS = ["128", "320", "flac", "high"] as const;
 type QualityLevel = (typeof QUALITY_LEVELS)[number];
 
@@ -33,10 +32,6 @@ const extractUrls = (response: Record<string, unknown>): string[] =>
     .flatMap((value) => (Array.isArray(value) ? value : [value]))
     .filter((value): value is string => typeof value === "string" && value.length > 0);
 
-/**
- * privilege/lite 枚举账号在各音质档位可用的变体（每档的 hash 可能与原始 hash 不同）
- * @returns quality → hash 映射；无权益时为空
- */
 const fetchLiteQualityOptions = async (
   hash: string,
   albumId: number,
@@ -68,10 +63,6 @@ const fetchLiteQualityOptions = async (
   return options;
 };
 
-/**
- * 请求单档音质直链（标准版/概念版参数自动切换）
- * @returns 直链列表；为空表示该档不可用
- */
 const requestUrl = async (
   hash: string,
   quality: string,
@@ -116,11 +107,9 @@ const songUrl: KGModule = async (params) => {
   const audioId = Number(params.audioId ?? 0);
   const preferred = QUALITY_MAP[String(params.level ?? "hq")] ?? "320";
 
-  // 从偏好音质向下逐档尝试
   const fallbackChain = QUALITY_LEVELS.slice(0, QUALITY_LEVELS.indexOf(preferred) + 1).reverse();
   let candidates = fallbackChain.map((quality) => ({ hash, quality }));
 
-  // 概念版模式下已登录账号通过 privilege/lite 取各档变体 hash
   if (isKugouConceptMode() && session.token) {
     try {
       const options = await fetchLiteQualityOptions(hash, albumId);

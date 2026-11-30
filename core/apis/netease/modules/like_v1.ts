@@ -1,10 +1,3 @@
-/**
- * 红心 / 取消红心歌曲（v1 新版，走 xeapi v3 签名）
- *
- * params:
- * - id    歌曲 id
- * - like  true 红心，false 取消
- */
 
 import { createOption } from "../core/option";
 import type { NeteaseModule } from "../core/types";

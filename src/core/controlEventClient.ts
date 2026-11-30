@@ -98,11 +98,9 @@ const connectWeb = (): (() => void) => {
       emit({ type: "status", data: status });
       emit({ type: "deviceChanged", data: { defaultDevice: null } });
     } catch {
-      // 服务启动窗口或短暂断线由后续实时事件/重连继续恢复。
     }
   };
 
-  /** 高频 position 不走 WS；Web 使用轻量 status snapshot 驱动进度。 */
   const syncStatus = async (): Promise<void> => {
     if (disposed || document.visibilityState !== "visible" || ws?.readyState !== WebSocket.OPEN)
       return;
@@ -111,7 +109,6 @@ const connectWeb = (): (() => void) => {
       if (disposed || ws?.readyState !== WebSocket.OPEN) return;
       emit({ type: "status", data: status });
     } catch {
-      // 下一轮 snapshot 或重连继续恢复。
     }
   };
 
@@ -168,7 +165,6 @@ const connectWeb = (): (() => void) => {
         }
         emit(event);
       } catch {
-        // HTTP snapshots remain authoritative if a malformed external message is received.
       }
     };
     ws.onclose = () => {
@@ -195,7 +191,6 @@ const ensureTransport = (): void => {
   disconnectTransport = connectWeb();
 };
 
-/** 订阅 Web Control transport 上的原始事件。 */
 export const subscribeControlEvent = (listener: (event: ControlEvent) => void): (() => void) => {
   listeners.add(listener);
   ensureTransport();
@@ -208,7 +203,6 @@ export const subscribeControlEvent = (listener: (event: ControlEvent) => void): 
   };
 };
 
-/** 订阅一类已纳入统一契约的 Core Domain 事件。 */
 export const subscribeCoreControlEvent = <T extends CoreEventType>(
   type: T,
   callback: (data: CoreEventOf<T>["data"]) => void,
@@ -219,7 +213,6 @@ export const subscribeCoreControlEvent = <T extends CoreEventType>(
     }
   });
 
-/** 订阅 Core 权威 Player projection。 */
 export const subscribeCorePlayerProjection = (
   callback: (event: CorePlayerProjectionEvent) => void,
 ): (() => void) =>

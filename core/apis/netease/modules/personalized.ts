@@ -1,8 +1,3 @@
-/**
- * 推荐歌单（无需登录）
- *
- * 响应：`{ code, result: NeteasePlaylist[] }`
- */
 
 import { createOption } from "../core/option";
 import type { NeteaseModule } from "../core/types";

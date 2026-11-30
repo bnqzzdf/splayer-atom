@@ -16,9 +16,7 @@ const { t } = useI18n();
 
 const props = withDefaults(
   defineProps<{
-    /** 对齐方式 */
     align?: "center" | "left" | "right";
-    /** 简单模式 */
     simple?: boolean;
   }>(),
   {
@@ -31,11 +29,9 @@ const media = useMediaStore();
 const status = useStatusStore();
 const settings = useSettingsStore();
 
-/** 加载中的歌曲 */
 const displayTrack = computed(() => media.track ?? status.currentTrack);
 const artists = computed(() => getValidArtists(displayTrack.value?.artists));
 
-/** 歌词来源偏好下拉选项 */
 const lyricSourceOptions = computed<SSelectOption[]>(() => [
   { value: "auto", label: t("settings.lyricSourcePreference.auto") },
   { value: "qqmusic", label: t("settings.lyricSourcePreference.qqmusic") },
@@ -44,7 +40,6 @@ const lyricSourceOptions = computed<SSelectOption[]>(() => [
   { value: "self", label: t("settings.lyricSourcePreference.self") },
 ]);
 
-/** 生成歌手详情页跳转目标 */
 const artistTarget = (artist: Artist): ResourceNavigationTarget => ({
   type: "artist",
   source: displayTrack.value?.source,
@@ -52,10 +47,8 @@ const artistTarget = (artist: Artist): ResourceNavigationTarget => ({
   name: artist.name,
 });
 
-/** 歌手是否可跳转 */
 const isArtistLinkable = (artist: Artist): boolean => canNavigateToResource(artistTarget(artist));
 
-/** 当前专辑详情页跳转目标 */
 const albumTarget = computed<ResourceNavigationTarget | null>(() => {
   const track = displayTrack.value;
   if (!track?.album?.name) return null;
@@ -67,17 +60,14 @@ const albumTarget = computed<ResourceNavigationTarget | null>(() => {
   };
 });
 
-/** 专辑是否可跳转 */
 const isAlbumLinkable = computed(() =>
   albumTarget.value ? canNavigateToResource(albumTarget.value) : false,
 );
 
-/** 跳转成功后收起全屏播放器 */
 const goToResource = (target: ResourceNavigationTarget | null): void => {
   if (target && navigateToResource(target)) status.isPlayerExpanded = false;
 };
 
-/** 来源标签 */
 const sourceLabel = computed(() => {
   if (displayTrack.value?.cloud) return "CLOUD";
   const source = displayTrack.value?.source;
@@ -87,17 +77,14 @@ const sourceLabel = computed(() => {
   return source.toUpperCase();
 });
 
-/** 音质等级标签 */
 const quality = computed(() => media.detail?.quality ?? displayTrack.value?.quality);
 const qualityLabel = computed(() => getQualityLabel(quality.value));
 
-/** 是否为无损级别（显示图标） */
 const showLosslessIcon = computed(() => {
   const level = getQualityLevel(quality.value);
   return level === "hi-res" || level === "lossless";
 });
 
-/** 声道描述 */
 const channelText = computed(() => {
   const ch = quality.value?.channels ?? 0;
   if (ch === 2) return t("quality.stereo");
@@ -105,13 +92,10 @@ const channelText = computed(() => {
   return t("quality.multiChannel");
 });
 
-/** 歌词格式标签 */
 const lyricLabel = computed(() => media.activeLyric?.format.toUpperCase() ?? "NO-LRC");
 
-/** 专辑文本 */
 const albumText = computed(() => displayTrack.value?.album?.name ?? "");
 
-/** 当前实际加载歌曲的播放来源 */
 const playbackSource = computed(() => media.playbackContext);
 const playbackSourceTarget = computed<ResourceNavigationTarget | null>(() => {
   const context = playbackSource.value;
@@ -153,7 +137,7 @@ const justifyContent = computed(() => {
     style="font-size: clamp(12px, calc(14 / 1080 * 100vh), 16px)"
     :class="alignItems"
   >
-    <!-- 标题 -->
+
     <div class="flex w-full min-w-0" :class="justifyContent">
       <SMarquee
         :key="displayTrack.title"
@@ -163,14 +147,14 @@ const justifyContent = computed(() => {
         {{ displayTrack.title }}
       </SMarquee>
     </div>
-    <!-- 副标题/注释 -->
+
     <div
       v-if="!simple && displayTrack.comment"
       class="max-w-full text-[1.4em] text-cover/40 truncate"
     >
       {{ displayTrack.comment }}
     </div>
-    <!-- 元信息标签行 -->
+
     <div class="flex items-center gap-1.5 text-[1em] my-1 text-cover/60">
       <span
         class="inline-flex items-center justify-center leading-none px-1.5 py-1.2 rounded-md border border-solid border-cover/30"
@@ -236,7 +220,7 @@ const justifyContent = computed(() => {
         </template>
       </SPopselect>
     </div>
-    <!-- 歌手 -->
+
     <div class="max-w-full flex items-center gap-1.5 text-[1.2em] text-cover/60">
       <IconLucideMic class="shrink-0 translate-y-px text-cover/40" />
       <span class="truncate">
@@ -260,7 +244,7 @@ const justifyContent = computed(() => {
         <span v-else class="opacity-50">{{ t("playlist.unknownArtist") }}</span>
       </span>
     </div>
-    <!-- 专辑 -->
+
     <div v-if="albumText" class="max-w-full flex items-center gap-1.5 text-[1.2em] text-cover/60">
       <IconLucideDisc3 class="shrink-0 translate-y-px text-cover/40" />
       <span
@@ -271,7 +255,7 @@ const justifyContent = computed(() => {
         {{ albumText }}
       </span>
     </div>
-    <!-- 播放来源 -->
+
     <div
       v-if="!simple && settings.player.showPlaybackSource && playbackSourceText"
       class="max-w-full flex items-center gap-1.5 text-[1.2em] text-cover/60"

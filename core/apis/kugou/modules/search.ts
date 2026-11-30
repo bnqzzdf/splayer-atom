@@ -1,12 +1,3 @@
-/**
- * KG 多分类搜索模块
- *
- * 支持分类：
- * - 0 / "song": 单曲（主走 mobilecdn，含封面与音质分级；失败兜底 songsearch）
- * - 8 / "album": 专辑（走 gateway 的 /v1/search/album，带 Android 签名与 complexsearch 路由）
- * - 9 / "artist" / "author": 歌手（走 gateway 的 /v1/search/author）
- * - 2 / "playlist" / "special": 歌单（走 gateway 的 /v1/search/special）
- */
 
 import {
   KG_MOBILECDN_URL,

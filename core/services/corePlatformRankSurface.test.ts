@@ -24,16 +24,12 @@ const shareUrlSource = read("../../src/utils/format/shareUrl.ts");
 const playerTypesSource = read("../../shared/types/player.ts");
 
 test("QM leaderboard reads the web toplist payload that actually carries songmid", () => {
-  // musicu 的 ToplistInfoServer/GetDetail 只给 songId，没有 songmid，取流会全部失败；
-  // 因此必须走 Web 榜单接口并解开 songlist[].data 这一层。
   assert.match(qmLeaderboardSource, /fcg_v8_toplist_cp\.fcg/);
   assert.match(qmLeaderboardSource, /\.map\(\(entry\) => entry\?\.data \?\?/);
   assert.match(qmLeaderboardSource, /\.map\(normalizeQmWebSong\)/);
   assert.match(qmSongSource, /mid: item\.songmid \?\? ""/);
   assert.match(qmSongSource, /mediaMid: item\.strMediaMid \?\? ""/);
-  // 缺 songmid 的条目要被丢掉，不能产出无法播放的 Track
   assert.match(qmLeaderboardSource, /Boolean\(item\?\.songmid\)/);
-  // 封面统一升级 https，避免混合内容拦截
   assert.match(qmLeaderboardSource, /\^http:\\\/\\\/\//);
   assert.doesNotMatch(qmLeaderboardSource, /songInfoList/);
 });
@@ -43,7 +39,6 @@ test("QM toplist directory is exposed and registered", () => {
   assert.match(qmToplistSource, /groups/);
   assert.match(qmModulesSource, /import toplist from "\.\/toplist"/);
   assert.match(qmModulesSource, /^\s*toplist,$/m);
-  // 目录接口同样要把 http 头图升级为 https
   assert.match(qmToplistSource, /\^http:\\\/\\\/\//);
 });
 
@@ -51,11 +46,8 @@ test("KG rank module covers directory and detail and is registered", () => {
   assert.match(kgRankSource, /api\/v3\/rank\/list/);
   assert.match(kgRankSource, /api\/v3\/rank\/song/);
   assert.match(kgRankSource, /api\/v3\/rank\/info/);
-  // rank/song 用 authors[]（与 special/song 的 singername 不同）；
-  // 归一化抽在 core/song.ts，榜单与后续的新歌接口共用
   assert.match(kgRankSource, /normalizeKgAuthorSong/);
   assert.match(kgSongCoreSource, /raw\.authors/);
-  // 320k 需要回退到 _high 系列
   assert.match(kgSongCoreSource, /raw\["320hash"\] \|\| raw\.hash_high/);
   assert.match(kgModulesSource, /rank_list: rankList/);
   assert.match(kgModulesSource, /rank_detail: rankDetail/);
@@ -69,19 +61,15 @@ test("rank is a first-class collection type with loaders and share URLs", () => 
   assert.match(qmCollectionSource, /fetchQQMusicRank/);
   assert.match(kgCollectionSource, /if \(type === "rank"\)/);
   assert.match(kgCollectionSource, /fetchKugouRank/);
-  // rank 是 Record<CollectionType, ...> 的键，缺了会导致其它类型分享链接取不到
   assert.match(shareUrlSource, /^\s*rank: \{$/m);
 });
 
 test("home shelves use the channels that are actually reachable, not the gated app modules", () => {
-  // QM：只能走歌单广场老 CGI；musicu 的 MusicHallPlatform 对所有请求都回 500005
-  // （注释里会提到该模块名，所以这里断言的是「没有真的去请求 musicu」，而不是「文中不出现」）
   assert.match(qmSquareSource, /fcg_get_diss_by_tag\.fcg/);
   assert.doesNotMatch(qmSquareSource, /u\.y\.qq\.com/);
   assert.match(qmModulesSource, /hot_playlists: playlistSquare/);
   assert.match(qmPlaylistApiSource, /export const fetchQQMusicHotPlaylists/);
 
-  // KG：mobilecdn 没有新歌/推荐歌单路径（全 Access Deny），走移动站频道
   assert.match(kgSquareSource, /m\.kugou\.com\/plist\/index&json=true/);
   assert.match(kgNewSongSource, /m\.kugou\.com\/newsong\/index&json=true/);
   assert.match(kgModulesSource, /hot_playlists: playlistSquare/);
@@ -91,8 +79,6 @@ test("home shelves use the channels that are actually reachable, not the gated a
 });
 
 test("KG author-song normalizer is shared so rank and new songs cannot drift apart", () => {
-  // 新歌与榜单的原始结构同族（authors[]），必须共用同一份归一化，
-  // 否则会出现「榜单能播、新歌不能播」这类字段偏差。
   assert.match(kgRankSource, /normalizeKgAuthorSong/);
   assert.match(kgNewSongSource, /normalizeKgAuthorSong/);
   assert.doesNotMatch(kgRankSource, /const normalizeRankSong/);

@@ -70,7 +70,6 @@ const resolveService = (serviceValue: unknown, baseUrl: URL): UpnpServiceDescrip
   };
 };
 
-/** 解析 MediaRenderer description，只返回 Atom 当前需要的稳定端点。 */
 export const parseRendererDescription = (
   xml: string,
   location: string,
@@ -171,7 +170,6 @@ const searchLocations = (windowMs = DISCOVERY_WINDOW_MS): Promise<string[]> =>
     });
   });
 
-/** 根据 description URL 读取一个 MediaRenderer。 */
 export const fetchRendererDescription = async (
   location: string,
 ): Promise<UpnpRendererDescriptor | null> => {
@@ -180,7 +178,6 @@ export const fetchRendererDescription = async (
   return parseRendererDescription(await response.text(), location);
 };
 
-/** 执行一次有界 SSDP 扫描，按 UDN 去重返回当前可发现的 Renderer。 */
 export const scanUpnpRenderers = async (
   windowMs = DISCOVERY_WINDOW_MS,
 ): Promise<UpnpRendererDescriptor[]> => {

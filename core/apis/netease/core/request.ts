@@ -1,9 +1,3 @@
-/**
- * Netease API 请求层
- *
- * 核心职责：根据加密方式（weapi / linuxapi / eapi / api / xeapi）构造 URL、headers、form body，
- * 处理 cookie 合并、响应解密、状态码归一化
- */
 
 import { randomBytes } from "node:crypto";
 import {
@@ -22,33 +16,23 @@ import { getAnonymousToken, getDeviceId } from "./device";
 import { ensureXeapiKey, getXeapiSession, updateXeapiSession } from "./xeapi";
 import { fetchWithProxy } from "@main/utils/proxy";
 
-/** 调用方传入的可选参数 */
 export interface RequestOptions {
-  /** 加密方式；省略时依据路径默认规则，详见 createRequest */
   crypto?: CryptoMode | "";
-  /** 预注入 cookie，可为字符串或对象 */
   cookie?: string | Record<string, string>;
-  /** 自定义 User-Agent */
   ua?: string;
-  /** 自定义 Referer/域名覆盖 */
   domain?: string;
-  /** 真实 IP（X-Real-IP / X-Forwarded-For） */
   realIP?: string;
   ip?: string;
-  /** 是否让服务端加密响应体（仅 weapi/eapi 有效） */
   e_r?: boolean;
-  /** 强制附加 anti-cheat token（暂未启用） */
   checkToken?: boolean;
 }
 
-/** 响应统一结构 */
 export interface RequestResponse {
   status: number;
   body: Record<string, unknown>;
   cookie: string[];
 }
 
-/** 非 200 响应抛出的错误 */
 export class NeteaseRequestError extends Error {
   readonly response: RequestResponse;
   constructor(response: RequestResponse) {
@@ -66,14 +50,11 @@ interface NeteaseBody {
   [key: string]: unknown;
 }
 
-/** weapi 专用 CSRF：从 cookie 中取 __csrf */
 const csrfFrom = (cookie: Record<string, string>): string => cookie["__csrf"] || "";
 
-/** macOS 客户端日志接口需要桌面浏览器 UA */
 const OSX_USER_AGENT =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
-/** 生成 WNMCID（进程级常量）：6 位小写字母.时间戳.01.0 */
 const WNMCID = (() => {
   const chars = "abcdefghijklmnopqrstuvwxyz";
   let s = "";
@@ -81,7 +62,6 @@ const WNMCID = (() => {
   return `${s}.${Date.now()}.01.0`;
 })();
 
-/** 每次请求生成：timestamp_XXXX 的递增式 id */
 const generateRequestId = (): string => {
   const rand = Math.floor(Math.random() * 1000)
     .toString()
@@ -89,7 +69,6 @@ const generateRequestId = (): string => {
   return `${Date.now()}_${rand}`;
 };
 
-/** 补齐 cookie：注入 _ntes_nuid/_ntes_nnid/WNMCID/deviceId/appver 等客户端必备字段 */
 const processCookieObject = (
   cookie: Record<string, string>,
   uri: string,
@@ -112,7 +91,6 @@ const processCookieObject = (
     appver: cookie.appver || os.appver,
   };
 
-  // 登录类接口不带 NMTID（服务端要求）
   if (uri.indexOf("login") === -1) {
     processed.NMTID = randomBytes(8).toString("hex");
   }
@@ -125,7 +103,6 @@ const processCookieObject = (
   return processed;
 };
 
-/** 根据加密方式 + 设备类型选择 User-Agent */
 const chooseUserAgent = (
   crypto: keyof typeof UA_MAP,
   uaType: "pc" | "android" | "iphone" | "linux" = "pc",
@@ -134,12 +111,6 @@ const chooseUserAgent = (
   return (map && map[uaType]) || "";
 };
 
-/**
- * 构造并发送请求
- * @param uri   接口路径，例如 `/api/w/login`；weapi 会自动替换前缀为 `/weapi/`
- * @param data  业务参数（不含 cookie/csrf，请求层会自动注入）
- * @param options 加密方式 / cookie / 代理等
- */
 export const createRequest = async (
   uri: string,
   data: Record<string, unknown>,
@@ -152,7 +123,6 @@ export const createRequest = async (
     headers["X-Forwarded-For"] = ip;
   }
 
-  // 归一化 cookie 到对象并做一次补全
   let cookie: Record<string, string> =
     typeof options.cookie === "string" ? cookieToJson(options.cookie) : options.cookie || {};
   cookie = processCookieObject(cookie, uri);
@@ -279,13 +249,11 @@ export const createRequest = async (
     throw new NeteaseRequestError(answer);
   }
 
-  // 收集 set-cookie
   const setCookie =
     (res.headers as unknown as { getSetCookie?: () => string[] }).getSetCookie?.() ??
     (res.headers.get("set-cookie") ? [res.headers.get("set-cookie") as string] : []);
   answer.cookie = setCookie.map((x) => x.replace(/\s*Domain=[^(;|$)]+;*/, ""));
 
-  // xeapi 会话密钥由响应头下发，缓存供后续请求复用
   if (isXeapi) {
     const ssid = res.headers.get("x-encr-ssid");
     const sskey = res.headers.get("x-encr-sskey");
@@ -326,7 +294,6 @@ export const createRequest = async (
   throw new NeteaseRequestError(answer);
 };
 
-/** 宽松的 boolean 解析 */
 const toBoolean = (val: unknown): boolean => {
   if (typeof val === "boolean") return val;
   if (val === "") return false;

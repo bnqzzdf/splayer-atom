@@ -9,9 +9,7 @@ import IconLucidePlus from "~icons/lucide/plus";
 
 const props = defineProps<{
   open: boolean;
-  /** 本地 / 在线 */
   mode: ContentScope;
-  /** 要加入的曲目 */
   tracks: Track[];
 }>();
 const emit = defineEmits<{ "update:open": [value: boolean] }>();
@@ -20,7 +18,6 @@ const { t } = useI18n();
 const playlistStore = usePlaylistStore();
 const userStore = useUserStore();
 
-/** 列表项的统一形状 */
 interface PickerEntry {
   id: string;
   name: string;
@@ -28,7 +25,6 @@ interface PickerEntry {
   trackCount: number;
 }
 
-/** 当前 mode 下的歌单 */
 const entries = computed<PickerEntry[]>(() => {
   if (props.mode === "local") {
     return playlistStore.localPlaylists.map((pl) => ({
@@ -38,7 +34,6 @@ const entries = computed<PickerEntry[]>(() => {
       trackCount: pl.trackCount ?? 0,
     }));
   }
-  // 跳过"我喜欢"，红心按钮负责那条路径
   return userStore.createdPlaylists
     .filter(
       (pl): pl is typeof pl & { id: string } => !!pl.id && pl.id !== userStore.likedPlaylistId,
@@ -54,10 +49,6 @@ const entries = computed<PickerEntry[]>(() => {
 const createDialogOpen = ref(false);
 const submitting = ref(false);
 
-/**
- * 分类型添加歌曲
- * @param playlistId 歌单 ID
- */
 const handlePick = async (playlistId: string): Promise<void> => {
   if (submitting.value) return;
   submitting.value = true;
@@ -72,7 +63,6 @@ const handlePick = async (playlistId: string): Promise<void> => {
     if (count > 0) {
       toast.success(t("collection.tracksAdded", { count }));
     } else {
-      // 全部重复
       toast.warning(t("collection.alreadyInPlaylist"));
     }
     emit("update:open", false);
@@ -93,7 +83,7 @@ const handlePick = async (playlistId: string): Promise<void> => {
     @update:open="(v) => emit('update:open', v)"
   >
     <div class="max-h-96 overflow-y-auto flex flex-col">
-      <!-- 新建 -->
+
       <div
         class="flex items-center gap-3 p-2 rounded-lg cursor-pointer hover:bg-on-surface/5 transition-colors"
         @click="createDialogOpen = true"
@@ -107,7 +97,7 @@ const handlePick = async (playlistId: string): Promise<void> => {
           {{ t("collection.create", { type: t("collection.playlist") }) }}
         </span>
       </div>
-      <!-- 歌单项 -->
+
       <div
         v-for="entry in entries"
         :key="entry.id"

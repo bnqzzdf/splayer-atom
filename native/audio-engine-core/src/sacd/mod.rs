@@ -1,10 +1,3 @@
-//! SACD ISO (Super Audio CD) 结构解析与 DSD/DST 解码模块
-//!
-//! 具备以下能力：
-//! 1. 2048 字节光盘扇区读取器 (`IsoReader`)；
-//! 2. ScarletBook Master TOC & Area TOC & Text 元数据解析 (`SacdDisc`, `SacdTrack`)；
-//! 3. 纯 Rust MPEG-4 DST 算术无损解压算法 (`dst::DstDecoder`)；
-//! 4. 双声道音频帧提取，输出逐字节交错的 MSB-first DSD (`SacdTrackReader`)。
 
 pub mod dsdiff;
 pub mod dst;
@@ -23,22 +16,15 @@ pub use scarletbook::{
 pub use stream::SacdTrackReader;
 pub use virtual_dsf::SacdDsfStream;
 
-/// SACD 虚拟分轨解析信息
 #[derive(Debug, Clone, PartialEq)]
 pub struct SacdVirtualInfo {
-    /// 物理 ISO 镜像路径
     pub iso_path: String,
-    /// 轨道编号（1, 2, ...）
     pub track_num: u16,
-    /// 音轨时长（秒）
     pub duration: f64,
-    /// 起始 CD 帧（75 fps）
     pub start_frame: u32,
-    /// 持续 CD 帧
     pub duration_frame: u32,
 }
 
-/// 解析 SACD 虚拟分轨路径 (`iso_path|TrackXX|duration|start_frame|duration_frame`)
 pub fn parse_sacd_virtual_path(virtual_path: &str) -> Option<SacdVirtualInfo> {
     let parts: Vec<&str> = virtual_path.split('|').collect();
     if parts.len() == 5 {
@@ -60,7 +46,6 @@ pub fn parse_sacd_virtual_path(virtual_path: &str) -> Option<SacdVirtualInfo> {
     None
 }
 
-/// 检查文件路径是否为 SACD ISO 文件
 pub fn is_sacd_iso_path(path: &str) -> bool {
     let lower = path.to_lowercase();
     lower.ends_with(".iso")

@@ -1,7 +1,3 @@
-/**
- * QM 单曲播放链接解析模块
- * 支持微信扫码与 QQ 扫码凭证的直链解析及多音质降级
- */
 
 import { randomUUID } from "node:crypto";
 import { WEB_UA, hash33 } from "../core/config";
@@ -25,7 +21,6 @@ const QQ_QUALITY_CANDIDATE_TEMPLATES: QualityCandidate[] = [
   { prefix: "C400", ext: ".m4a", level: "lq", label: "标准 AAC" },
 ];
 
-/** 根据用户的首选音质生成顺位候选列表 */
 const getQualityCandidates = (preferredLevel: string): QualityCandidate[] => {
   const target = String(preferredLevel || "hq").toLowerCase();
   const targetIndex = QQ_QUALITY_CANDIDATE_TEMPLATES.findIndex((t) => t.level === target);

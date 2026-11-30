@@ -30,7 +30,6 @@ const userStore = useUserStore();
 const open = ref(false);
 
 interface EditorGroup {
-  /** 本地稳定 id，仅用于渲染 key */
   id: number;
   name: string;
   showName: boolean;
@@ -43,12 +42,9 @@ const hidden = ref<string[]>([]);
 const keepEmptyDivider = ref(false);
 const nameWithDivider = ref(false);
 const playlistOrder = ref<SidebarPlaylistOrder>({ myLocal: [], myOnline: [], subscribed: [] });
-/** 歌单分组卡片展开状态（默认收起） */
 const expandedMy = ref(false);
 const expandedSubscribed = ref(false);
-/** 「我的歌单」卡片内的来源切换 */
 const mySource = ref<ContentScope>("local");
-/** 数据变更后整体重建列表 DOM，避免 sortablejs 的 DOM 搬移与 Vue 渲染冲突 */
 const version = ref(0);
 
 const groupsEl = ref<HTMLElement | null>(null);
@@ -90,12 +86,6 @@ const bump = (): void => {
   version.value++;
 };
 
-/**
- * 为歌单列表挂载组内排序，拖放后把完整顺序写回工作副本
- * @param el - 列表容器
- * @param rowsOf - 当前展示顺序
- * @param targetOf - 顺序写入的目标字段
- */
 const attachPlaylistSortable = (
   el: HTMLElement,
   rowsOf: () => { key: string }[],
@@ -179,7 +169,6 @@ const initSortables = (): void => {
   }
 };
 
-// version 变化会以 :key 重建列表 DOM，容器 ref 随之更新（含展开/收起歌单卡片），此时重建 sortable 实例
 watch([groupsEl, myListEl, subscribedListEl], () => {
   if (groupsEl.value) nextTick(() => initSortables());
   else destroySortables();
@@ -229,7 +218,6 @@ const myOrderKey = computed<"myLocal" | "myOnline">(() =>
   mySource.value === "local" ? "myLocal" : "myOnline",
 );
 
-/** 「我的歌单」当前来源的歌单行（应用工作副本顺序） */
 const myRows = computed(() => {
   const rows =
     mySource.value === "local"
@@ -244,7 +232,6 @@ const myRows = computed(() => {
   return applySavedOrder(rows, playlistOrder.value[myOrderKey.value]);
 });
 
-/** 「收藏的歌单」行（应用工作副本顺序） */
 const subscribedRows = computed(() =>
   applySavedOrder(
     userStore.subscribedPlaylists.map((pl) => ({
@@ -275,7 +262,6 @@ const addGroup = (): void => {
   bump();
 };
 
-/** 删除分组：组内项并入上一组末尾，第一组则并入下一组开头 */
 const removeGroup = (index: number): void => {
   if (groups.value.length <= 1) return;
   const removed = groups.value[index];
@@ -477,7 +463,7 @@ const handleReset = async (): Promise<void> => {
         {{ t("settings.sidebarCustomize.groups") }}
       </span>
       <div :key="`pl-${version}`" class="flex flex-col gap-2.5">
-        <!-- 我的歌单 -->
+
         <SCard flush class="flex flex-col gap-1.5 p-2">
           <div
             class="flex items-center gap-2 px-1 min-h-6.5 cursor-pointer select-none"
@@ -538,7 +524,7 @@ const handleReset = async (): Promise<void> => {
             </div>
           </template>
         </SCard>
-        <!-- 收藏的歌单 -->
+
         <SCard flush class="flex flex-col gap-1.5 p-2">
           <div
             class="flex items-center gap-2 px-1 min-h-6.5 cursor-pointer select-none"

@@ -1,21 +1,7 @@
-/**
- * Qobuz API 渲染端封装
- *
- * 通过 `providerClient` 调用 Core Provider Protocol 转发 Qobuz 请求。
- *
- * 调用约定：成功 → 返回 body；失败 → 抛 Error
- *
- * 后端实现见 core/apis/qobuz/index.ts。
- */
 
 import type { ApiCallResponse } from "@shared/types/apis";
 import { providerClient } from "@/core/providerClient";
 
-/**
- * 调用 Qobuz API，返回 body
- * @param name 接口名（对应 core/apis/qobuz/index.ts 中导出的接口名）
- * @param params 接口参数
- */
 export const qobuzCall = async <T = any>(
   name: string,
   params?: Record<string, unknown>,
@@ -25,84 +11,44 @@ export const qobuzCall = async <T = any>(
   return (res.body ?? res.data) as T;
 };
 
-/**
- * 登录 Qobuz（user_id + user_auth_token）
- * @param userId 用户 ID
- * @param userAuthToken 用户认证 token
- */
 export const login = (userId: string, userAuthToken: string) =>
-  // userId 可留空：Core 会凭 token 反查真实用户，界面因此只需要粘贴 token
   qobuzCall<{ status: string; user?: { id: string; login: string } }>("auth_login", {
     ...(userId.trim() ? { user_id: userId.trim() } : {}),
     user_auth_token: userAuthToken,
   });
 
-/** 登出 Qobuz */
 export const logout = () => qobuzCall("auth_logout");
 
-/** 查询 Qobuz 登录状态 */
 export const authStatus = () =>
   qobuzCall<{ status: string; loggedIn: boolean; username?: string; userId?: string }>(
     "auth_status",
   );
 
-/** 一键 OAuth：原生层起一次性回调监听后返回的授权信息 */
 export type QobuzOauthStartResponse = {
   status: string;
-  /** 官方授权页地址，交给 `openExternal` 打开 */
   url: string;
-  /** 回调监听端口（仅在登录期间存活） */
   port: number;
   redirectUri: string;
   state: string;
-  /** 授权有效期（秒） */
   expiresIn: number;
-  /** 实际绑定地址：回环 host 为 127.0.0.1，跨机回调为 0.0.0.0 */
   bindAddr?: string;
 };
 
-/**
- * 一键 OAuth 第一步：拿授权 URL。
- *
- * `redirectHost` 必须是**浏览器能访问到的 Core 地址**。
- * 授权页由 `window.open` 在用户 PC 上打开，设备自身没有图形浏览器，
- * 因此回调若写 127.0.0.1 只会打到那台 PC，永远回不到 Core。
- * 默认由调用方传入 `location.hostname`；不传则退回本机监听（同机场景）。
- */
 export const oauthStart = (redirectHost?: string) =>
   qobuzCall<QobuzOauthStartResponse>(
     "auth_oauth_start",
     redirectHost ? { redirectHost } : undefined,
   );
 
-/**
- * 一键 OAuth 第二步：等浏览器回调并落库。
- *
- * 阻塞直到用户完成登录、取消或超时（原生侧上限 180 秒）。
- */
 export const oauthAwait = () =>
   qobuzCall<{ status: string; user_id?: string; display_name?: string }>("auth_oauth_await");
 
-/**
- * 首页聚合：一次拿到所有分区。
- *
- * 返回 `{ containers: { <key>: { data: { items, has_more } } } }`，
- * 由页面统一归一化后渲染。
- */
 export const discoverIndex = (params?: { genre_id?: string; limit?: number; offset?: number }) =>
   qobuzCall<{ containers?: Record<string, unknown> }>("discover_index", params);
 
-/** 分类（流派）导航：`{ genres: { items: [{id,name,slug,color}], total } }` */
 export const genreList = (params?: { locale?: string }) =>
   qobuzCall<{ genres?: { items?: unknown[]; total?: number } }>("genre_list", params);
 
-/**
- * 单个发现分区（分区「查看全部」用它翻页）。
- *
- * 返回 `{ has_more, items }`（比 `discover_index` 少一层 containers）。
- * `section` 必须是原生白名单里的端点名——容器键到端点名的映射在
- * `services/platformHome.ts`，两边拼写并不一致（snake_case ↔ camelCase）。
- */
 export const discoverSection = (
   section: string,
   params?: { genre_id?: string; limit?: number; offset?: number },

@@ -98,7 +98,7 @@ test("Diretta next-track staging is owned by Core rather than renderer Control",
   const rendererSchedule = between(
     preloaderSource,
     "export const scheduleNextTrackPreload = (): void => {",
-    "/** 安装预载上下文监听 */",
+    "export const installNextTrackPreloadWatchers",
   );
   assert.doesNotMatch(
     rendererSchedule,
@@ -109,7 +109,7 @@ test("Diretta next-track staging is owned by Core rather than renderer Control",
   const coreSchedule = between(
     corePreloaderSource,
     "export const schedulePlaybackPreload = (",
-    "/** 仅当队列位置、canonical Track 与 Core playback policy 全部一致时消费普通预载。 */",
+    "export const consumePlaybackPreload",
   );
   assert.match(coreSchedule, /resolvePlaybackSource/);
   assert.match(coreSchedule, /prepareDirectSource/);
@@ -120,7 +120,7 @@ test("switching any remote HTTP track into Diretta prepares local input in Core"
   const controlSwitch = between(
     playerSource,
     "export const switchDevice = async (",
-    "/**\n * 设置队列并从指定位置开始播放",
+    "export const playFrom",
   );
   assert.doesNotMatch(
     controlSwitch,

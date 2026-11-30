@@ -48,9 +48,7 @@ const TIDAL_QUALITY: Record<PluginQuality, string> = {
 export interface ResolvedPlaybackSource {
   source: string;
   provider: "local" | "cache" | "streaming" | "official" | "plugin" | "trial";
-  /** Provider 返回的容器/编码提示；下载路径可据此选择扩展名。 */
   format?: string;
-  /** Provider 返回的已知字节数。 */
   size?: number;
   cacheAfterLoad?: (materializedSource?: string) => Promise<string | null>;
 }
@@ -75,12 +73,9 @@ export class PlaybackSourceError extends Error {
 const sourceError = (code: ErrorCode, message: string, cause?: unknown): PlaybackSourceError =>
   new PlaybackSourceError(code, message, cause === undefined ? undefined : { cause });
 
-/** 将 provider/网络异常收敛为 Core playback ErrorCode。 */
 export const playbackSourceErrorCode = (error: unknown): ErrorCode => {
   if (error instanceof PlaybackSourceError) return error.code;
   const message = error instanceof Error ? error.message : String(error);
-  // 输出侧格式约束要单独识别：它既不是网络问题也不是解析问题，
-  // 归到 NETWORK_ERROR 会让用户去查网络，完全误导。
   if (
     /strict Source Direct|只接受 lossless integer PCM|Diretta Source Direct 需要可输出的 integer PCM|PCM wire format 与当前 Diretta connection 不一致/i.test(
       message,
@@ -181,9 +176,6 @@ const resolvePluginCompatibility = async (
   }
 
   const musicInfo = buildPluginPlaybackMusicInfo(track, pluginSource);
-  // 多插件兜底期间记录「最强」的失败信号：结构化 reason 优先于文案归类。
-  // 只为一件事——让用户看到「需要会员 / 需购买 / 仅试听 / 无版权」，
-  // 而不是把一切都压成 URL_RESOLVE_FAILED。
   let structuredCode: ErrorCode | null = null;
   let messageCode: ErrorCode | null = null;
   let lastMessage = "";
@@ -201,7 +193,6 @@ const resolvePluginCompatibility = async (
         if (resolved.reason) structuredCode = pluginUnavailableErrorCode(resolved.reason);
         continue;
       }
-      // 插件声明为试听片段时，与官方音源一致地遵守「允许试听播放」设置。
       if (resolved.trial === true && !allowTrial) {
         structuredCode = ErrorCode.PROVIDER_TRIAL_DISABLED;
         continue;
@@ -217,7 +208,6 @@ const resolvePluginCompatibility = async (
       if (message) lastMessage = message;
       const classified = classifyPluginFailureMessage(message);
       if (classified) messageCode = classified;
-      // 兼容上游多插件兜底：单插件失败不阻止尝试下一候选。
       continue;
     }
   }
@@ -230,7 +220,6 @@ const resolvePluginCompatibility = async (
   );
 };
 
-/** Atom 音质档位 → QQ音乐 vkey 的 level 参数（模块内部即按这些 level 选模板） */
 const QQMUSIC_LEVEL: Record<PluginQuality, string> = {
   lq: "lq",
   sq: "sq",
@@ -239,26 +228,14 @@ const QQMUSIC_LEVEL: Record<PluginQuality, string> = {
   "hi-res": "hi-res",
 };
 
-/**
- * Atom 音质档位 → 酷狗 /v5/url 的 quality 参数。
- *
- * 注意 hi-res **不能**映射到酷狗的 `high` 档：实测同一首歌
- * `quality=high` 返回的是 **mp3**，而 `quality=flac` 才返回 **flac**。
- * `high` 在酷狗是「最高可用」而非「无损」，对没有真 hi-res 的曲子会给出有损音源，
- * 因此这里把 hi-res 收敛到 flac，优先保留无损质量；拿不到无损时，
- * 模块的降档链仍可提供 320/128，而 Diretta 可以解码并播放这些有损音源。
- */
 const KUGOU_LEVEL: Record<PluginQuality, string> = {
   lq: "lq",
   sq: "sq",
   hq: "hq",
   lossless: "lossless",
-  // 关键：不要用 "hi-res"，它会被模块映射到酷狗的 `high` 档，而 `high` 是
-  // 「最高可用」不是「无损」——实测同一首歌 high→mp3、flac→flac。
   "hi-res": "lossless",
 };
 
-/** 比「解析失败」更有信息量的权益类错误；原生解析给出的这些原因要保留。 */
 const INFORMATIVE_SOURCE_ERRORS: ReadonlySet<ErrorCode> = new Set([
   ErrorCode.PROVIDER_LOGIN_REQUIRED,
   ErrorCode.PROVIDER_VIP_REQUIRED,
@@ -279,12 +256,6 @@ interface KugouSongUrlBody {
   data?: { url?: string };
 }
 
-/**
- * 用 Core 自己的 QQ音乐 vkey 模块解析直链。
- *
- * 未登录时 QM 一律拿不到 purl（模块返回 403），这时给「需要登录」而不是
- * 「需要会员」——否则用户会去查会员，实际问题是没有登录。
- */
 const resolveQQMusic = async (
   track: Track,
   quality: PluginQuality,
@@ -313,13 +284,6 @@ const resolveQQMusic = async (
   throw sourceError(code, `QQ Music track unavailable: ${track.id} (${body?.code ?? "?"})`);
 };
 
-/**
- * 用 Core 自己的酷狗 /v5/url 模块解析直链。
- *
- * 分两步：先按账号权益取整曲；取不到再退到「免费段」。
- * 注意免费段实测只有约 1MB（约 24 秒），是**试听片段**而不是整曲，
- * 因此必须按 trial 处理并遵守 `player.allowTrialPlay`，不能当整曲喂给播放器。
- */
 const resolveKugou = async (
   track: Track,
   quality: PluginQuality,
@@ -357,15 +321,6 @@ const resolveKugou = async (
   };
 };
 
-/**
- * QM / KG 音源解析：**先用 Core 原生模块，失败再退到继承的 musicUrl 插件**。
- *
- * 为什么原生优先：这两个平台的 vkey / url 模块 Core 里本来就有，不需要用户装插件；
- * 之前只走插件路径，导致「一个插件都没装」的机器上点播放直接报
- * 「未找到支持该平台的插件」——而搜索是好的，看起来像播放坏了。
- *
- * 插件仍然保留为兜底（登录态更好或原生拿不到时它可能成功）。
- */
 const resolveInheritedOnline = async (
   track: Track,
   quality: PluginQuality,
@@ -383,7 +338,6 @@ const resolveInheritedOnline = async (
   try {
     return await resolvePluginCompatibility(track, quality, cacheKey);
   } catch (pluginError) {
-    // 原生给出了精确的权益原因就保留它；插件的「找不到插件」没有信息量。
     const nativeCode = nativeError instanceof PlaybackSourceError ? nativeError.code : null;
     if (nativeError && nativeCode && INFORMATIVE_SOURCE_ERRORS.has(nativeCode)) throw nativeError;
     throw pluginError;
@@ -449,7 +403,6 @@ const resolveNeteaseDownload = async (
         };
       }
     } catch {
-      // 与现有下载行为一致：官方下载失败后继续尝试播放地址。
     }
   }
 
@@ -505,15 +458,11 @@ const resolveQobuz = async (
     throw sourceError(ErrorCode.PROVIDER_UNAVAILABLE, `Qobuz track unavailable: ${track.id}`);
   }
 
-  // 非订阅账号拿到的是带 `range=<起>-<止>` 的**试听片段**（实测 range=20-30），
-  // 不是整曲。以前这里把它当整曲交给播放器，播放器打不开 → 报 NETWORK_ERROR，
-  // 界面上成了「音源连接失败，请检查网络」，完全误导。现在按试听处理。
   const preview = resolved.sample === true || /[?&]range=\d+-\d+/.test(resolved.url);
   if (preview) {
     if (store.get("player.allowTrialPlay") !== true) {
       throw sourceError(ErrorCode.PROVIDER_TRIAL_DISABLED, `Qobuz preview disabled: ${track.id}`);
     }
-    // 试听片段不写缓存：它只有十几秒，缓存下来会污染后续整曲播放
     return { source: resolved.url, provider: "trial" };
   }
 
@@ -542,8 +491,6 @@ const resolveTidal = async (
     return { source: resolved.localPath, provider: "official", format: "m4a", size: resolved.size };
   }
   if (!resolved.streamUrl) {
-    // 实测：非订阅账号拿不到 streamUrl。以前报 URL_RESOLVE_FAILED（「无法获取播放地址」），
-    // 用户以为是解析故障；真实原因是缺少会员权益。
     throw sourceError(
       ErrorCode.PROVIDER_VIP_REQUIRED,
       `TIDAL requires a subscription: ${track.id}`,
@@ -558,13 +505,6 @@ const resolveTidal = async (
   };
 };
 
-/**
- * 为 Core 下载任务解析指定音质的源；任务只保存 canonical Track，不依赖 Control 回传临时 URL。
- * @param track - 下载歌曲
- * @param quality - 下载音质
- * @param usePlaybackForDownload - 网易是否只使用播放地址避免占用下载次数
- * @returns 当前可用下载输入
- */
 export const resolveDownloadSource = async (
   track: Track,
   quality: PluginQuality,
@@ -597,10 +537,6 @@ export const resolveDownloadSource = async (
   throw sourceError(ErrorCode.NO_PLUGIN_AVAILABLE, `No Core download resolver for ${track.source}`);
 };
 
-/**
- * 从 canonical Track 解析当前时刻可播放输入。
- * Core 持有音质、试听、缓存与 provider session 权威；Control 不下发最终 URL。
- */
 export const resolvePlaybackSource = async (track: Track): Promise<ResolvedPlaybackSource> => {
   if (track.source === "local") {
     const source = track.cueAudioPath ?? track.path;

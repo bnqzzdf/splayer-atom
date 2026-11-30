@@ -74,7 +74,6 @@ test("plugin source failures keep the entitlement reason instead of collapsing t
     ?.split("const resolveNetease = async (")[0];
   assert.ok(section, "plugin compatibility resolver should exist");
 
-  // 结构化 reason 优先，其次按文案归类，最后才退回通用失败码。
   assert.match(section, /pluginUnavailableErrorCode\(resolved\.reason\)/);
   assert.match(section, /classifyPluginFailureMessage\(message\)/);
   assert.match(
@@ -83,7 +82,6 @@ test("plugin source failures keep the entitlement reason instead of collapsing t
   );
   assert.match(section, /resolved\.trial === true && !allowTrial/);
   assert.match(section, /ErrorCode\.PROVIDER_TRIAL_DISABLED/);
-  // provider 字段要能区分试听与正常插件音源。
   assert.match(section, /provider: resolved\.trial === true \? "trial" : "plugin"/);
 });
 
@@ -93,14 +91,12 @@ test("QM/KG 先用 Core 原生 song_url 解析，插件只作兜底", () => {
     ?.split("const resolveNetease = async (")[0];
   assert.ok(inherited, "resolveInheritedOnline 应当存在");
 
-  // 原生优先：先 resolveQQMusic / resolveKugou，两者都失败才轮到插件
   assert.match(inherited, /track\.source === "qqmusic"\s*\? await resolveQQMusic/);
   assert.match(inherited, /await resolveKugou\(track, quality, cacheKey\)/);
   const nativeIdx = inherited.indexOf("await resolveKugou(track, quality, cacheKey)");
   const pluginIdx = inherited.indexOf("await resolvePluginCompatibility(track, quality, cacheKey)");
   assert.ok(nativeIdx >= 0 && pluginIdx > nativeIdx, "插件兜底必须在原生之后");
 
-  // 原生给出的权益原因优先于插件的「找不到插件」
   assert.match(inherited, /INFORMATIVE_SOURCE_ERRORS\.has\(nativeCode\)/);
   assert.match(resolverSource, /ErrorCode\.PROVIDER_LOGIN_REQUIRED/);
 });
@@ -110,11 +106,9 @@ test("KG 免费段按试听处理，而不是当整曲", () => {
     .split("const resolveKugou = async (")[1]
     ?.split("const resolveInheritedOnline")[0];
   assert.ok(kugou, "resolveKugou 应当存在");
-  // 先按权益取整曲，取不到再退到 freePart
   const first = kugou.indexOf('callKugou("song_url", params)');
   const free = kugou.indexOf("freePart: true");
   assert.ok(first >= 0 && free > first, "freePart 必须只作为第二步回退");
-  // 免费段实测只有约 1MB（约 24 秒），必须按 trial 处理并遵守 allowTrialPlay
   assert.match(kugou, /provider: trial \? "trial" : "official"/);
   assert.match(kugou, /ErrorCode\.PROVIDER_TRIAL_DISABLED/);
   assert.match(kugou, /store\.get\("player\.allowTrialPlay"\)/);
@@ -144,7 +138,6 @@ test("输出格式约束不要被误报成网络错误", () => {
     ?.split("};")[0];
   assert.ok(mapper, "playbackSourceErrorCode 应当存在");
   assert.match(mapper, /ErrorCode\.OUTPUT_FORMAT_UNSUPPORTED/);
-  // 必须排在通用网络判定之前，否则会被 NETWORK_ERROR 抢走
   const fmtIdx = mapper.indexOf("OUTPUT_FORMAT_UNSUPPORTED");
   const netIdx = mapper.indexOf("ErrorCode.NETWORK_TIMEOUT");
   assert.ok(fmtIdx >= 0 && netIdx > fmtIdx, "格式约束判定必须在网络判定之前");
@@ -155,14 +148,10 @@ test("Qobuz 试听片段不再被当成整曲，也不再谎称网络故障", ()
     .split("const resolveQobuz = async (")[1]
     ?.split("const resolveTidal = async (")[0];
   assert.ok(qobuz, "resolveQobuz 应当存在");
-  // 识别 range= 试听片段并按 trial 处理
   assert.ok(qobuz.includes("range="));
   assert.match(qobuz, /provider: "trial"/);
   assert.match(qobuz, /ErrorCode\.PROVIDER_TRIAL_DISABLED/);
-  // 拿不到直链时按「暂无音源」而不是通用解析失败
   assert.match(qobuz, /ErrorCode\.PROVIDER_UNAVAILABLE/);
-  // 这条路径绝不能再出现网络类错误码——那正是之前误导用户去查网络的原因
-  // 检查错误码**用法**（注释里提到该词不算）
   assert.ok(!qobuz.includes("ErrorCode.NETWORK_ERROR"));
 });
 

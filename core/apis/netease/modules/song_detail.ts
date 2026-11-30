@@ -1,11 +1,3 @@
-/**
- * 获取歌曲详情
- *
- * params:
- * - ids   歌曲 id（单个或逗号分隔）
- *
- * 响应：`{ code, songs: [{ id, name, ar, al, dt, ... }], privileges: [...] }`
- */
 
 import { createOption } from "../core/option";
 import type { NeteaseModule } from "../core/types";

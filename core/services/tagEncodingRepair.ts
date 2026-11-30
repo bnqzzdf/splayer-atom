@@ -19,11 +19,6 @@ const isCorruptedWav = (track: Track): boolean =>
   track.path!.toLowerCase().endsWith(".wav") &&
   hasReplacement(track);
 
-/**
- * 旧扫描器把 WAV RIFF INFO 的 GBK 字节按 UTF-8 lossy 解码，部分文件已有正确的
- * ID3v2 标签却被 INFO 覆盖。这里只修已有库中的受损 WAV：用 lofty 读 ID3v2，
- * 缺失字段再由新的 WAV INFO 解码路径补齐；修复后下一次扫描不会重复命中。
- */
 export const repairCorruptedWavTags = async (): Promise<void> => {
   const corrupted = getAllTracks().filter(isCorruptedWav);
   if (corrupted.length === 0) return;

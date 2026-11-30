@@ -2,29 +2,17 @@
 import type { CSSProperties } from "vue";
 
 export interface SDialogProps {
-  /** 控制打开状态（v-model:open） */
   open?: boolean;
-  /** 是否为模态（阻止外部交互） */
   modal?: boolean;
-  /** 标题（无障碍必需，不传则隐藏标题区） */
   title?: string;
-  /** 描述文本 */
   description?: string;
-  /** 是否显示关闭按钮 */
   closable?: boolean;
-  /** 封面主题模式（播放器内使用） */
   cover?: boolean;
-  /** 宽度，支持 CSS 值（默认 460px） */
   width?: string;
-  /** 高度，支持 CSS 值（默认 auto，受 max-h 限制） */
   height?: string;
-  /** 距视口顶部偏移 */
   top?: string;
-  /** 内容区自定义样式 */
   contentStyle?: string | CSSProperties;
-  /** 首次打开时再挂载内容 */
   lazy?: boolean;
-  /** 关闭后销毁内容 */
   destroyOnClose?: boolean;
 }
 
@@ -56,7 +44,6 @@ const isOpen = ref(props.open ?? false);
 const mounted = ref((!props.lazy && !props.destroyOnClose) || isOpen.value);
 let destroyTimer: ReturnType<typeof setTimeout> | undefined;
 
-/** 更新内容挂载状态 */
 const syncMounted = (open: boolean): void => {
   if (destroyTimer) {
     clearTimeout(destroyTimer);
@@ -97,13 +84,13 @@ const setOpen = (val: boolean): void => {
 
 <template>
   <DialogRoot :open="isOpen" :modal="modal" @update:open="setOpen">
-    <!-- 触发器插槽 -->
+
     <DialogTrigger v-if="$slots.trigger" as-child>
       <slot name="trigger" />
     </DialogTrigger>
 
     <DialogPortal v-if="mounted">
-      <!-- 遮罩层 -->
+
       <DialogOverlay
         :class="[
           'fixed inset-0 z-300 data-[state=open]:animate-overlay-in data-[state=closed]:animate-overlay-out',
@@ -126,7 +113,7 @@ const setOpen = (val: boolean): void => {
             : 'bg-surface-alt border border-solid border-outline-variant/30 text-on-surface',
         ]"
       >
-        <!-- 标题 + 描述 -->
+
         <div v-if="title" class="shrink-0 px-5 pt-4 pb-3 pr-12">
           <DialogTitle class="text-lg font-semibold">{{ title }}</DialogTitle>
           <DialogDescription
@@ -137,12 +124,12 @@ const setOpen = (val: boolean): void => {
           </DialogDescription>
           <DialogDescription v-else class="sr-only">{{ title }}</DialogDescription>
         </div>
-        <!-- 无障碍 -->
+
         <template v-else>
           <DialogTitle class="sr-only">Dialog</DialogTitle>
           <DialogDescription class="sr-only" />
         </template>
-        <!-- 内容 -->
+
         <div
           class="flex-1 min-h-0 overflow-y-auto text-sm"
           :class="[
@@ -154,14 +141,14 @@ const setOpen = (val: boolean): void => {
         >
           <slot />
         </div>
-        <!-- 底部操作 -->
+
         <div
           v-if="$slots.footer"
           class="shrink-0 px-5 pt-3 pb-4 flex items-center justify-end gap-2"
         >
           <slot name="footer" :close="() => setOpen(false)" />
         </div>
-        <!-- 关闭按钮 -->
+
         <DialogClose v-if="closable" as-child>
           <SButton
             :type="cover ? 'cover' : 'default'"

@@ -56,12 +56,6 @@ interface SubsonicPlaylist {
   entry?: SubsonicSong[];
 }
 
-/**
- * 生成 Subsonic 请求鉴权参数
- * @param config - 主进程服务器配置
- * @param restData - 是否请求 JSON 数据接口
- * @returns 每次请求独立的鉴权参数
- */
 const buildAuth = (config: StreamingRuntimeConfig, restData = true): URLSearchParams => {
   const salt = randomBytes(6).toString("hex");
   const params = new URLSearchParams({
@@ -77,14 +71,6 @@ const buildAuth = (config: StreamingRuntimeConfig, restData = true): URLSearchPa
   return params;
 };
 
-/**
- * 生成 Subsonic API 地址
- * @param config - 主进程服务器配置
- * @param endpoint - API 端点
- * @param extra - 业务参数
- * @param restData - 是否请求 JSON 数据接口
- * @returns 完整请求地址
- */
 const buildUrl = (
   config: StreamingRuntimeConfig,
   endpoint: string,
@@ -96,13 +82,6 @@ const buildUrl = (
   return `${config.url.replace(/\/+$/, "")}/rest/${endpoint}?${params.toString()}`;
 };
 
-/**
- * 请求 Subsonic API
- * @param config - 主进程服务器配置
- * @param endpoint - API 端点
- * @param extra - 业务参数
- * @returns API 响应内容
- */
 const callApi = async <T>(
   config: StreamingRuntimeConfig,
   endpoint: string,
@@ -122,13 +101,6 @@ const callApi = async <T>(
   return result as T;
 };
 
-/**
- * 通过专辑目录确定性分页读取歌曲，兼容不支持空 query search3 的服务器。
- * @param config - 主进程服务器配置
- * @param offset - 歌曲偏移量
- * @param limit - 返回上限
- * @returns 对应分页窗口内的歌曲
- */
 const listSongsByAlbums = async (
   config: StreamingRuntimeConfig,
   offset: number,
@@ -175,13 +147,6 @@ const listSongsByAlbums = async (
   return tracks;
 };
 
-/**
- * 生成主进程代理封面地址
- * @param config - 主进程服务器配置
- * @param coverId - 服务端封面 ID
- * @param size - 封面尺寸
- * @returns renderer 使用的封面地址
- */
 const coverUrl = (
   config: StreamingRuntimeConfig,
   coverId: string | undefined,
@@ -192,12 +157,6 @@ const coverUrl = (
   return `streaming-cover://image?${params.toString()}`;
 };
 
-/**
- * 转换 Subsonic 歌曲
- * @param config - 主进程服务器配置
- * @param song - 服务端歌曲
- * @returns 统一歌曲
- */
 const toTrack = (config: StreamingRuntimeConfig, song: SubsonicSong): Track => {
   const artists = song.artists?.length
     ? song.artists.map((artist) => ({ id: artist.id, name: artist.name }))
@@ -226,12 +185,6 @@ const toTrack = (config: StreamingRuntimeConfig, song: SubsonicSong): Track => {
   };
 };
 
-/**
- * 转换 Subsonic 专辑
- * @param config - 主进程服务器配置
- * @param album - 服务端专辑
- * @returns 统一专辑
- */
 const toAlbum = (config: StreamingRuntimeConfig, album: SubsonicAlbum): Album => ({
   id: album.id,
   name: album.name,
@@ -241,12 +194,6 @@ const toAlbum = (config: StreamingRuntimeConfig, album: SubsonicAlbum): Album =>
   year: album.year,
 });
 
-/**
- * 转换 Subsonic 歌手
- * @param config - 主进程服务器配置
- * @param artist - 服务端歌手
- * @returns 统一歌手
- */
 const toArtist = (config: StreamingRuntimeConfig, artist: SubsonicArtist): Artist => ({
   id: artist.id,
   name: artist.name,
@@ -254,12 +201,6 @@ const toArtist = (config: StreamingRuntimeConfig, artist: SubsonicArtist): Artis
   albumCount: artist.albumCount,
 });
 
-/**
- * 转换 Subsonic 歌单
- * @param config - 主进程服务器配置
- * @param playlist - 服务端歌单
- * @returns 统一歌单
- */
 const toPlaylist = (config: StreamingRuntimeConfig, playlist: SubsonicPlaylist): Playlist => ({
   id: playlist.id,
   name: playlist.name,
@@ -270,11 +211,6 @@ const toPlaylist = (config: StreamingRuntimeConfig, playlist: SubsonicPlaylist):
 });
 
 export const subsonicAdapter: StreamingAdapter = {
-  /**
-   * 检查 Subsonic 连通性
-   * @param config - 主进程服务器配置
-   * @returns 连通性结果
-   */
   async ping(config): Promise<StreamingPingResult> {
     try {
       const result = await callApi<{ version?: string; serverVersion?: string }>(config, "ping");
@@ -283,12 +219,6 @@ export const subsonicAdapter: StreamingAdapter = {
       return { ok: false, error: error instanceof Error ? error.message : String(error) };
     }
   },
-  /**
-   * 分页读取 Subsonic 歌曲
-   * @param config - 主进程服务器配置
-   * @param params - 分页参数
-   * @returns 歌曲列表
-   */
   async listSongs(config, params) {
     const offset = Math.max(0, params?.offset ?? 0);
     const limit = Math.max(1, params?.limit ?? 100);
@@ -307,17 +237,10 @@ export const subsonicAdapter: StreamingAdapter = {
       const songs = result.searchResult3?.song ?? [];
       if (songs.length > 0) return songs.map((song) => toTrack(config, song));
     } catch {
-      // 部分 Subsonic/Navidrome 实现不接受空 query，改用确定性的专辑目录分页。
     }
     return listSongsByAlbums(config, offset, limit);
   },
 
-  /**
-   * 分页读取 Subsonic 专辑
-   * @param config - 主进程服务器配置
-   * @param params - 分页参数
-   * @returns 专辑列表
-   */
   async listAlbums(config, params) {
     const result = await callApi<{ albumList2?: { album?: SubsonicAlbum[] } }>(
       config,
@@ -331,11 +254,6 @@ export const subsonicAdapter: StreamingAdapter = {
     return (result.albumList2?.album ?? []).map((album) => toAlbum(config, album));
   },
 
-  /**
-   * 读取 Subsonic 歌手
-   * @param config - 主进程服务器配置
-   * @returns 歌手列表
-   */
   async listArtists(config) {
     const result = await callApi<{
       artists?: { index?: { artist?: SubsonicArtist[] }[] };
@@ -345,11 +263,6 @@ export const subsonicAdapter: StreamingAdapter = {
     );
   },
 
-  /**
-   * 读取 Subsonic 歌单
-   * @param config - 主进程服务器配置
-   * @returns 歌单列表
-   */
   async listPlaylists(config) {
     const result = await callApi<{ playlists?: { playlist?: SubsonicPlaylist[] } }>(
       config,
@@ -358,23 +271,11 @@ export const subsonicAdapter: StreamingAdapter = {
     return (result.playlists?.playlist ?? []).map((playlist) => toPlaylist(config, playlist));
   },
 
-  /**
-   * 读取 Subsonic 专辑歌曲
-   * @param config - 主进程服务器配置
-   * @param albumId - 服务端专辑 ID
-   * @returns 专辑歌曲
-   */
   async getAlbumSongs(config, albumId) {
     const result = await callApi<{ album?: SubsonicAlbum }>(config, "getAlbum", { id: albumId });
     return (result.album?.song ?? []).map((song) => toTrack(config, song));
   },
 
-  /**
-   * 读取 Subsonic 歌单歌曲
-   * @param config - 主进程服务器配置
-   * @param playlistId - 服务端歌单 ID
-   * @returns 歌单歌曲
-   */
   async getPlaylistSongs(config, playlistId) {
     const result = await callApi<{ playlist?: SubsonicPlaylist }>(config, "getPlaylist", {
       id: playlistId,
@@ -382,12 +283,6 @@ export const subsonicAdapter: StreamingAdapter = {
     return (result.playlist?.entry ?? []).map((song) => toTrack(config, song));
   },
 
-  /**
-   * 读取 Subsonic 歌手专辑
-   * @param config - 主进程服务器配置
-   * @param artistId - 服务端歌手 ID
-   * @returns 歌手专辑
-   */
   async getArtistAlbums(config, artistId) {
     const result = await callApi<{ artist?: { album?: SubsonicAlbum[] } }>(config, "getArtist", {
       id: artistId,
@@ -395,12 +290,6 @@ export const subsonicAdapter: StreamingAdapter = {
     return (result.artist?.album ?? []).map((album) => toAlbum(config, album));
   },
 
-  /**
-   * 逐张专辑读取 Subsonic 歌手歌曲
-   * @param config - 主进程服务器配置
-   * @param artistId - 服务端歌手 ID
-   * @returns 歌手歌曲
-   */
   async getArtistSongs(config, artistId) {
     const result = await callApi<{ artist?: { album?: SubsonicAlbum[] } }>(config, "getArtist", {
       id: artistId,
@@ -413,29 +302,15 @@ export const subsonicAdapter: StreamingAdapter = {
         });
         tracks.push(...(albumResult.album?.song ?? []).map((song) => toTrack(config, song)));
       } catch {
-        // 单张专辑不可用时仍返回该歌手的其它歌曲
       }
     }
     return tracks;
   },
 
-  /**
-   * 生成 Subsonic 播放地址
-   * @param config - 主进程服务器配置
-   * @param trackId - 服务端歌曲 ID
-   * @returns 播放地址
-   */
   async getStreamUrl(config, trackId) {
     return buildUrl(config, "stream", { id: trackId }, false);
   },
 
-  /**
-   * 读取 Subsonic 歌词
-   * @param config - 主进程服务器配置
-   * @param trackId - 服务端歌曲 ID
-   * @param hint - 旧歌词端点使用的歌曲信息
-   * @returns 原始歌词文本
-   */
   async getLyrics(config, trackId, hint) {
     try {
       const result = await callApi<{
@@ -454,7 +329,6 @@ export const subsonicAdapter: StreamingAdapter = {
           .join("\n");
       }
     } catch {
-      // 旧版 Subsonic 不支持按歌曲 ID 获取歌词。
     }
     if (!hint?.artist && !hint?.title) return null;
     try {
@@ -468,13 +342,6 @@ export const subsonicAdapter: StreamingAdapter = {
     }
   },
 
-  /**
-   * 生成 Subsonic 真实封面地址
-   * @param config - 主进程服务器配置
-   * @param coverId - 服务端封面 ID
-   * @param size - 目标尺寸
-   * @returns 真实封面地址
-   */
   async getCoverUrl(config, coverId, size) {
     return buildUrl(config, "getCoverArt", { id: coverId, size }, false);
   },

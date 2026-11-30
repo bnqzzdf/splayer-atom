@@ -35,22 +35,15 @@ const source = route.params.source as TrackSource;
 const id = route.params.id as string;
 
 const artist = shallowRef<ArtistProfile | null>(null);
-/** 正在加载 */
 const loading = ref(false);
-/** 错误信息 */
 const error = ref("");
-/** 取消当次加载 */
 let loadAbort: AbortController | null = null;
-/** 是否还有更多 */
 const hasMoreSongs = ref(false);
 const loadingMore = ref(false);
-/** 当前来源的触底分页描述；由来源自己持有平台细节，页面不感知平台 */
 const pagination = ref<ArtistPagination | null>(null);
 
-/** 在线头像未到位时，用任一曲目的封面顶替 */
 const fallbackTrackCover = computed(() => artist.value?.tracks.find((t) => t.cover)?.cover);
 
-/** 折叠状态 */
 const collapsed = ref(false);
 
 const handleListScroll = (event: Event) => {
@@ -62,7 +55,6 @@ const handleListScroll = (event: Event) => {
   }
 };
 
-/** 加载数据 */
 const loadArtist = async (): Promise<void> => {
   collapsed.value = false;
   loadAbort?.abort();
@@ -93,7 +85,6 @@ const loadArtist = async (): Promise<void> => {
   }
 };
 
-/** 触底加载 */
 const onReachBottom = async (): Promise<void> => {
   const page = pagination.value;
   if (!page?.hasMore || !hasMoreSongs.value || loadingMore.value || !artist.value) return;
@@ -128,7 +119,6 @@ onBeforeUnmount(() => {
   loadAbort?.abort();
 });
 
-/** 总时长 */
 const totalDuration = computed(() => {
   if (!artist.value) return "";
   const total = artist.value.tracks.reduce((sum, t) => sum + t.duration, 0);
@@ -147,17 +137,14 @@ const handlePlayAll = () => {
   player.playFrom(artist.value.tracks, 0, playbackContext.value);
 };
 
-/** 收藏歌手仅支持网易云 */
 const canSubscribeArtist = computed(() => artist.value?.source === "netease");
 
-/** 当前歌手是否已收藏（依据用户收藏歌手列表） */
 const isArtistSubscribed = computed(() => {
   const current = artist.value;
   if (!current || current.source !== "netease") return false;
   return userStore.artists.some((item) => String(item.id) === String(current.id));
 });
 
-/** 收藏操作进行中 */
 const artistSubBusy = ref(false);
 
 const handleToggleSubscribe = async (): Promise<void> => {
@@ -175,14 +162,12 @@ const handleToggleSubscribe = async (): Promise<void> => {
 
 const searchQuery = ref("");
 
-/** 歌曲列表引用 */
 const songListRef = shallowRef<InstanceType<typeof SongList> | null>(null);
 
 type ArtistTab = "songs" | "albums";
 
 const ARTIST_TAB_KEYS: readonly ArtistTab[] = ["songs", "albums"];
 
-/** 当前 tab */
 const activeTab = computed<ArtistTab>(() => {
   const tab = route.query.tab;
   return typeof tab === "string" && (ARTIST_TAB_KEYS as readonly string[]).includes(tab)
@@ -190,7 +175,6 @@ const activeTab = computed<ArtistTab>(() => {
     : "songs";
 });
 
-/** Artist 主动作与更多菜单共享同一语义模型。 */
 const artistActions = computed<ControlAction[]>(() => [
   createControlAction({
     id: "playAll",
@@ -262,13 +246,13 @@ const albumItems = computed<CoverItem[]>(() => {
 
 <template>
   <div class="flex flex-col h-full">
-    <!-- 头部信息 -->
+
     <div v-if="artist" class="shrink-0 px-5 pb-2">
       <div
         class="flex flex-col sm:flex-row mt-2 transition-[gap,margin] duration-300"
         :class="collapsed ? 'gap-3 mb-3' : 'gap-5 mb-4'"
       >
-        <!-- 头像 -->
+
         <SImg
           :src="artist.avatar ?? fallbackTrackCover"
           :fallback="artistFallback"
@@ -276,7 +260,7 @@ const albumItems = computed<CoverItem[]>(() => {
           class="shrink-0 rounded-full transition-[width,height] duration-300"
           :class="collapsed ? 'size-16 sm:size-20' : 'size-24 sm:size-40'"
         />
-        <!-- 信息 -->
+
         <div class="flex-1 flex flex-col min-w-0 py-1">
           <div
             class="flex flex-col transition-[gap] duration-300"
@@ -310,7 +294,7 @@ const albumItems = computed<CoverItem[]>(() => {
               </div>
             </div>
           </div>
-          <!-- 操作栏 -->
+
           <div class="mt-3 sm:mt-auto flex flex-wrap items-center justify-between gap-3 sm:gap-4">
             <div class="flex flex-wrap items-center gap-2 sm:gap-3">
               <SButton
@@ -369,7 +353,7 @@ const albumItems = computed<CoverItem[]>(() => {
           </div>
         </div>
       </div>
-      <!-- Tab 切换 -->
+
       <STabs
         :model-value="activeTab"
         :tabs="tabs"
@@ -385,7 +369,7 @@ const albumItems = computed<CoverItem[]>(() => {
         class="flex-1 min-h-0 flex flex-col"
       >
         <Transition :name="tabTransitionName" mode="out-in">
-          <!-- 歌曲列表 -->
+
           <div v-if="activeTab === 'songs'" key="songs" class="flex-1 min-h-0">
             <SongList
               ref="songListRef"
@@ -403,7 +387,7 @@ const albumItems = computed<CoverItem[]>(() => {
               @reach-bottom="onReachBottom"
             />
           </div>
-          <!-- 专辑网格 -->
+
           <div v-else-if="activeTab === 'albums'" key="albums" class="flex-1 min-h-0">
             <CoverList
               :items="albumItems"
@@ -414,14 +398,14 @@ const albumItems = computed<CoverItem[]>(() => {
           </div>
         </Transition>
       </div>
-      <!-- 加载中 -->
+
       <div v-else-if="loading" key="loading" class="flex-1 flex items-center justify-center">
         <div class="text-center text-on-surface-variant/60">
           <SLoading class="text-4xl text-primary/70 mb-4 mx-auto block" />
           <div class="text-sm">{{ t("common.loading") }}</div>
         </div>
       </div>
-      <!-- 错误态 -->
+
       <div v-else-if="error" key="error" class="flex-1 flex items-center justify-center px-6">
         <div class="text-center text-red-500/85">
           <IconLucideTriangleAlert class="size-14 mx-auto mb-4 opacity-50" />
@@ -433,7 +417,7 @@ const albumItems = computed<CoverItem[]>(() => {
           </SButton>
         </div>
       </div>
-      <!-- 空状态 -->
+
       <div v-else key="empty" class="flex-1 flex items-center justify-center">
         <div class="text-center text-on-surface-variant/50">
           <IconLucideMusic class="size-12 mx-auto mb-3 opacity-30" />

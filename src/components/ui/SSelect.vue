@@ -4,7 +4,6 @@ import type { StyleValue } from "vue";
 export interface SSelectOption {
   value: string | number | boolean;
   label: string;
-  /** 单条选项的内联样式 */
   style?: StyleValue;
 }
 
@@ -13,9 +12,7 @@ export interface SSelectProps {
   options?: SSelectOption[];
   disabled?: boolean;
   placeholder?: string;
-  /** 全圆角胶囊形 */
   round?: boolean;
-  /** 落在封面玻璃弹层（暗底）上时改用封面色，避免浅色主题下暗底黑字 */
   cover?: boolean;
 }
 
@@ -31,7 +28,6 @@ const emit = defineEmits<{
   "update:modelValue": [value: string | number | boolean];
 }>();
 
-/** 触发器配色：封面玻璃弹层恒为暗底，要用封面色，不能用应用主题的 on-surface */
 const triggerColorClass = computed(() =>
   props.cover
     ? "text-cover bg-cover/8 border-cover/20 hover:border-cover/40 data-[state=open]:border-cover/50 data-[state=open]:ring-2 data-[state=open]:ring-cover/25"

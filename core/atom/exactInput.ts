@@ -22,7 +22,6 @@ export interface ExactInputResult {
   format: ExactInputFormat;
 }
 
-/** 根据音频容器的 magic 判断格式；未知格式仍交给后续 FFmpeg 探测。 */
 export const sniffAudioFormat = (bytes: Uint8Array): ExactInputFormat => {
   const has = (offset: number, value: string): boolean =>
     Buffer.from(value, "ascii").every((byte, index) => bytes[offset + index] === byte);
@@ -53,13 +52,6 @@ const assertHttpSource = (source: string): URL => {
   return url;
 };
 
-/**
- * 把 HTTP 响应 payload 原样写入指定文件，并通过 `.part` 原子发布。
- * 调用方拥有目标路径、复用、取消和清理生命周期。
- * @param source - 已解析出的 HTTP(S) 音频 URL
- * @param filePath - 最终本地文件路径
- * @param signal - 可选取消信号
- */
 export const writeExactHttpInput = async (
   source: string,
   filePath: string,

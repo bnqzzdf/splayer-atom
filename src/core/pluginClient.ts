@@ -18,7 +18,6 @@ const post = <T>(path: string, body?: unknown): Promise<T> =>
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
 
-/** Web Control 的 Core Plugin client。 */
 export const pluginClient = {
   list: (): Promise<PluginInfo[]> => request<PluginInfo[]>("/plugins"),
   installFromUrl: (url: string): Promise<{ ok: boolean; id?: string; error?: string }> =>

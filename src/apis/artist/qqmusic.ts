@@ -49,13 +49,6 @@ export const fetchQQMusicArtist = async (
   };
 };
 
-/**
- * 触底加载更多 QM 歌手歌曲
- * @param mid - 歌手 MID
- * @param offset - 已加载歌曲数
- * @param limit - 单页数量
- * @returns 新一页歌曲与是否还有更多
- */
 export const fetchQQMusicArtistSongs = async (
   mid: string,
   offset: number,

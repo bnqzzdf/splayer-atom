@@ -1,13 +1,4 @@
 <script setup lang="ts">
-/**
- * 账号式平台（网易云 / QQ音乐 / 酷狗）的登录面板。
- *
- * 统一登录弹窗里，每个账号式平台页签都渲染它：扫码是主路径，
- * 扫码走不通（受限网络、App 不在手边）时退到「手动 Cookie」；已登录则直接显示账号并可退出。
- *
- * 为什么单独抽一个面板：设置页的行（PlatformAccount）是一行卡片、自带按钮，
- * 塞不进弹窗页签；而登录流程本身必须只有一份实现，否则改一处漏一处。
- */
 import QrLoginPanel from "@/components/modals/QrLoginPanel.vue";
 import LoginCookieDialog from "@/components/modals/LoginCookieDialog.vue";
 import { toast } from "@/composables/useToast";
@@ -18,7 +9,6 @@ import type { Platform } from "@shared/types/platform";
 
 const props = defineProps<{
   platform: Platform;
-  /** 该页签当前是否可见：不可见时暂停扫码轮询 */
   active: boolean;
 }>();
 const emit = defineEmits<{ success: [] }>();
@@ -43,7 +33,6 @@ const cookieOpen = ref(false);
 const confirmOpen = ref(false);
 const loggingOut = ref(false);
 
-// 只在页签可见时取数：五个平台一起打接口既慢又没必要
 watch(
   () => [props.platform, props.active] as const,
   ([, active]) => {
@@ -52,7 +41,6 @@ watch(
   { immediate: true },
 );
 
-/** 登录态变化（Core 推送）时复核账号资料，避免显示上一个账号 */
 watch(
   () => providerSessions.sessions[props.platform]?.authenticated,
   () => {
@@ -71,7 +59,6 @@ const handleQrSuccess = async (): Promise<void> => {
   emit("success");
 };
 
-/** 手动 Cookie 成功：提示由 LoginCookieDialog 自己给，这里只同步状态 */
 const handleCookieSuccess = async (): Promise<void> => {
   await syncAccountProfile();
   emit("success");
@@ -95,7 +82,7 @@ const handleLogout = async (): Promise<void> => {
 
 <template>
   <div class="flex flex-col gap-3">
-    <!-- 已连接：显示账号，并给退出入口 -->
+
     <div
       v-if="profile"
       class="flex items-center justify-between gap-3 rounded-lg bg-surface-variant/10 px-3 py-2"
@@ -137,7 +124,7 @@ const handleLogout = async (): Promise<void> => {
       </SButton>
     </div>
 
-    <!-- 未连接：扫码 + 手动 Cookie -->
+
     <template v-else>
       <div v-if="qrOptions.length > 1" class="flex flex-wrap gap-1.5">
         <button

@@ -92,7 +92,6 @@ describe("lyric parse", () => {
   ] as const)("%s 英文逐词歌词保留单词间空格", (format, content) => {
     const [line] = parseLyric({ content }, format);
 
-    // TrackInfo、进度条和复制歌词共用该文本合并入口。
     expect(getLyricLineText(line)).toBe("Hello world");
   });
 });

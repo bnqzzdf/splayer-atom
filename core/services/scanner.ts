@@ -38,13 +38,11 @@ const publishScanProgress = (progress: ScanProgress): void => {
   publishCoreControlEvent({ type: "libraryScanProgress", data: progress });
 };
 
-/** 路径比较键，Windows 下保持大小写不敏感 */
 const pathKey = (value: string): string => {
   const resolved = path.resolve(value);
   return isWin ? resolved.toLowerCase() : resolved;
 };
 
-/** 判断物理路径是否位于本轮扫描范围；避免局部扫描把范围外记录误判为删除。 */
 const pathInScanDirs = (value: string, dirs: string[]): boolean => {
   const candidate = pathKey(value);
   return dirs.some((dir) => {
@@ -55,10 +53,6 @@ const pathInScanDirs = (value: string, dirs: string[]): boolean => {
   });
 };
 
-/**
- * Rust 扫描/探测结果 → 数据库 Upsert 记录
- * id 由文件路径哈希生成，标签编辑回灌与扫描共用此规则
- */
 export const scannedToUpsert = (track: JsScannedTrack): UpsertTrack => {
   const id = createHash("sha256").update(track.path).digest("hex").slice(0, 16);
   const album = parseAlbum(track.album ?? "");
@@ -88,10 +82,6 @@ export const scannedToUpsert = (track: JsScannedTrack): UpsertTrack => {
   };
 };
 
-/**
- * 扫描器仍以物理 ISO 为文件粒度；Atom 在这里把其展开为曲库虚拟分轨。
- * 只在完整解析成功后替换旧记录，临时 I/O/解析失败不会清空既有 SACD。
- */
 const syncSacdTracks = async (aggregate: JsScannedTrack, generation: number): Promise<number> => {
   const isoPath = aggregate.path;
   try {
@@ -132,11 +122,6 @@ const syncSacdTracks = async (aggregate: JsScannedTrack, generation: number): Pr
   }
 };
 
-/**
- * 向 Rust scanner 投影本轮范围内的全部已有物理文件。
- * existing data 同时承担删除检测，因此 force-rescan 也必须传入；是否跳过未变化文件
- * 由独立的 skipUnchanged 参数决定。
- */
 export const buildScanExistingData = (dirs: string[]) => {
   const physical = new Map<
     string,
@@ -168,7 +153,6 @@ export const buildScanExistingData = (dirs: string[]) => {
   });
 };
 
-/** deleted physical ISO 必须同时展开到数据库里的全部 virtual Track path。 */
 const expandRemovedPaths = (removedPaths: string[]): string[] => {
   if (removedPaths.length === 0) return [];
   const result = new Set(removedPaths);
@@ -185,7 +169,6 @@ const expandRemovedPaths = (removedPaths: string[]): string[] => {
   return [...result];
 };
 
-/** 同步 CUE 虚拟曲目到曲库 */
 const syncCueTracks = async (
   cueFiles: string[],
   dirs: string[],
@@ -212,7 +195,6 @@ const syncCueTracks = async (
     try {
       const cueStat = await fs.stat(cuePath);
       const existing = existingByCue.get(pathKey(cuePath));
-      // .cue 未变化
       if (incremental && existing && existing.mtime === cueStat.mtimeMs) {
         for (const trackPath of existing.paths) nextPaths.add(trackPath);
         continue;
@@ -241,7 +223,6 @@ const syncCueTracks = async (
           id,
           path: cueTrack.path,
           cuePath: cueTrack.cuePath,
-          // 存容器整轨的真实入库路径（而非 CUE FILE 行解析值），保证与容器行 path 精确相等，据此隐藏容器
           cueAudioPath: audio.path,
           cueStartMs: cueTrack.cueStartMs,
           cueEndMs: cueTrack.cueEndMs,
@@ -267,7 +248,6 @@ const syncCueTracks = async (
       }
     } catch (error) {
       libraryLog.warn(`解析 CUE 失败 [${cuePath}]:`, error);
-      // 解析失败时保留既有分轨，避免误删
       const existing = existingByCue.get(pathKey(cuePath));
       if (existing) {
         for (const trackPath of existing.paths) nextPaths.add(trackPath);
@@ -281,7 +261,6 @@ const syncCueTracks = async (
     .map((track) => track.path!)
     .filter((trackPath) => {
       if (nextPaths.has(trackPath)) return false;
-      // 不可达目录下的分轨不删除：从虚拟路径提取真实 cuePath 做目录判断
       const realCuePath = extractCuePath(trackPath);
       if (!realCuePath) return true;
       return !unavailableDirs.some((dir) => pathInScanDirs(realCuePath, [dir]));
@@ -291,7 +270,6 @@ const syncCueTracks = async (
   return nextPaths.size;
 };
 
-/** 完成 Rust 扫描后的收尾同步 */
 const finishScan = async (
   dirs: string[],
   event: JsScanEvent,
@@ -334,17 +312,10 @@ const finishScan = async (
   );
 };
 
-/** 是否正在扫描 */
 export const isScanning = (): boolean => scanning;
 
-/** 当前扫描进度快照，供 Web Control 读取。 */
 export const getScanProgress = (): ScanProgress => ({ ...currentScanProgress });
 
-/**
- * 开始扫描
- * @param dirs 扫描目录列表
- * @param incremental 是否增量扫描（跳过未变化的文件）
- */
 export const startScan = (dirs: string[], incremental = true): boolean => {
   if (scanning) {
     libraryLog.warn("已有扫描任务进行中，跳过");
@@ -378,7 +349,6 @@ export const startScan = (dirs: string[], incremental = true): boolean => {
     switch (event.eventType) {
       case "progress": {
         probingAt ??= performance.now();
-        // 普通文件直接写库；SACD 聚合探测结果由 Atom seam 异步展开成虚拟分轨。
         if (event.tracks && event.tracks.length > 0) {
           const ordinary = event.tracks.filter((track) => !isSacdAggregate(track));
           if (ordinary.length > 0) {
@@ -458,7 +428,6 @@ export const startScan = (dirs: string[], incremental = true): boolean => {
   return true;
 };
 
-/** 取消正在进行的扫描 */
 export const cancelScan = (): void => {
   if (!scanning) return;
   const engine = getEngine();

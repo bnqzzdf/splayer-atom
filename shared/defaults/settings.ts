@@ -1,7 +1,6 @@
 import type { SystemConfig } from "../types/settings";
 import { defaultPluginsConfig } from "./plugin-api";
 
-/** 默认配置 */
 export const defaultSystemConfig: SystemConfig = {
   player: {
     autoPlay: false,

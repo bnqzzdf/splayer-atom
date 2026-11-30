@@ -3,15 +3,10 @@ import SButton from "./SButton.vue";
 import IconLucideX from "~icons/lucide/x";
 
 export interface STagProps {
-  /** 颜色类型 */
   type?: "default" | "primary" | "cover" | "info" | "success" | "warning" | "error";
-  /** 变体：soft 软底、filled 纯色、outline 描边 */
   variant?: "soft" | "filled" | "outline";
-  /** 尺寸 */
   size?: "tiny" | "small" | "medium" | "large";
-  /** 胶囊形 */
   round?: boolean;
-  /** 是否显示右侧 × 关闭按钮 */
   closable?: boolean;
 }
 

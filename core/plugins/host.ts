@@ -1,9 +1,3 @@
-/**
- * Host API 主进程侧实现
- *
- * 当 sandbox 收到 worker 的 hostCall 消息，调用本模块的 dispatch()，
- * dispatch 根据 method 去做真实工作（网络/存储），再通过 sandbox.sendHostResult 回传。
- */
 
 import type { HostCallMethod, HostRequestOptions, PluginGrant } from "@shared/types/plugin";
 import { PluginErrorCodes } from "@shared/defaults/plugin-api";
@@ -18,7 +12,6 @@ import {
 } from "./storage";
 import { playerControl } from "@main/services/playerControl";
 
-/** 处理一次 plugin→host 调用 */
 export const dispatchHostCall = async (
   pluginId: string,
   grant: PluginGrant[],
@@ -27,7 +20,6 @@ export const dispatchHostCall = async (
   args: unknown[],
 ): Promise<void> => {
   try {
-    // 权限门控
     if (method === "request" && !grant.includes("network")) {
       throw Object.assign(new Error(`plugin "${pluginId}" lacks "network" grant`), {
         code: PluginErrorCodes.PERMISSION_DENIED,
@@ -76,7 +68,6 @@ export const dispatchHostCall = async (
         break;
       case "player.seek": {
         const positionMs = Number(args[0]);
-        // 插件侧即发即忘：吞掉引擎 rejection，不阻塞 hostCall 返回
         if (Number.isFinite(positionMs) && positionMs >= 0) {
           void playerControl.seek(positionMs).catch(() => {});
         }

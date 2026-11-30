@@ -29,7 +29,6 @@ const envText = (name: string): string | null => {
   return value ? value : null;
 };
 
-/** packaged Core 从 runtime.json 读取可追溯 release identity；开发态可由环境变量覆盖。 */
 const readRuntimeReleaseMetadata = (): RuntimeReleaseMetadata => {
   const file = path.join(runtimeEnvironment.resourcesDir, "runtime.json");
   if (!existsSync(file)) return {};
@@ -40,7 +39,6 @@ const readRuntimeReleaseMetadata = (): RuntimeReleaseMetadata => {
   }
 };
 
-/** 读取当前 Core native flavor 的构建能力；缺失/损坏 metadata 时按最小能力处理。 */
 const readNativeBuildMetadata = (): NativeBuildMetadata => {
   const nativeDir = runtimeEnvironment.nativeDir;
   if (!nativeDir) return {};
@@ -53,14 +51,12 @@ const readNativeBuildMetadata = (): NativeBuildMetadata => {
   }
 };
 
-/** 托管平台能力位恒为 true；平台集合只有 `MANAGED_PROVIDER_PLATFORMS` 一个来源。 */
 const managedProviderCapabilities = (): Pick<CoreCapabilities, ManagedProviderPlatform> => {
   const capabilities = {} as Pick<CoreCapabilities, ManagedProviderPlatform>;
   for (const platform of MANAGED_PROVIDER_PLATFORMS) capabilities[platform] = true;
   return capabilities;
 };
 
-/** 返回当前 Core 实际可用的 domain capability，不包含登录态。 */
 export const getCoreCapabilities = (): CoreCapabilities => {
   const nativeBuild = readNativeBuildMetadata();
   return {
@@ -73,7 +69,6 @@ export const getCoreCapabilities = (): CoreCapabilities => {
   };
 };
 
-/** 返回 Control 建立兼容连接所需的 Core 元信息。 */
 export const getCoreInfo = (): CoreInfo => {
   const release = readRuntimeReleaseMetadata();
   const nativeBuild = readNativeBuildMetadata();

@@ -33,11 +33,6 @@ const parseShuffle = (value: string): ShuffleMode => (value === "on" ? "on" : "o
 const isLocalCueTrack = (track: Track): boolean =>
   track.source === "local" && track.cuePath != null && track.cueAudioPath != null;
 
-/**
- * 旧 playback_session JSON 可能只有 cueStartMs/cueEndMs。Direct 精确边界不能从毫秒
- * 猜测，因此恢复时只从当前 library canonical Track 补齐原始 75fps INDEX 坐标。
- * 找不到 canonical Track 时保持旧数据原样，让 Direct 路径安全退回非 segment 行为。
- */
 export const refreshPersistedCueCoordinates = (items: PlaybackQueueItem[]): PlaybackQueueItem[] => {
   const cueIds = [
     ...new Set(items.filter((item) => isLocalCueTrack(item.track)).map((item) => item.track.id)),
@@ -73,7 +68,6 @@ export const refreshPersistedCueCoordinates = (items: PlaybackQueueItem[]): Play
   });
 };
 
-/** playback session schema 属于 Atom delta，由本模块按需确保，不侵入 upstream library schema。 */
 const ensurePlaybackSessionTable = (): void => {
   if (!isDbOpen()) return;
   getDb().exec(`
@@ -89,7 +83,6 @@ const ensurePlaybackSessionTable = (): void => {
   `);
 };
 
-/** 读取主进程唯一播放会话的持久化快照。 */
 export const loadPlaybackSession = (): PlaybackSessionSnapshot | null => {
   if (!isDbOpen()) return null;
   ensurePlaybackSessionTable();
@@ -119,7 +112,6 @@ export const loadPlaybackSession = (): PlaybackSessionSnapshot | null => {
   };
 };
 
-/** 原子保存主进程唯一播放会话；整队列 JSON 与旧 renderer localforage 的写入粒度一致。 */
 export const savePlaybackSession = (session: PlaybackSessionSnapshot): void => {
   if (!isDbOpen()) return;
   ensurePlaybackSessionTable();

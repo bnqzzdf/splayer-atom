@@ -5,7 +5,6 @@ import { isExternalUrl, openExternal } from "@/utils/url";
 
 defineOptions({ inheritAttrs: false });
 
-/** Atom 插件开发文档地址。 */
 const DOCS_URL = "https://github.com/bnqzzdf/splayer-atom/tree/dev/docs/plugins";
 
 const { t } = useI18n();
@@ -20,7 +19,6 @@ const openUrlDialog = (): void => {
   urlDialogOpen.value = true;
 };
 
-/** 从 URL 下载并导入 */
 const handleImportFromUrl = async (): Promise<void> => {
   const url = urlInput.value.trim();
   if (!isExternalUrl(url)) {
@@ -75,7 +73,7 @@ const handleImportFromUrl = async (): Promise<void> => {
       </div>
     </div>
 
-    <!-- 在线导入 -->
+
     <SDialog
       v-model:open="urlDialogOpen"
       :title="t('settings.plugins.importUrlTitle')"

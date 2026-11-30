@@ -12,7 +12,6 @@ const status = useStatusStore();
 
 const NUDGE_STEP = 0.1;
 
-/** B 必须严格大于 A，否则不能 enable */
 const canEnable = computed(() => {
   const a = status.abLoop.pointA;
   const b = status.abLoop.pointB;
@@ -42,7 +41,7 @@ const onToggleEnable = (v: boolean): void => abLoop.setEnabled(v);
     @update:open="emit('update:open', $event)"
   >
     <div class="flex flex-col gap-4">
-      <!-- 启用开关 -->
+
       <div class="flex items-center justify-between">
         <div class="flex flex-col">
           <span class="text-sm text-on-surface">{{ t("abLoop.enable") }}</span>
@@ -55,7 +54,7 @@ const onToggleEnable = (v: boolean): void => abLoop.setEnabled(v);
         />
       </div>
 
-      <!-- A 点 -->
+
       <SCard class="flex flex-col gap-2 p-3">
         <div class="flex items-baseline justify-between">
           <span class="text-sm text-on-surface">{{ t("abLoop.pointA") }}</span>
@@ -94,7 +93,7 @@ const onToggleEnable = (v: boolean): void => abLoop.setEnabled(v);
         </div>
       </SCard>
 
-      <!-- B 点 -->
+
       <SCard class="flex flex-col gap-2 p-3">
         <div class="flex items-baseline justify-between">
           <span class="text-sm text-on-surface">{{ t("abLoop.pointB") }}</span>

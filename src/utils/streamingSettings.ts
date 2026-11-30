@@ -17,7 +17,6 @@ const COVER_PAIR: Record<
   },
 };
 
-/** 取某服务当前封面尺寸档位对应的 small/large 像素值 */
 export const coverSizePair = (
   svc: StreamingService,
   preset: CoverSizePreset = "medium",

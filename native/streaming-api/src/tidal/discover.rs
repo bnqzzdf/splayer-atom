@@ -1,11 +1,3 @@
-//! TIDAL 首页（pages）与分类导航。
-//!
-//! 端点（api.tidal.com/v1）：
-//!   - `pages/home`  → 首页分区（sections，含专辑/歌单/艺人等条目）
-//!   - `genres`      → 分类（流派）导航
-//!
-//! 两者都需要登录态，因此 `auth_required = true`。
-//! countryCode 由 `TidalClient::request` 自动补齐。
 
 use serde_json::Value;
 use std::collections::HashMap;
@@ -14,11 +6,6 @@ use super::TidalClient;
 use crate::error::StreamingError;
 
 impl TidalClient {
-    /// 首页分区：`pages/home`。
-    ///
-    /// `deviceType` 是**必填**参数（缺了会回 400 "deviceType missing"），
-    /// 因此这里给默认值 `DESKTOP`，调用方仍可覆盖。
-    /// 返回 `{ id, title, rows: [{ modules: [{ type, items }] }] }`。
     pub async fn pages_home(
         &self,
         params: &HashMap<String, Value>,
@@ -46,14 +33,6 @@ impl TidalClient {
         self.request("pages/home", req_params, true).await
     }
 
-    /// 指定页面：`pages/{pageId}`。
-    ///
-    /// `pageId` 支持两段路径 `data/<uuid>`：首页每个模块在 `pagedList.dataApiPath`
-    /// 里给出 `pages/data/<uuid>`，「查看全部」就是拿它翻页。两段都按纯标识符校验，
-    /// 避免把任意字符串拼进端点。
-    ///
-    /// `deviceType` 与 `pages/home` 一样是必填参数（缺了会回 400 "deviceType missing"），
-    /// `limit` / `offset` 用于翻页。
     pub async fn pages_get(
         &self,
         params: &HashMap<String, Value>,
@@ -84,9 +63,6 @@ impl TidalClient {
         }
 
         let mut req_params = HashMap::new();
-        // locale 与 deviceType 一样是上游必填：`pages/data/<uuid>` 缺了会回
-        // 400 "locale or deviceType missing"——实测只给 deviceType **不够**，
-        // 必须带 locale。调用方不给就用默认值，别让翻页因为少一个参数整片失败。
         let locale = params
             .get("locale")
             .and_then(Value::as_str)
@@ -115,7 +91,6 @@ impl TidalClient {
         self.request(&endpoint, req_params, true).await
     }
 
-    /// 分类（流派）导航：`genres`。
     pub async fn genres(&self, params: &HashMap<String, Value>) -> Result<Value, StreamingError> {
         let mut req_params = HashMap::new();
 

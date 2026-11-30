@@ -314,7 +314,6 @@ const stopChild = (): void => {
   runtimeState = "disabled";
 };
 
-/** Core 启动时按持久化开关惰性创建 runtime；disabled 不创建任何 child。 */
 export const initListenBrainz = (): void => {
   if (isEnabled()) startChild();
   else runtimeState = "disabled";
@@ -327,7 +326,6 @@ export const shutdownListenBrainz = (): void => {
   stopChild();
 };
 
-/** Core Settings mutation 后应用唯一 runtime 副作用。 */
 export const applyListenBrainzSettingChange = (keyPath: string): void => {
   if (keyPath === "listenbrainz.enabled") {
     if (isEnabled()) {
@@ -362,7 +360,6 @@ export const getListenBrainzStatus = (): ListenBrainzStatus => ({
   processActive: child !== null,
 });
 
-/** 仅 enabled 时允许验证并保存 token，保证关闭状态绝不为 ListenBrainz 创建进程。 */
 export const linkListenBrainz = async (tokenInput: string): Promise<ListenBrainzStatus> => {
   if (!isEnabled()) throw new Error("请先启用 ListenBrainz");
   const token = tokenInput.trim();
@@ -406,7 +403,6 @@ export const clearListenBrainzOutbox = (): void => {
   sendToChild({ type: "clearOutbox" });
 };
 
-/** 新一轮 authoritative track load；普通播放与 Direct boundary 共用。 */
 export const onTrackLoaded = (track: Track | null, durationMs: number, autoPlay: boolean): void => {
   if (!isEnabled()) return;
   startChild();

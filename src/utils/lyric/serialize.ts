@@ -1,9 +1,3 @@
-/**
- * 歌词序列化
- *
- * 把解析后的 LyricLine[] 重新序列化为标准歌词文本，用于下载保存 / 内嵌
- * 走 parse → 重序列化，[ti:]/[ar:] 等信息头天然被丢弃，内容只剩歌词
- */
 
 import type { LyricInput, LyricFormat, LyricLine } from "@shared/types/lyrics";
 import type { DownloadLyricFormat } from "@shared/types/download";
@@ -12,7 +6,6 @@ import { parseLyric } from "./parse";
 const pad2 = (value: number): string => String(value).padStart(2, "0");
 const pad3 = (value: number): string => String(value).padStart(3, "0");
 
-/** 毫秒 → mm:ss.xx（厘秒，标准 LRC） */
 const formatLrcTime = (ms: number): string => {
   const totalCs = Math.round(Math.max(0, ms) / 10);
   const cs = totalCs % 100;
@@ -22,7 +15,6 @@ const formatLrcTime = (ms: number): string => {
   return `${pad2(min)}:${pad2(sec)}.${pad2(cs)}`;
 };
 
-/** 毫秒 → mm:ss.mmm（TTML） */
 const formatTtmlTime = (ms: number): string => {
   const total = Math.max(0, Math.round(ms));
   const msPart = total % 1000;
@@ -32,14 +24,12 @@ const formatTtmlTime = (ms: number): string => {
   return `${pad2(min)}:${pad2(sec)}.${pad3(msPart)}`;
 };
 
-/** 行主文本 */
 const lineMainText = (line: LyricLine): string =>
   line.words
     .map((word) => word.word)
     .join("")
     .trim();
 
-/** 逐行 LRC；双语时翻译行紧随主歌词、共用时间戳 */
 const toLrc = (lines: LyricLine[]): string => {
   const out: string[] = [];
   for (const line of lines) {
@@ -52,7 +42,6 @@ const toLrc = (lines: LyricLine[]): string => {
   return out.join("\n");
 };
 
-/** 逐字增强 LRC（A2 内联 <mm:ss.xx>）；翻译降级为整行 */
 const toEnhancedLrc = (lines: LyricLine[]): string => {
   const out: string[] = [];
   for (const line of lines) {
@@ -68,11 +57,9 @@ const toEnhancedLrc = (lines: LyricLine[]): string => {
   return out.join("\n");
 };
 
-/** XML 文本转义 */
 const escapeXml = (text: string): string =>
   text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-/** 逐字 span 串 */
 const wordSpans = (line: LyricLine): string =>
   line.words
     .map(
@@ -81,15 +68,12 @@ const wordSpans = (line: LyricLine): string =>
     )
     .join("");
 
-/** 角色 span（翻译 / 音译），空则不输出 */
 const roleSpan = (role: string, text: string): string =>
   text ? `<span ttm:role="${role}">${escapeXml(text)}</span>` : "";
 
-/** 背景行嵌套 span */
 const bgSpan = (bg: LyricLine): string =>
   `<span ttm:role="x-bg">${wordSpans(bg)}${roleSpan("x-translation", bg.translatedLyric)}${roleSpan("x-roman", bg.romanLyric)}</span>`;
 
-/** 一行 <p>：主词 + 翻译 + 音译 + 背景行；对唱标 agent */
 const paragraph = (main: LyricLine, bgs: LyricLine[]): string => {
   const agent = main.isDuet ? ' ttm:agent="v2"' : "";
   const inner =
@@ -100,9 +84,7 @@ const paragraph = (main: LyricLine, bgs: LyricLine[]): string => {
   return `<p begin="${formatTtmlTime(main.startTime)}" end="${formatTtmlTime(main.endTime)}"${agent}>${inner}</p>`;
 };
 
-/** 完整 TTML（原文 + 翻译 + 音译 + 背景 / 对唱），用行内 role，可被 parseTTML 读回 */
 const toTtml = (lines: LyricLine[]): string => {
-  // LyricLine[] 是扁平的，背景行紧随其主行；按此还原嵌套
   const groups: { main: LyricLine; bg: LyricLine[] }[] = [];
   for (const line of lines) {
     if (line.isBG && groups.length) groups[groups.length - 1].bg.push(line);
@@ -121,15 +103,6 @@ const toTtml = (lines: LyricLine[]): string => {
   ].join("\n");
 };
 
-/**
- * 把下载到的歌词序列化为指定格式
- * - lrc / enhanced-lrc：丢弃信息头，双语写主 + 翻译
- * - ttml：完整含原文 + 翻译 + 音译 + 背景 / 对唱
- * @param input - 主歌词 + 可选翻译 / 音译
- * @param mainFormat - 主歌词源格式
- * @param target - 目标格式
- * @returns 歌词文本；无有效内容返回 null
- */
 export const buildDownloadLyric = (
   input: LyricInput,
   mainFormat: LyricFormat,

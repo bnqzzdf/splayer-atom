@@ -20,13 +20,11 @@ const {
   scrollToCurrent,
 } = useQueuePanel({ listRef });
 
-/** 点歌后关闭弹层 */
 const onPlay = (index: number): void => {
   playAt(index);
   emit("close");
 };
 
-/** 清空后关闭弹层 */
 const onClear = (): void => {
   clearAll();
   emit("close");
@@ -72,7 +70,7 @@ const onOpenContainingFolder = async (track: Track): Promise<void> => {
         </SButton>
       </div>
     </div>
-    <!-- 列表 -->
+
     <div v-if="queueLength > 0" class="flex-1 min-h-0 py-1">
       <SVirtualList
         ref="listRef"
@@ -131,7 +129,7 @@ const onOpenContainingFolder = async (track: Track): Promise<void> => {
         </template>
       </SVirtualList>
     </div>
-    <!-- 空 -->
+
     <div v-else class="flex-1 flex items-center justify-center text-on-surface-variant/50">
       <div class="text-center">
         <IconLucideListMusic class="size-8 mx-auto mb-1.5 opacity-40" />
@@ -139,7 +137,7 @@ const onOpenContainingFolder = async (track: Track): Promise<void> => {
       </div>
     </div>
 
-    <!-- 清空确认 -->
+
     <SDialog v-model:open="clearConfirmOpen" :title="t('playlist.clearConfirmTitle')">
       {{ t("playlist.clearConfirmContent") }}
       <template #footer="{ close }">

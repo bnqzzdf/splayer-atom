@@ -6,7 +6,6 @@ import { formatSignedSec } from "@/utils/time";
 import { nowPlayingClient } from "@/core/nowPlayingClient";
 
 defineProps<{
-  /** 是否处于沉浸模式 */
   immersive: boolean;
 }>();
 
@@ -15,31 +14,24 @@ const media = useMediaStore();
 const status = useStatusStore();
 const settingsDialog = useSettingsDialog();
 
-/** 歌词偏移步长（ms） */
 const LYRIC_OFFSET_STEP = 500;
 
-/** 偏移弹层是否打开；打开期间按钮组保持可见 */
 const offsetPopoverOpen = ref(false);
 
 const hasTrack = computed(() => !!media.track);
 
-/** 当前是否有可复制的歌词 */
 const hasLyric = computed(() => media.parsedLyric.length > 0);
 
-/** 复制歌词弹窗是否打开 */
 const copyDialogOpen = ref(false);
 
-/** 当前曲目偏移（ms） */
 const songOffset = computed(() => status.lyricOffsetMs);
 
-/** 写入偏移 */
 const writeOffset = (offsetMs: number): void => {
   const id = media.track?.id;
   if (!id) return;
   nowPlayingClient.setLyricOffset(id, media.activeLyric, offsetMs);
 };
 
-/** 弹层里直接编辑（ms） */
 const offsetInputMs = computed<number>({
   get: () => songOffset.value,
   set: (val) => writeOffset(val ?? 0),

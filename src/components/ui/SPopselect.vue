@@ -5,15 +5,10 @@ export interface SPopselectProps {
   modelValue?: string | number | boolean;
   options?: SSelectOption[];
   disabled?: boolean;
-  /** 弹出位置 */
   side?: "top" | "right" | "bottom" | "left";
-  /** 对齐方式 */
   align?: "start" | "center" | "end";
-  /** 与触发元素的距离（px） */
   sideOffset?: number;
-  /** 封面主题模式 */
   cover?: boolean;
-  /** 面板最小宽度（px），默认 120 */
   minWidth?: number;
 }
 

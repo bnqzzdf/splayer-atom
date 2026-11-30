@@ -1,4 +1,3 @@
-//! MPEG-4 DST (Direct Stream Transfer) 纯 Rust 无损解码模块
 
 pub mod ac;
 pub mod decoder;

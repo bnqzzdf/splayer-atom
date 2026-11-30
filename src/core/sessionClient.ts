@@ -38,10 +38,6 @@ const mapReloadResult = async (
   return { success: true, data: resolved.data.reloaded };
 };
 
-/**
- * renderer 对 authoritative playback session 的 Core Protocol 投影。
- * 这里只描述 path/payload，不持有 queue/player 状态，也不承载 Host Capability。
- */
 export const sessionClient: SessionApi = {
   getSession: () => coreResult<PlaybackSessionSnapshot>("/session"),
   reloadSessionCurrent: (forcePlay) =>

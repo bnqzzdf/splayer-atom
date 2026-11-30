@@ -1,6 +1,5 @@
 import { getDb } from "./index";
 
-/** 返回仍存在于本地曲库中的红心曲目 ID，按最近收藏倒序。 */
 export const getLibraryLikedTrackIds = (): string[] =>
   (
     getDb()
@@ -13,7 +12,6 @@ export const getLibraryLikedTrackIds = (): string[] =>
       .all() as { track_id: string }[]
   ).map((row) => row.track_id);
 
-/** 写入一首本地曲目的红心状态。 */
 export const setLibraryTrackLiked = (trackId: string, liked: boolean): void => {
   if (!trackId) throw new Error("trackId_required");
   const exists = getDb().prepare("SELECT 1 FROM tracks WHERE id = ?").get(trackId);
@@ -30,7 +28,6 @@ export const setLibraryTrackLiked = (trackId: string, liked: boolean): void => {
   }
 };
 
-/** 并集合并旧 Web Control 的红心 ID；无效/已删除曲目自动忽略。 */
 export const importLibraryLikedTrackIds = (trackIds: string[]): void => {
   const insert = getDb().prepare(
     `INSERT OR IGNORE INTO library_likes (track_id, liked_at)

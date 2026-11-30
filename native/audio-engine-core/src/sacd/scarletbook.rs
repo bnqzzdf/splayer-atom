@@ -1,11 +1,3 @@
-//! SACD ScarletBook 结构与元数据解析器
-//!
-//! 支持解析：
-//! 1. Master TOC（扇区 510，主目录区与光盘信息）；
-//! 2. Area TOC（TWOCHTOC 双声道区 / MULCHTOC 多声道区）；
-//! 3. SACDTRL1 (LSN 扇区索引) & SACDTRL2 (75fps 时间索引)；
-//! 4. SACDTTxt（多语言曲目名称、表演者、作曲者文本）；
-//! 5. 自动多国文字编码转 UTF-8。
 
 use std::path::Path;
 
@@ -16,17 +8,15 @@ use super::iso_reader::{IsoReader, SACD_SECTOR_SIZE};
 
 pub const START_OF_MASTER_TOC: u32 = 510;
 pub const MASTER_TOC_LEN: u32 = 10;
-pub const SACD_SAMPLING_FREQUENCY: u32 = 2_822_400; // 64 x 44.1 kHz
-pub const SACD_FRAME_RATE: u32 = 75; // 75 fps
+pub const SACD_SAMPLING_FREQUENCY: u32 = 2_822_400;
+pub const SACD_FRAME_RATE: u32 = 75;
 
-/// SACD 区域类型
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AreaType {
     Stereo,
     MultiChannel,
 }
 
-/// SACD 单个分轨元数据
 #[derive(Debug, Clone, PartialEq)]
 pub struct SacdTrack {
     pub track_num: u16,
@@ -43,11 +33,9 @@ pub struct SacdTrack {
     pub start_time: f64,
     pub duration: f64,
     pub is_dst: bool,
-    /// 虚拟路径：`iso_path|TrackXX|duration_sec|start_frame|duration_frame`
     pub virtual_path: String,
 }
 
-/// SACD 区域结构
 #[derive(Debug, Clone)]
 pub struct SacdArea {
     pub area_type: AreaType,
@@ -58,7 +46,6 @@ pub struct SacdArea {
     pub tracks: Vec<SacdTrack>,
 }
 
-/// SACD 完整光盘元数据
 #[derive(Debug, Clone)]
 pub struct SacdDisc {
     pub album_title: Option<String>,
@@ -71,7 +58,6 @@ pub struct SacdDisc {
     pub multichannel_area_idx: Option<usize>,
 }
 
-/// 根据 ScarletBook 编码代号解码文本
 pub fn decode_scarletbook_charset(bytes: &[u8], charset_code: u8) -> String {
     let clean_bytes = if let Some(pos) = bytes.iter().position(|&b| b == 0) {
         &bytes[..pos]
@@ -88,11 +74,11 @@ pub fn decode_scarletbook_charset(bytes: &[u8], charset_code: u8) -> String {
     }
 
     let encoding = match charset_code & 0x07 {
-        1 | 2 | 7 => WINDOWS_1252, // ISO-646 / ISO-8859-1
-        3 => SHIFT_JIS,            // MusicShiftJIS / RIS-506
-        4 => EUC_KR,               // KSC5601
-        5 => GBK,                  // GB2312
-        6 => BIG5,                 // Big5
+        1 | 2 | 7 => WINDOWS_1252,
+        3 => SHIFT_JIS,
+        4 => EUC_KR,
+        5 => GBK,
+        6 => BIG5,
         _ => {
             let mut detector = EncodingDetector::new();
             detector.feed(clean_bytes, true);
@@ -104,7 +90,6 @@ pub fn decode_scarletbook_charset(bytes: &[u8], charset_code: u8) -> String {
     decoded.trim().to_string()
 }
 
-/// 提取 ISO 文件名中的 Disc 编号（例如 "Album Disc 1.iso" -> 1）
 pub fn extract_disc_num_from_filename(path: &Path) -> u16 {
     let stem = match path.file_stem() {
         Some(s) => s.to_string_lossy().to_lowercase(),
@@ -124,11 +109,9 @@ pub fn extract_disc_num_from_filename(path: &Path) -> u16 {
 }
 
 impl SacdDisc {
-    /// 从 ISO 文件解析完整 SACD ScarletBook 信息
     pub fn parse(iso_reader: &mut IsoReader) -> anyhow::Result<Self> {
         let disc_num = extract_disc_num_from_filename(&iso_reader.path);
 
-        // 1. 读取 Master TOC (扇区 510，共 10 个扇区 = 20480 字节)
         let mut master_data = vec![0u8; MASTER_TOC_LEN as usize * SACD_SECTOR_SIZE];
         iso_reader.read_sectors(START_OF_MASTER_TOC, MASTER_TOC_LEN, &mut master_data)?;
 
@@ -142,7 +125,6 @@ impl SacdDisc {
         let area2_toc1_start = u32::from_be_bytes(master_data[72..76].try_into()?);
         let area2_toc_size = u16::from_be_bytes(master_data[86..88].try_into()?);
 
-        // 解析 Master Text (扇区 511 ~ 518)
         let mut album_title: Option<String> = None;
         let mut album_artist: Option<String> = None;
         let mut disc_title: Option<String> = None;
@@ -189,7 +171,6 @@ impl SacdDisc {
         let mut stereo_area_idx: Option<usize> = None;
         let mut multichannel_area_idx: Option<usize> = None;
 
-        // 2. 解析 Area 1 (TWOCHTOC 2-Channel Stereo)
         if area1_toc1_start > 0 && area1_toc_size > 0 {
             if let Ok(area) = Self::parse_area(
                 iso_reader,
@@ -205,7 +186,6 @@ impl SacdDisc {
             }
         }
 
-        // 3. 解析 Area 2 (MULCHTOC Multi-channel 5.1)
         if area2_toc1_start > 0 && area2_toc_size > 0 {
             if let Ok(area) = Self::parse_area(
                 iso_reader,
@@ -237,7 +217,6 @@ impl SacdDisc {
         })
     }
 
-    /// 解析指定 Area TOC 扇区块
     fn parse_area(
         iso_reader: &mut IsoReader,
         start_lsn: u32,
@@ -262,19 +241,16 @@ impl SacdDisc {
 
         let channel_count = area_data[32];
         let frame_format = area_data[21] & 0x0F;
-        let is_dst = frame_format == 0; // 0 = DST compressed, 2/3 = uncompressed DSD
+        let is_dst = frame_format == 0;
 
         let track_count = area_data[69];
 
-        // 遍历查找 SACDTRL1, SACDTRL2, SACDTTxt
         let mut track_start_lsn: Vec<u32> = Vec::new();
         let mut track_len_lsn: Vec<u32> = Vec::new();
         let mut track_start_frames: Vec<u32> = Vec::new();
         let mut track_dur_frames: Vec<u32> = Vec::new();
         let mut track_titles: Vec<Option<String>> = vec![None; track_count as usize];
         let mut track_artists: Vec<Option<String>> = vec![None; track_count as usize];
-        // 第一份 SACDTTxt 对应 Area TOC languages[0]。语言表从 byte 88 开始，
-        // locale 的 character_set 是第 3 byte；没有声明时保持 ISO-8859-1 兼容回退。
         let track_text_charset = area_data.get(90).copied().unwrap_or(2);
         let mut sacd_text_idx = 0usize;
 
@@ -284,7 +260,6 @@ impl SacdDisc {
             let sec_magic = &sector_chunk[0..8];
 
             if sec_magic == b"SACDTRL1" {
-                // 读取各分轨的 LSN 偏移与长度
                 for i in 0..track_count as usize {
                     let start = 8 + i * 4;
                     let length = 8 + 255 * 4 + i * 4;
@@ -296,7 +271,6 @@ impl SacdDisc {
                     ));
                 }
             } else if sec_magic == b"SACDTRL2" {
-                // 读取各分轨的时间戳 (minutes, seconds, frames -> 75 fps)
                 let start_base = 8;
                 let dur_base = 8 + 255 * 4;
                 for i in 0..track_count as usize {
@@ -318,9 +292,6 @@ impl SacdDisc {
                     }
                 }
             } else if sec_magic == b"SACDTTxt" {
-                // ScarletBook 的 track_text_position 是相对整个 SACDTTxt block 起点的
-                // 16-bit offset，真实盘常跨越后续多个 2048-byte sector。这里只取
-                // 第一语言文本区，与 Area TOC languages[0] charset 对齐。
                 if sacd_text_idx == 0 {
                     for i in 0..track_count as usize {
                         let pos_off = offset + 8 + i * 2;
@@ -345,7 +316,7 @@ impl SacdDisc {
                                 break;
                             }
                             let track_type = text_ptr[p];
-                            p += 2; // type + ScarletBook reserved/0x20 byte
+                            p += 2;
                             let start_p = p;
                             while p < text_ptr.len() && text_ptr[p] != 0 {
                                 p += 1;
@@ -368,7 +339,7 @@ impl SacdDisc {
                             {
                                 track_artists[i] = Some(item_str);
                             }
-                            p += 1; // null terminator
+                            p += 1;
                         }
                     }
                 }

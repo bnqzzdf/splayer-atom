@@ -3,7 +3,6 @@ import type { SongSortScope, SortField, SortOrder } from "@/types/list";
 import { DEFAULT_SONG_SORT } from "@/types/list";
 import { useSettingsStore } from "@/stores/settings";
 
-/** 按页面类别隔离 Web 展示排序；临时列表只使用组件内状态。 */
 export const useSongSortPreference = (scope: Ref<SongSortScope | undefined>) => {
   const settings = useSettingsStore();
   const localField = ref<SortField>("none");

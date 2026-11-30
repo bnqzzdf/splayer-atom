@@ -1,8 +1,3 @@
-/**
- * 热门歌手（无需登录）
- *
- * 响应：`{ code, artists: NeteaseArtist[] }`
- */
 
 import { createOption } from "../core/option";
 import type { NeteaseModule } from "../core/types";

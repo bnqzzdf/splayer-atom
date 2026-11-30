@@ -38,7 +38,6 @@ test("Core download honors Content-Disposition on extensionless URLs, even with 
     store.set("download.overwritePolicy", "skip");
     await downloads.init();
     const oldName = path.join(downloadDir, "Example.mp3");
-    // A former fallback .mp3 must not trigger pre-flight skip of a real FLAC.
     const { mkdirSync } = await import("node:fs");
     mkdirSync(downloadDir, { recursive: true });
     writeFileSync(oldName, "existing mp3");

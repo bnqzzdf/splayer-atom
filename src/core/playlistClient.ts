@@ -31,7 +31,6 @@ const toServerLegacy = (record: LegacyPlaylistRecord): LegacyPlaylistRecord => (
   cover: serverAssetUrl(record.cover),
 });
 
-/** Web Control 的 Core Playlist request client。 */
 export const playlistClient: PlaylistApi = {
   list: async () => (await request<PlaylistSummary[]>("/playlists")).map(mapSummary),
   get: async (id) =>

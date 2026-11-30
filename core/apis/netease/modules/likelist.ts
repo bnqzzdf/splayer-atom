@@ -1,11 +1,3 @@
-/**
- * 喜欢歌曲 id 列表
- *
- * params:
- * - uid  用户 id
- *
- * 响应：`{ code, checkPoint, ids: number[] }`
- */
 
 import { createOption } from "../core/option";
 import type { NeteaseModule } from "../core/types";

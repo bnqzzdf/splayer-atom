@@ -46,7 +46,7 @@ test("Core deployment can override the listen port without changing defaults", (
 
 test("Core uses stdout stderr logging", () => {
   assert.match(coreEntrySource, /ATOM_LOG_STDIO_ONLY \?\?= "1"/);
-  assert.match(loggerSource, /systemd\/journald/);
+  assert.match(loggerSource, /stdout\/stderr/);
   assert.doesNotMatch(loggerSource, /electron-log/);
   assert.match(loggerSource, /console\[method\]/);
   assert.doesNotMatch(loggerSource, /createWriteStream|appendFile|logPath/);

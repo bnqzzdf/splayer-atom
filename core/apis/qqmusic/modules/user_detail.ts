@@ -1,8 +1,3 @@
-/**
- * QM 用户基础资料模块
- *
- * 通过 music.UserInfo.userInfoServer / GetLoginUserInfo 获取用户信息
- */
 
 import { getQQMusicCookies, getQQMusicUin, qmRequest } from "../core/request";
 import { normalizeQQMusicVip, type QQMusicVipData } from "../core/vip";
@@ -14,7 +9,6 @@ interface ProfileCreator {
   headpic?: string;
 }
 
-/** 获取用户信息 */
 const fetchCgiProfile = async (): Promise<ProfileCreator | null> => {
   try {
     const data = await qmRequest<{
@@ -38,7 +32,6 @@ const fetchCgiProfile = async (): Promise<ProfileCreator | null> => {
   return null;
 };
 
-/** 获取当前账号的会员播放权限 */
 const fetchVipStatus = async (): Promise<QQMusicVipData | null> => {
   try {
     return await qmRequest<QQMusicVipData>("VipLogin.VipLoginInter", "vip_login_base", {});

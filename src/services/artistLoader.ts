@@ -1,6 +1,3 @@
-/**
- * 歌手页加载服务：按 source 派发到具体来源
- */
 
 import type { Track, TrackSource } from "@shared/types/player";
 import type { ArtistProfile } from "@/types/artist";
@@ -18,41 +15,23 @@ import { albumsToCoverItems } from "@/utils/format/coverItem";
 import { libraryClient } from "@/core/libraryClient";
 
 export interface LoadArtistOptions {
-  /** 名称兜底（在线源元数据返回前用于占位） */
   fallbackName?: string;
-  /** 数据更新回调（一次或多次） */
   onUpdate: (artist: ArtistProfile | null) => void;
-  /** 中断信号 */
   signal?: AbortSignal;
 }
 
-/**
- * 歌手页触底分页描述。
- *
- * 分页是**来源自己的能力**：歌手页只拿这一个描述去驱动触底加载，不感知平台。
- * 首屏数量不足以判断是否还有更多时，`hasMore` 由来源按平台语义给出。
- */
 export interface ArtistPagination {
   hasMore: boolean;
   loadMore: (offset: number, limit: number) => Promise<{ tracks: Track[]; more: boolean }>;
 }
 
-/** 首屏 50 首是各在线源的事实分页单位，少于它即可确定已经到底。 */
 const FIRST_PAGE_SIZE = 50;
 
-/** 首屏即为分页单位时的通用判定。 */
 const paginationFor = (
   tracks: Track[],
   loadMore: ArtistPagination["loadMore"],
 ): ArtistPagination => ({ hasMore: tracks.length >= FIRST_PAGE_SIZE, loadMore });
 
-/**
- * 加载指定歌手
- * @param source - 来源：local / streaming / netease / qqmusic / kugou / qobuz / tidal
- * @param id     歌手 id（route 原始字符串）
- * @param options 回调与中断信号
- * @returns 该来源的分页描述；不支持分页的来源返回 null
- */
 export const loadArtist = async (
   source: TrackSource,
   id: string,
@@ -94,7 +73,6 @@ const loadLocal = async (id: string, options: LoadArtistOptions): Promise<void> 
   if (options.signal?.aborted) return;
   options.onUpdate(profile);
 
-  // 头像异步补：本地无头像时去主进程取一次，命中后再次 onUpdate
   if (profile && !profile.avatar) {
     const res = await libraryClient.fetchArtistAvatar(artistName);
     if (options.signal?.aborted) return;

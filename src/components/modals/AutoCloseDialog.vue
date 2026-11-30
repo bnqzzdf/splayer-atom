@@ -14,12 +14,10 @@ const PRESETS = [10, 20, 30, 45, 60, 90, 120];
 const DURATION_MIN = 1;
 const DURATION_MAX = 180;
 
-/** 弹窗里编辑中的临时值；点"启用"才下发 */
 const localDuration = ref(status.autoClose.duration);
 const localWaitSongEnd = ref(status.autoClose.waitSongEnd);
 
 watchEffect(() => {
-  // 外部状态变化（如 cancel）时同步本地编辑值
   if (!status.autoClose.enable) {
     localDuration.value = status.autoClose.duration;
     localWaitSongEnd.value = status.autoClose.waitSongEnd;
@@ -49,7 +47,7 @@ const onCancel = (): void => {
     @update:open="emit('update:open', $event)"
   >
     <div class="flex flex-col gap-5">
-      <!-- 当前状态 / 倒计时 -->
+
       <div
         v-if="status.autoClose.enable"
         class="flex items-center justify-between p-3 rounded-lg bg-primary/8 border border-solid border-primary/15"
@@ -60,13 +58,13 @@ const onCancel = (): void => {
         </span>
       </div>
 
-      <!-- 预设 -->
+
       <div class="flex flex-col gap-2">
         <div class="flex items-baseline justify-between">
           <span class="text-sm text-on-surface">{{ t("autoClose.duration") }}</span>
           <span class="text-xs text-on-surface-variant/70">{{ t("autoClose.unitHint") }}</span>
         </div>
-        <!-- 按钮只放数字；单位由 header 右侧 hint 给出，避免"120 分钟"撑爆 7 列布局 -->
+
         <div class="grid grid-cols-7 gap-1.5">
           <SButton
             v-for="preset in PRESETS"
@@ -82,7 +80,7 @@ const onCancel = (): void => {
         </div>
       </div>
 
-      <!-- 自定义时长 -->
+
       <div class="flex flex-col gap-2">
         <div class="flex items-baseline justify-between">
           <span class="text-sm text-on-surface">{{ t("autoClose.custom") }}</span>
@@ -101,7 +99,7 @@ const onCancel = (): void => {
         </SSlider>
       </div>
 
-      <!-- 等待整曲结束 -->
+
       <div class="flex items-center justify-between">
         <div class="flex flex-col">
           <span class="text-sm text-on-surface">{{ t("autoClose.waitSongEnd") }}</span>

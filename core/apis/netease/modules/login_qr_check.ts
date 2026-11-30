@@ -1,7 +1,3 @@
-/**
- * 轮询二维码扫码状态
- * - 801 待扫码、802 待确认、800 已过期、803 已确认（此时 cookie 里有 MUSIC_U）
- */
 
 import { createOption } from "../core/option";
 import type { NeteaseModule } from "../core/types";

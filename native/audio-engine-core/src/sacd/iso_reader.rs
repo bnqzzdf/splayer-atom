@@ -1,13 +1,10 @@
-//! SACD 光盘镜像 2048 字节扇区流读取器 (IsoReader)
 
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
-/// SACD 逻辑扇区大小 (2048 字节)
 pub const SACD_SECTOR_SIZE: usize = 2048;
 
-/// 2048 字节扇区 Seekable 读取器
 pub struct IsoReader {
     pub path: PathBuf,
     file: File,
@@ -15,7 +12,6 @@ pub struct IsoReader {
 }
 
 impl IsoReader {
-    /// 打开 SACD ISO 文件并初始化扇区读取器
     pub fn open<P: AsRef<Path>>(path: P) -> std::io::Result<Self> {
         let path_buf = path.as_ref().to_path_buf();
         let mut file = File::open(&path_buf)?;
@@ -31,7 +27,6 @@ impl IsoReader {
         })
     }
 
-    /// 从指定扇区号 (LSN) 开始读取连续的扇区
     pub fn read_sectors(&mut self, lsn: u32, count: u32, buf: &mut [u8]) -> std::io::Result<usize> {
         let target_bytes = count as usize * SACD_SECTOR_SIZE;
         if buf.len() < target_bytes {

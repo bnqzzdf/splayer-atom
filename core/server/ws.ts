@@ -1,13 +1,3 @@
-/**
- * WebSocket 入口：双向通道
- *
- * Server → Client：
- *   - 连接建立：`{ kind: "hello", clients: N }`
- *   - player 事件：`{ kind: "event", type, data }`（由 wsBroadcast 推）
- *   - 命令 ack：`{ kind: "ack", op }` / `{ kind: "error", op, error }`
- *
- * Client → Server：`{ op: "play" | "pause" | "stop" | "next" | "prev" | "seek" | "setVolume", ... }`
- */
 
 import type { WSContext } from "hono/ws";
 import { serverLog } from "@main/utils/logger";

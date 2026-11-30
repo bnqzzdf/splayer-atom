@@ -10,15 +10,10 @@ type AlertVariant = "soft" | "outline";
 
 const props = withDefaults(
   defineProps<{
-    /** 主题色 */
     type?: AlertType;
-    /** 视觉变体 */
     variant?: AlertVariant;
-    /** 标题 */
     title?: string;
-    /** 自定义图标 */
     icon?: Component;
-    /** 不显示图标 */
     hideIcon?: boolean;
   }>(),
   {
@@ -41,7 +36,6 @@ const defaultIcon = computed<Component>(() => {
   }
 });
 
-/** 图标 + 文字配色 */
 const textIconClasses = computed(() => {
   switch (props.type) {
     case "info":
@@ -57,7 +51,6 @@ const textIconClasses = computed(() => {
   }
 });
 
-/** 底色 */
 const softBgClass = computed(() => {
   switch (props.type) {
     case "info":
@@ -73,7 +66,6 @@ const softBgClass = computed(() => {
   }
 });
 
-/** 左侧色条颜色 */
 const outlineBorderClass = computed(() => {
   switch (props.type) {
     case "info":

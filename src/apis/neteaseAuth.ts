@@ -1,4 +1,3 @@
-/** 接口失败信息 */
 export interface NeteaseFailure {
   status?: number;
   body?: unknown;
@@ -10,11 +9,6 @@ const readBody = (body: unknown): { code?: unknown; msg?: unknown; message?: unk
     ? (body as { code?: unknown; msg?: unknown; message?: unknown })
     : {};
 
-/**
- * 判断响应是否明确表示登录态失效
- * @param failure - 接口状态、响应体与错误消息
- * @returns 仅在服务端明确要求登录时返回 true
- */
 export const isExplicitNeteaseAuthFailure = (failure: NeteaseFailure): boolean => {
   const body = readBody(failure.body);
   const code = Number(body.code ?? failure.status);

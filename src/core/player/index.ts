@@ -43,11 +43,9 @@ import { playerClient } from "@/core/playerClient";
 import { libraryClient } from "@/core/libraryClient";
 import { nowPlayingClient } from "@/core/nowPlayingClient";
 
-/** 将 upstream Track 列表包装成共享队列项。 */
 const toQueueItems = (items: readonly Track[], context?: PlaybackContext): PlaybackQueueItem[] =>
   items.map((track) => (context ? { track, context } : { track }));
 
-/** 应用主进程返回的权威会话快照。 */
 const applySessionResult = (
   result: IpcResponse<PlaybackSessionSnapshot>,
 ): PlaybackSessionSnapshot | null => {
@@ -62,10 +60,6 @@ const applySessionResult = (
   return result.data;
 };
 
-/**
- * 热替换当前播放。
- * canonical Track、fresh source、当前位置与播放态都由 Core PlaybackSession 持有；Control 只发 reload command。
- */
 export const reloadCurrentTrack = async (forcePlay?: boolean): Promise<boolean> => {
   const status = useStatusStore();
   if (!status.currentTrack) return false;
@@ -79,7 +73,6 @@ export const reloadCurrentTrack = async (forcePlay?: boolean): Promise<boolean> 
   return true;
 };
 
-/** 恢复播放 */
 export const play = async (): Promise<void> => {
   const status = useStatusStore();
   const prev = status.state;
@@ -93,7 +86,6 @@ export const play = async (): Promise<void> => {
   }
 };
 
-/** 切换播放/暂停 */
 export const togglePlay = (): void => {
   const status = useStatusStore();
   if (status.isPlaying) {
@@ -103,7 +95,6 @@ export const togglePlay = (): void => {
   }
 };
 
-/** 暂停播放 */
 export const pause = async (): Promise<void> => {
   const status = useStatusStore();
   const prev = status.state;
@@ -116,7 +107,6 @@ export const pause = async (): Promise<void> => {
   }
 };
 
-/** 停止播放并重置进度 */
 export const stop = async (): Promise<void> => {
   const status = useStatusStore();
   status.trackLoading = false;
@@ -128,20 +118,10 @@ export const stop = async (): Promise<void> => {
   }
 };
 
-/**
- * seek 目标位置（毫秒），非 null 表示正在 seek，
- * 后端推送的 position 必须接近此值才会被接受
- */
 let seekTarget: number | null = null;
 
-/**
- * 判断后端推送的 position 是否已到达 seek 目标附近
- * @param position - 后端推送的播放位置（毫秒）
- * @returns 是否已到达 seek 目标
- */
 export const hasReachedSeekTarget = (position: number): boolean => {
   if (seekTarget === null) return true;
-  // 容差：后端推送的位置在 seek 目标 ±1s 内视为已到达
   if (Math.abs(position - seekTarget) < 1000) {
     seekTarget = null;
     playback.setSeeking(false);
@@ -150,24 +130,15 @@ export const hasReachedSeekTarget = (position: number): boolean => {
   return false;
 };
 
-/** 当前是否正在 seek */
 export const isSeeking = (): boolean => seekTarget !== null;
 
-/**
- * 跳转到指定播放位置
- * @param posMs - 目标位置（毫秒）
- */
 export const seek = async (posMs: number): Promise<void> => {
   const status = useStatusStore();
-  // 歌曲加载中 seek 无意义：引擎此刻没有可 seek 的解码线程，
-  // 且 seekTarget 残留会让加载完成后的 position 推送被持续丢弃
   if (status.trackLoading) return;
-  // 先冻结插值，再写入位置
   playback.setSeeking(true);
   status.position = posMs;
   playback.setCurrentTime(posMs);
 
-  // 设置 seek 目标，屏蔽旧 position 推送
   seekTarget = posMs;
 
   const result = await coreCommand("/seek", { positionMs: posMs });
@@ -177,16 +148,11 @@ export const seek = async (posMs: number): Promise<void> => {
     return;
   }
 
-  // 命令失败时必须解除 seek 冻结；后续 Core snapshot 会恢复真实位置。
   seekTarget = null;
   playback.setSeeking(false);
   handleError(result.error ?? "UNKNOWN");
 };
 
-/**
- * 设置音量
- * @param vol - 音量值（0.0 ~ 1.0）
- */
 export const setVolume = async (vol: number): Promise<void> => {
   if (isSampleProcessingUnavailableSelected()) return;
   const result = await playerClient.setVolume(vol);
@@ -195,24 +161,16 @@ export const setVolume = async (vol: number): Promise<void> => {
   }
 };
 
-/**
- * 设置播放速度
- * @param v - 速度（0.5 ~ 2.0）
- */
 export const setSpeed = async (v: number): Promise<void> => {
   if (isSampleProcessingUnavailableSelected()) return;
   const safe = Number.isFinite(v) ? Math.max(0.5, Math.min(2.0, v)) : 1.0;
   const result = await playerClient.setSpeed(safe);
   if (result.success) {
     useStatusStore().speed = safe;
-    // 同步给 playback 时间源，让墙钟插值正确换算到源时间
     playback.setSpeed(safe);
   }
 };
 
-/**
- * 设置音调偏移（半音 -12 ~ 12）
- */
 export const setPitch = async (n: number): Promise<void> => {
   if (isSampleProcessingUnavailableSelected()) return;
   const safe = Number.isFinite(n) ? Math.max(-12, Math.min(12, Math.round(n))) : 0;
@@ -220,17 +178,12 @@ export const setPitch = async (n: number): Promise<void> => {
   if (result.success) useStatusStore().pitch = safe;
 };
 
-/**
- * 设置"音调同步"开关
- * @param on - true = 变速保音调，false = 变速变调
- */
 export const setPitchSync = async (on: boolean): Promise<void> => {
   if (isSampleProcessingUnavailableSelected()) return;
   const result = await playerClient.setPitchSync(on);
   if (result.success) useStatusStore().pitchSync = on;
 };
 
-/** 刷新音频输出设备列表 */
 export const refreshDevices = async (): Promise<void> => {
   const result = await playerClient.getOutputSnapshot();
   if (!result.success || !result.data) return;
@@ -244,7 +197,6 @@ export const refreshDevices = async (): Promise<void> => {
   settings.system.player.alsaPlaybackMode = result.data.alsaPlaybackMode;
 };
 
-/** 切换 ALSA 的显式 direct / processed 模式；实际事务由 Core 完成。 */
 export const switchAlsaPlaybackMode = async (mode: AlsaPlaybackMode): Promise<void> => {
   const settings = useSettingsStore();
   if (settings.system.player.alsaPlaybackMode === mode) return;
@@ -256,10 +208,6 @@ export const switchAlsaPlaybackMode = async (mode: AlsaPlaybackMode): Promise<vo
   settings.system.player.alsaPlaybackMode = mode;
 };
 
-/**
- * 切换音频输出设备
- * @param deviceId - 设备 ID，传 null 表示取消选择
- */
 export const switchDevice = async (deviceId: string | null): Promise<void> => {
   const track = useMediaStore().track;
   const settings = useSettingsStore();
@@ -287,12 +235,6 @@ export const switchDevice = async (deviceId: string | null): Promise<void> => {
   }
 };
 
-/**
- * 设置队列并从指定位置开始播放
- * @param items - 歌曲列表
- * @param startIndex - 起始播放位置，默认 0
- * @param context - 队列中曲目共用的播放来源上下文
- */
 export const playFrom = async (
   items: readonly Track[],
   startIndex = 0,
@@ -301,7 +243,6 @@ export const playFrom = async (
   if (items.length === 0) return;
   const status = useStatusStore();
   const media = useMediaStore();
-  // 退出特殊模式
   status.heartMode = false;
   status.fmMode = false;
   const idx = Math.max(0, Math.min(startIndex, items.length - 1));
@@ -318,7 +259,6 @@ export const playFrom = async (
   if (isSameTrack && !status.isPlaying) await play();
 };
 
-/** 标签写入后由 Core 从 canonical current Track 重新加载，再恢复原进度/播放态。 */
 const resumeAfterTagWrite = async (resumeMs: number, wasPlaying: boolean): Promise<void> => {
   const reloaded = await sessionClient.reloadSessionCurrent(false);
   if (!reloaded.success || reloaded.data !== true) return;
@@ -326,12 +266,6 @@ const resumeAfterTagWrite = async (resumeMs: number, wasPlaying: boolean): Promi
   if (wasPlaying) await play();
 };
 
-/**
- * 写入本地文件标签并同步各处缓存。
- * 目标包含当前播放曲时：记录进度 → 停止释放文件句柄 → 写入 → 重载并恢复进度
- * @param edits - 标签编辑请求（按文件路径）
- * @returns 逐项写入结果；IPC 层失败时返回 null
- */
 export const saveTrackTags = async (edits: TagEditRequest[]): Promise<TagWriteOutcome[] | null> => {
   if (edits.length === 0) return [];
   const media = useMediaStore();
@@ -345,14 +279,12 @@ export const saveTrackTags = async (edits: TagEditRequest[]): Promise<TagWriteOu
   if (touchesCurrent) {
     resumeMs = Math.round(playback.getCurrentTime());
     wasPlaying = status.isPlaying;
-    // Windows 下引擎持有文件句柄，必须先停止才能写入
     await coreCommand("/stop");
   }
 
   const result = await libraryClient.writeTags(edits);
   if (!result.success || !result.data) {
     if (result.error) handleError(result.error);
-    // 写入失败也要恢复被停掉的当前曲
     if (touchesCurrent && current) await resumeAfterTagWrite(resumeMs, wasPlaying);
     return null;
   }
@@ -371,10 +303,6 @@ export const saveTrackTags = async (edits: TagEditRequest[]): Promise<TagWriteOu
   return result.data;
 };
 
-/**
- * 进入心动模式：用智能推荐列表替换队列并从头播放
- * @param tracks - 网易云智能推荐曲目
- */
 export const playHeartMode = async (tracks: readonly Track[]): Promise<void> => {
   if (tracks.length === 0) return;
   const status = useStatusStore();
@@ -383,51 +311,32 @@ export const playHeartMode = async (tracks: readonly Track[]): Promise<void> => 
     applySessionResult(await sessionClient.setSessionShuffle("off"));
   }
   status.heartMode = true;
-  // 心动 / FM 互斥
   status.fmMode = false;
 };
 
-/** 退出心动模式，保留当前队列继续播放 */
 export const exitHeartMode = (): void => {
   useStatusStore().heartMode = false;
 };
 
-/**
- * 启动私人 FM 播放
- * @param options - 可选的 FM 模式与场景选项
- * @returns 是否成功进入并开始播放
- */
 export const playPersonalFm = async (options?: PersonalFmOptions): Promise<boolean> => {
   const status = useStatusStore();
   const session = applySessionResult(await sessionClient.startPersonalFm(options, true));
   if (!session?.current || session.mode !== "personalFm") return false;
-  // 心动 / FM 互斥；FM authority 由 Core session.mode 投影。
   status.heartMode = false;
   return true;
 };
 
-/**
- * 标记当前私人 FM 曲目为不喜欢并切到下一首
- */
 export const dislikeFmTrack = async (): Promise<void> => {
   if (!useStatusStore().fmMode) return;
   const playedSec = Math.max(0, Math.round(playback.getCurrentTime() / 1000));
   applySessionResult(await sessionClient.dislikePersonalFm(playedSec));
 };
 
-/**
- * 播放下一首
- */
 export const nextTrack = async (): Promise<void> => {
   if (queue.queueLength.value === 0) return;
   applySessionResult(await sessionClient.nextSession(true));
 };
 
-/**
- * 跳到队列指定位置并播放
- * 同一首则不重新加载，仅在暂停时恢复播放
- * @param index - 队列位置
- */
 export const playAtIndex = async (index: number): Promise<void> => {
   const status = useStatusStore();
   if (index < 0 || index >= queue.queueLength.value) return;
@@ -435,12 +344,10 @@ export const playAtIndex = async (index: number): Promise<void> => {
     if (!status.isPlaying && useMediaStore().track) play();
     return;
   }
-  // 退出 FM
   status.fmMode = false;
   applySessionResult(await sessionClient.selectSessionIndex(index, true, true));
 };
 
-/** 播放上一首，首位时回绕到末尾 */
 export const prevTrack = async (): Promise<void> => {
   const status = useStatusStore();
   if (status.fmMode) return;
@@ -448,22 +355,16 @@ export const prevTrack = async (): Promise<void> => {
   applySessionResult(await sessionClient.prevSession(true));
 };
 
-/** 队列播放结束，通知主进程停止并更新状态 */
 const onQueueEnded = async (): Promise<void> => {
   const status = useStatusStore();
   status.trackLoading = false;
   playback.setPlaying(false);
   playback.reset();
-  // 通过共享 Core Protocol 停止音频引擎
   await coreCommand("/stop");
   status.state = "stopped";
   status.position = status.duration;
 };
 
-/**
- * 设置循环模式
- * @param mode - off（不循环）、list（列表循环）、one（单曲循环）
- */
 export const setRepeatMode = (mode: RepeatMode): void => {
   const status = useStatusStore();
   if (status.repeatMode === mode) return;
@@ -473,7 +374,6 @@ export const setRepeatMode = (mode: RepeatMode): void => {
   });
 };
 
-/** 循环切换循环模式：off → list → one → off */
 export const cycleRepeatMode = (): void => {
   const status = useStatusStore();
   const cycle: RepeatMode[] = ["off", "list", "one"];
@@ -481,19 +381,13 @@ export const cycleRepeatMode = (): void => {
   setRepeatMode(cycle[nextIndex]);
 };
 
-/** 切换随机模式 */
 export const toggleShuffleMode = (): void => {
   const status = useStatusStore();
   setShuffleMode(status.shuffleMode === "on" ? "off" : "on");
 };
 
-/**
- * 设置随机模式，开启时洗牌队列，关闭时恢复原始顺序
- * @param mode - off（顺序）、on（随机）
- */
 export const setShuffleMode = (mode: ShuffleMode): void => {
   const status = useStatusStore();
-  // 心动模式下忽略
   if (status.heartMode || status.shuffleMode === mode) return;
   void sessionClient.setSessionShuffle(mode).then((result) => {
     if (!applySessionResult(result)) return;
@@ -501,7 +395,6 @@ export const setShuffleMode = (mode: ShuffleMode): void => {
   });
 };
 
-/** 清空权威播放队列并停止当前播放。 */
 export const clearQueue = async (): Promise<void> => {
   const session = applySessionResult(await sessionClient.clearSessionQueue(true));
   if (!session) return;
@@ -511,10 +404,6 @@ export const clearQueue = async (): Promise<void> => {
   playback.reset();
 };
 
-/**
- * 从队列移除指定位置的歌曲，自动调整 playIndex
- * @param index - 要移除的队列位置
- */
 export const removeFromQueue = async (index: number): Promise<void> => {
   const status = useStatusStore();
   if (index < 0 || index >= queue.queueLength.value) return;
@@ -529,14 +418,6 @@ export const removeFromQueue = async (index: number): Promise<void> => {
   }
 };
 
-/**
- * 插入歌曲到队列指定位置，自动调整 playIndex
- * 队列中已有同 ID 歌曲时移动到目标位置
- * @param item - 要插入的歌曲
- * @param afterIndex - 插入到此索引之后，默认为当前播放位置之后
- * @param context - 播放来源上下文
- * @returns 歌曲在队列中的实际索引
- */
 export const insertToQueue = async (
   item: Track,
   afterIndex?: number,
@@ -565,14 +446,6 @@ export const insertToQueue = async (
   return safeAt;
 };
 
-/**
- * 批量插入曲目，一次性切片落盘，避免逐首插入的卡顿
- * 跳过队列中已存在的（含当前播放曲目）与传入列表内部的重复
- * @param items - 要插入的曲目
- * @param position - 插入到当前曲目之后或队列末尾
- * @param context - 播放来源上下文
- * @returns 实际插入的数量
- */
 export const insertManyToQueue = (
   items: readonly Track[],
   position: "next" | "end" = "next",
@@ -596,19 +469,13 @@ export const insertManyToQueue = (
   return fresh.length;
 };
 
-/**
- * 插入歌曲到当前位置之后并立即播放
- * 如果是当前正在播放的歌曲则继续播放，不重新加载
- */
 export const playNow = async (item: Track, context?: PlaybackContext): Promise<void> => {
   const status = useStatusStore();
   const media = useMediaStore();
-  // 同一首歌且已成功加载
   if (media.track?.id === item.id && status.currentSource) {
     if (!status.isPlaying) play();
     return;
   }
-  // 退出 FM
   status.fmMode = false;
   const insertedIndex = await insertToQueue(item, undefined, context);
   if (insertedIndex < 0) return;
@@ -616,13 +483,11 @@ export const playNow = async (item: Track, context?: PlaybackContext): Promise<v
 };
 let initialized = false;
 
-/** 初始化播放器 */
 export const initPlayer = async (): Promise<void> => {
   if (initialized) return;
   initialized = true;
   console.log("[player] init");
   await useSettingsStore().syncSystem();
-  // 插件列表来自同一 Core registry，在建立播放投影前开始加载。
   void usePluginsStore()
     .load()
     .catch((error) => console.warn("[player] load plugins failed", error));
@@ -677,7 +542,6 @@ export const initPlayer = async (): Promise<void> => {
       current &&
       (currentStatus.data.state === "playing" || currentStatus.data.state === "paused")
     ) {
-      // Web Control 可能在 Core 已经播放后才连入，补齐 renderer 历史投影。
       void useHistoryStore().record(current);
     }
   }

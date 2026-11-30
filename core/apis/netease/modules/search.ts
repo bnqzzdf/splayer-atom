@@ -1,8 +1,3 @@
-/**
- * 搜索（普通）
- * type: 1 单曲 / 10 专辑 / 100 歌手 / 1000 歌单 / 1002 用户 / 1004 MV / 1006 歌词 / 1009 电台 / 1014 视频
- * 特例：type=2000 走语音搜索接口
- */
 
 import { createOption } from "../core/option";
 import type { NeteaseModule } from "../core/types";

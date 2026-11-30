@@ -8,10 +8,8 @@ type PlayerInstance = InstanceType<AudioEngineModule["AudioPlayer"]>;
 let audioEngine: AudioEngineModule | null = null;
 let playerInstance: PlayerInstance | null = null;
 
-/** 实例创建后的回调列表（注册事件、启动轮询等） */
 const onCreatedCallbacks: Array<(inst: PlayerInstance) => void> = [];
 
-/** 获取原生音频引擎模块 */
 export const getEngine = (): AudioEngineModule => {
   if (!audioEngine) {
     audioEngine = loadNativeModule<AudioEngineModule>("audio-engine.node", "audio-engine");
@@ -22,15 +20,10 @@ export const getEngine = (): AudioEngineModule => {
   return audioEngine;
 };
 
-/**
- * 注册播放器实例创建后的回调（在创建/重建时都会触发）
- * 在 getPlayer 首次调用前注册
- */
 export const onPlayerCreated = (callback: (inst: PlayerInstance) => void): void => {
   onCreatedCallbacks.push(callback);
 };
 
-/** 获取播放器实例 */
 export const getPlayer = (): PlayerInstance => {
   if (!playerInstance) {
     const mod = getEngine();
@@ -44,49 +37,42 @@ export const getPlayer = (): PlayerInstance => {
   return playerInstance;
 };
 
-/** 同步音量均衡设置到播放器 */
 export const setNormalizationEnabled = (enabled: boolean): void => {
   if (playerInstance) {
     playerInstance.setNormalizationEnabled(enabled);
   }
 };
 
-/** 同步 Processed PCM 最终削波保护到已创建的播放器。 */
 export const setClippingProtectionEnabled = (enabled: boolean): void => {
   if (playerInstance) {
     playerInstance.setClippingProtectionEnabled(enabled);
   }
 };
 
-/** 同步均衡器开关到播放器 */
 export const setEqualizerEnabled = (enabled: boolean): void => {
   if (playerInstance) {
     playerInstance.setEqualizerEnabled(enabled);
   }
 };
 
-/** 同步均衡器频段增益到播放器 */
 export const setEqualizerBands = (gainsDb: number[]): void => {
   if (playerInstance) {
     playerInstance.setEqualizerBands(gainsDb);
   }
 };
 
-/** 同步前级增益到播放器 */
 export const setPreampGain = (preampDb: number): void => {
   if (playerInstance) {
     playerInstance.setPreampGain(preampDb);
   }
 };
 
-/** 同步渐入渐出时长到已创建的播放器；实例尚未创建时由 session 初始化读取配置。 */
 export const setFadeDuration = (durationMs: number): void => {
   if (playerInstance) {
     playerInstance.setFadeDuration(durationMs);
   }
 };
 
-/** 同步当前封面缓存目录到原生引擎（缓存路径切换时调用） */
 export const syncCoverCacheDir = (): void => {
   if (playerInstance) {
     playerInstance.setCoverCacheDir(getCoverCacheDir());

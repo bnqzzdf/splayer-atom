@@ -1,6 +1,4 @@
 #!/bin/sh
-# AudioSys 安装适配：优先写入官方增量目录 auto_start.sh，旧固件回退 CONFIG/networkfs.sh，并建软链与菜单卡片。
-# 用法：install-audiosys.sh install|uninstall
 set -u
 export LC_ALL=C LANG=C
 
@@ -231,7 +229,6 @@ install_all() {
     fi
     if use_auto_start; then
         write_auto_start_hook || return 1
-        # 从旧版 CONFIG 钩子迁移过来时顺手清理，避免开机触发两次。
         remove_cfg_hook 1 || true
     else
         write_cfg_hook || return 1

@@ -254,7 +254,6 @@ impl DirectWriter {
                             DirectFormatKind::Dsd => "DSD",
                         };
                         warn!("ALSA direct {codec} writer failed: {error:#}");
-                        // 保留 producer 已提交的源故障，避免误当成设备故障。
                         if !worker_state.source_failed.load(Ordering::Acquire) {
                             worker_state.output_failed.store(true, Ordering::Release);
                         }
@@ -364,7 +363,6 @@ impl DirectOutput {
     }
 
     pub(super) fn stop(&mut self) {
-        // 先唤醒 preparer，再等 writer 退出；此后才能释放音源。
         self.writer.cancel();
         if let Some(preparer) = &mut self.preparer {
             preparer.stop();
@@ -574,7 +572,6 @@ fn handle_command(
     Ok(false)
 }
 
-// 自然 EOF 的 XRUN 可能表示硬件已吃空最后一帧；暂停时仍按故障处理。
 fn drain_stream(
     writer: &AlsaFrameWriter,
     state: &DirectWriterState,
@@ -609,9 +606,6 @@ fn drain_stream(
                 return Ok(());
             }
             Err(error) if matches!(error.errno(), libc::EAGAIN | libc::EINTR) => {
-                // 非阻塞 drain 在曲末常先返回 EAGAIN；等待期间设备可能正好进入
-                // XRUN。自然 EOF 不再读取 delay，避免把“最后一帧已播放完”误判成
-                // 输出故障。暂停 drain 仍保持原来的严格 XRUN 处理。
                 if !terminal_eof {
                     update_played(writer, state, pending_boundaries, label)?;
                 }

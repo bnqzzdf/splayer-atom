@@ -1,21 +1,9 @@
-/**
- * KG 排行榜（榜单目录 + 榜单歌曲）
- *
- * 接口（均走 mobilecdn 公开通道，与 playlist 模块同源）：
- * - 榜单目录：GET http://mobilecdn.kugou.com/api/v3/rank/list
- * - 榜单信息：GET http://mobilecdn.kugou.com/api/v3/rank/info
- * - 榜单歌曲：GET http://mobilecdn.kugou.com/api/v3/rank/song
- *
- * 说明：酷狗 App 自身把 56 个榜单按 classify 字段分成 5 组，但接口不下发组名，
- * 下面的 KG_RANK_CLASSIFY_NAMES 是按实测各组成员归纳出的名称，不是接口返回的原文。
- */
 
 import { decodeName, fillCover } from "../core/config";
 import { kgRequest } from "../core/request";
 import { normalizeKgAuthorSong, type KGRawAuthorSong } from "../core/song";
 import type { KGModule } from "../core/types";
 
-/** classify → 组名（依据实际成员归纳：1 热歌/飙升/新歌，2 地区，3 年代与人群，4 海外，5 曲风） */
 const KG_RANK_CLASSIFY_NAMES: Record<number, string> = {
   1: "热门榜",
   2: "地区榜",
@@ -41,7 +29,6 @@ interface RawRankEntry {
   intro?: string;
 }
 
-/** 榜单目录条目 */
 interface KGRankItem {
   id: string;
   name: string;
@@ -52,7 +39,6 @@ interface KGRankItem {
   description: string;
 }
 
-/** 榜单目录：按 classify 分组 */
 const rankList: KGModule = async (params) => {
   const body = await kgRequest<{ data?: { total?: number; info?: RawRankEntry[] } }>(RANK_LIST_URL);
   const rawList = body.data?.info ?? [];
@@ -69,7 +55,6 @@ const rankList: KGModule = async (params) => {
     list.push({
       id,
       name,
-      // 封面模板里的 {size} 由 fillCover 负责替换，并统一升级为 https
       cover: fillCover(raw.img_cover || raw.img_9 || raw.banner_9, 300) ?? "",
       playCount: raw.play_times ?? 0,
       updateFrequency: raw.update_frequency ?? "",
@@ -91,7 +76,6 @@ const rankList: KGModule = async (params) => {
   return { code: 200, total, groups };
 };
 
-/** 榜单详情：榜单信息 + 歌曲列表 */
 const rankDetail: KGModule = async (params) => {
   const rankid = String(params.rankid ?? params.id ?? "").trim();
   if (!rankid) return { code: 400, message: "rankid required" };

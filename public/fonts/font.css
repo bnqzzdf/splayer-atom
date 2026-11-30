@@ -5,9 +5,6 @@
   font-style: normal;
 }
 
-/**
- * 默认字体栈
- */
 :root {
   --app-font:
     -apple-system, BlinkMacSystemFont, "Segoe UI Variable", "Segoe UI", Roboto, Ubuntu, Cantarell,

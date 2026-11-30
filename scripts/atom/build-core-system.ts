@@ -31,12 +31,10 @@ if (direttaVariantArg) args.delete(direttaVariantArg);
 if (args.size > 0) throw new Error(`[CoreBuild] 未知参数: ${[...args].join(" ")}`);
 const release = readCoreReleaseMetadata();
 const buildDate = resolveCoreBuildDate();
-// 打包时刻一次性决定并下发，保证 stage 与 check 两步算出的产物名一致（秒级不会再漂）
 const buildTime = resolveCoreBuildTime();
 const sourceIdentity = resolveSourceIdentity(root);
 const buildEnv = { ...process.env, ATOM_BUILD_DATE: buildDate, ATOM_BUILD_TIME: buildTime };
 
-// native 构建很慢，身份不合格就在这里失败，不要等跑完再报同样的错
 if (!sourceIdentity) throw new Error(`[CoreBuild] ${sourceIdentityFailureMessage()}`);
 if (sourceIdentity.published !== true && !allowUnpublished) {
   throw new Error(unpublishedIdentityMessage(sourceIdentity));
@@ -73,8 +71,6 @@ run("构建 Core native release", bin("tsx"), [
   ...(requireDiretta ? ["--require-diretta"] : []),
   ...(direttaVariantArg ? [direttaVariantArg] : []),
 ]);
-// native 构建刚把变体写进 out/native/build.json：产物名必须与它一致，
-// 因为 stage / check 两步也是从同一个文件重建文件名的。
 const direttaVariant = readDirettaCpuVariantFromNativeBuild(root);
 run("构建 Core JS", bin("vite"), ["build", "-c", "scripts/atom/vite.core.config.ts"]);
 run("验收 Core plugin-host IPC", process.execPath, ["scripts/atom/check-core-plugin-host.mjs"]);

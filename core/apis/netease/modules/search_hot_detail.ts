@@ -1,6 +1,3 @@
-/**
- * 热搜详情（带热度/图标）
- */
 
 import { createOption } from "../core/option";
 import type { NeteaseModule } from "../core/types";

@@ -8,10 +8,8 @@ use super::{InnerPlayer, PlayerEvent, PlayerState};
 use crate::direct_runtime::DirectFailureKind;
 use crate::playback::PlaybackHandle;
 
-/// 渐变步数
 const FADE_STEPS: u32 = 20;
 
-/// 可取消的渐变：在独立线程中逐步调整音量，cancel 为 true 时提前退出
 fn fade_volume(
     playback: &PlaybackHandle,
     from: f32,
@@ -30,15 +28,10 @@ fn fade_volume(
         }
         let progress = step as f32 / FADE_STEPS as f32;
         playback.set_volume(from + (to - from) * progress);
-        // 分片可取消：渐变时长用户可配，长渐变的整步 sleep 会让 cancel_fade 的
-        // 同步 join 卡住最长一个步长
         sleep_unless_stopped(cancel, step_duration);
     }
 }
 
-/// 分片 sleep：每 10ms 检查一次停止标志
-/// 让 stop_*_timer 的同步 join（pause/stop 都在 NAPI 主线程调用）在 ~10ms 内返回，
-/// 而不是阻塞整个推送周期（200ms）
 fn sleep_unless_stopped(flag: &AtomicBool, total: Duration) {
     const SLICE: Duration = Duration::from_millis(10);
     let mut remaining = total;
@@ -50,7 +43,6 @@ fn sleep_unless_stopped(flag: &AtomicBool, total: Duration) {
 }
 
 impl InnerPlayer {
-    /// 取消正在进行的渐变，并等待渐变线程退出
     pub(super) fn cancel_fade(&mut self) {
         if let Some(flag) = self.fade_cancel.take() {
             flag.store(true, Ordering::Relaxed);
@@ -60,8 +52,6 @@ impl InnerPlayer {
         }
     }
 
-    /// 启动非阻塞渐变（独立线程执行，不阻塞调用方）。
-    /// 完成回调仅在未被取消时执行
     pub(super) fn start_fade(
         &mut self,
         from: f32,
@@ -88,7 +78,6 @@ impl InnerPlayer {
         }
     }
 
-    /// 启动位置推送定时器（在独立线程中运行，每 200ms 推送一次位置）
     pub(super) fn start_position_timer(&mut self) {
         self.stop_position_timer();
 
@@ -157,8 +146,7 @@ impl InnerPlayer {
             .map(|runtime| Arc::clone(&runtime.playback));
 
         let handle = thread::spawn(move || {
-            // 停滞检测：消费计数连续 STALL_THRESHOLD_TICKS 次未变 + 缓冲区非空 → sink 静默死亡
-            const STALL_THRESHOLD_TICKS: u32 = 6; // 6 * 200ms = 1.2s
+            const STALL_THRESHOLD_TICKS: u32 = 6;
             let mut last_consumed = shared.samples_consumed_count();
             let mut stall_ticks: u32 = 0;
             let mut last_transition_count = initial_transition_count;
@@ -190,26 +178,21 @@ impl InnerPlayer {
                 };
                 cb(PlayerEvent::Position { position, duration });
 
-                // 检测播放结束：all_consumed 表示输出回调已消费完所有数据
                 if shared.is_all_consumed() {
-                    // 读取失败即使发生在曲尾也不能伪装为自然结束；Core 决定后续恢复策略。
                     cb(playback_completion_event(&shared));
                     cb(PlayerEvent::StateChanged {
                         state: PlayerState::Stopped,
                     });
-                    // 自然结束后立即停掉音频客户端：流保持运行会持续占用音频设备，阻止系统睡眠
                     if let Some(playback) = &playback {
                         playback.pause();
                     }
                     break;
                 }
 
-                // 缓冲区空时认为是解码 underrun，等待解码补数据，不视为停滞
                 if consumed == last_consumed && !shared.is_buffer_empty() {
                     stall_ticks += 1;
                     if stall_ticks >= STALL_THRESHOLD_TICKS {
                         cb(PlayerEvent::OutputStalled);
-                        // 发完归零，依赖主进程冷却防抖
                         stall_ticks = 0;
                     }
                 } else {
@@ -223,7 +206,6 @@ impl InnerPlayer {
         self.position_timer_handle = Some(handle);
     }
 
-    /// 停止位置推送定时器，等待线程退出
     pub(super) fn stop_position_timer(&mut self) {
         if let Some(flag) = self.position_timer_stop.take() {
             flag.store(true, Ordering::Relaxed);

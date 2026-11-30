@@ -1,13 +1,3 @@
-/**
- * fuzzy 匹配映射缓存
- *
- * 表：lyric_match_cache(fingerprint, platform, platform_id, extra, matched_at) PK (fingerprint, platform)
- *
- * 作用：把 (track 指纹) → (某平台的 platform_id [+ extra]) 的 fuzzy search 结果持久化
- * 重启后再播同一首本地歌可跳过 search
- * TTL 30 天，过期视为 miss 重新匹配
- * extra：JSON 字符串，平台额外字段
- */
 
 import { normalize, normalizeTrackArtists } from "@main/apis/common/lyric/utils";
 import type { LyricMatchExtra } from "@shared/types/lyrics";
@@ -17,19 +7,14 @@ import { getDb } from "./index";
 
 const TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
-/** 时长按 5s 桶归一，避免不同来源元数据微差导致 miss */
 const DURATION_BUCKET_MS = 5000;
-/** 指纹规则版本，变更匹配规则时递增以避开旧误匹配缓存 */
 const FINGERPRINT_VERSION = "v2";
 
-/** 命中记录 */
 export interface MatchedRecord {
   platformId: string;
-  /** 平台额外字段 */
   extra?: LyricMatchExtra;
 }
 
-/** 用 title + 全部艺术家 + 时长桶 算 track 指纹 */
 export const buildFingerprint = (track: Track): string => {
   const title = normalize(track.title);
   const artist = normalizeTrackArtists(track).join("");
@@ -37,7 +22,6 @@ export const buildFingerprint = (track: Track): string => {
   return `${FINGERPRINT_VERSION}|${title}|${artist}|${bucket}`;
 };
 
-/** 解析 extra JSON */
 const parseExtra = (raw: string | null): LyricMatchExtra | undefined => {
   if (!raw) return undefined;
   try {
@@ -48,7 +32,6 @@ const parseExtra = (raw: string | null): LyricMatchExtra | undefined => {
   }
 };
 
-/** 命中且未过期返回记录；过期/未命中返回 null */
 export const getMatchedId = (fingerprint: string, platform: Platform): MatchedRecord | null => {
   const row = getDb()
     .prepare(
@@ -64,7 +47,6 @@ export const getMatchedId = (fingerprint: string, platform: Platform): MatchedRe
   };
 };
 
-/** upsert 映射；matched_at 每次写入都刷新 */
 export const setMatchedId = (
   fingerprint: string,
   platform: Platform,
@@ -83,7 +65,6 @@ export const setMatchedId = (
     .run(fingerprint, platform, platformId, extraJson, Date.now());
 };
 
-/** 清空全部映射缓存 */
 export const clearLyricMatchCache = (): void => {
   getDb().prepare("DELETE FROM lyric_match_cache").run();
 };

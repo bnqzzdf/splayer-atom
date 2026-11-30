@@ -20,9 +20,7 @@ test("UPnP end tracker detects natural end when renderer stays PLAYING and stall
   assert.equal(run("playing", 120_000), false);
   assert.equal(run("playing", 435_000), false);
   assert.equal(run("playing", 438_000), false);
-  // 单次 1s 粒度抖动不误判
   assert.equal(run("playing", 438_000), false);
-  // 连续两次轮询位置未推进判定自然播完
   assert.equal(run("playing", 438_000), true);
 });
 
@@ -65,16 +63,13 @@ test("UPnP end tracker does not false-trigger on paused, mid-track stall, or ini
     return res.isFinished;
   };
 
-  // 新曲首次轮询读到旧曲曲尾后归零，不应误判
   assert.equal(run("playing", 299_000), false);
   assert.equal(run("playing", 0), false);
 
-  // 曲中卡顿不触发
   assert.equal(run("playing", 100_000), false);
   assert.equal(run("playing", 100_000), false);
   assert.equal(run("playing", 100_000), false);
 
-  // 曲尾暂停不触发，且恢复播放后重新计数
   assert.equal(run("playing", 298_000), false);
   assert.equal(run("paused", 298_000), false);
   assert.equal(run("paused", 298_000), false);
@@ -82,7 +77,6 @@ test("UPnP end tracker does not false-trigger on paused, mid-track stall, or ini
   assert.equal(run("playing", 298_000), false);
   assert.equal(run("playing", 298_000), true);
 
-  // GetPositionInfo 失败时不触发
   tracker = createUpnpEndTracker();
   assert.equal(run("playing", 299_000, false), false);
   assert.equal(run("playing", 299_000, false), false);
@@ -109,7 +103,6 @@ test("UPnP end tracker still supports standard STOPPED near end", () => {
   });
   assert.equal(res.isFinished, false);
 
-  // 经过播放态到达曲尾后再 STOPPED（即使 RelTime 已归零）也能判定结束
   tracker = createUpnpEndTracker();
   tracker = advanceUpnpEndTracker(tracker, {
     state: "playing",

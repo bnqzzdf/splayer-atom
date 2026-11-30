@@ -1,8 +1,3 @@
-/**
- * 歌词（新版，含逐字歌词 yrc）
- * params:
- * - id  歌曲 id
- */
 
 import { createOption } from "../core/option";
 import type { NeteaseModule } from "../core/types";

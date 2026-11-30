@@ -25,7 +25,6 @@ const SAMPLE_PROCESSING_SETTING_PATHS = new Set([
   "player.fadeDuration",
 ]);
 
-/** 样本处理设置先提交给 native；失败时绝不能先污染 durable setting。 */
 const applySampleProcessingChange = (keyPath: string, value: unknown): void => {
   switch (keyPath) {
     case "player.loudnessNormalization":
@@ -52,7 +51,6 @@ const applySampleProcessingChange = (keyPath: string, value: unknown): void => {
   }
 };
 
-/** 应用 Core-owned setting 的运行时副作用。 */
 const applyCoreSettingChange = (keyPath: string): void => {
   switch (keyPath) {
     case "player.songLevel":
@@ -67,7 +65,6 @@ const applyCoreSettingChange = (keyPath: string): void => {
   }
 };
 
-/** 读取 Core Domain 持有的设置快照，不投影 Host / Control-local 配置。 */
 export const getCoreSettingsSnapshot = (): CoreSettingsSnapshot => ({
   player: store.get("player"),
   library: store.get("library"),
@@ -85,11 +82,6 @@ export const getCoreSettingsSnapshot = (): CoreSettingsSnapshot => ({
   },
 });
 
-/**
- * 写入一项 Core Domain 设置。
- * @param keyPath - 相对 `SystemConfig` 的点号路径
- * @param value - 新配置值
- */
 export const setCoreSetting = (keyPath: string, value: unknown): void => {
   if (!isCoreSettingPath(keyPath)) {
     throw new Error(`非 Core Settings 路径: ${keyPath}`);

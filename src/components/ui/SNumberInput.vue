@@ -8,13 +8,10 @@ export interface SNumberInputProps {
   min?: number;
   max?: number;
   step?: number;
-  /** 单位后缀 */
   unit?: string;
   size?: "small" | "medium" | "large";
   status?: "default" | "error";
-  /** 封面主题模式 */
   cover?: boolean;
-  /** 更新时机：input 立即更新；blur 在失焦或回车时提交 */
   updateOn?: "input" | "blur";
 }
 
@@ -44,14 +41,12 @@ const sizeClasses = computed(() => {
   return "h-8.5 text-sm";
 });
 
-/** 步进按钮尺寸（与高度相同，呈正方形） */
 const stepperClass = computed(() => {
   if (props.size === "small") return "w-7";
   if (props.size === "large") return "w-10";
   return "w-8.5";
 });
 
-/** NumberField modelValue 是 number；null/undefined 走 undefined 让组件内部判断 */
 const displayValue = computed(() =>
   props.updateOn === "blur" ? draftValue.value : props.modelValue,
 );
@@ -149,7 +144,7 @@ const commitAfterStep = (): void => {
       <IconLucideMinus class="size-3.5" />
     </NumberFieldDecrement>
     <slot name="prefix" />
-    <!-- 中：输入 -->
+
     <NumberFieldInput
       :placeholder="placeholder"
       class="flex-1 min-w-0 h-full px-1 bg-transparent outline-none border-none shadow-none text-center disabled:cursor-not-allowed"

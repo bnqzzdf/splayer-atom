@@ -1,9 +1,3 @@
-/**
- * TIDAL 艺术家详情（基本资料 + 热门曲目 + 专辑列表）
- *
- * 参照 src/apis/artist/qobuz.ts 的模式。
- * TIDAL 需并行调用 artist_get + artist_getAlbums + artist_getTopTracks。
- */
 
 import type { Album, Artist, Track } from "@shared/types/player";
 import { tidalCall } from "@/apis/tidal";
@@ -30,10 +24,6 @@ interface TidalArtistTopTracksResponse {
   totalNumberOfItems?: number;
 }
 
-/**
- * 拉取艺术家：基本资料 + 热门曲目 + 专辑列表
- * @param artistId 艺术家 id
- */
 export const fetchArtist = async (
   artistId: string,
 ): Promise<{ artist: Artist; tracks: Track[]; albums: Album[] } | null> => {

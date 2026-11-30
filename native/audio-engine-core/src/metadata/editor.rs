@@ -1,13 +1,3 @@
-//! 本地文件标签读写（lofty）
-//!
-//! 写入安全策略：复制原文件到同目录临时文件 → 修改临时文件 → 原子 rename 覆盖原文件。
-//! Windows 下 std::fs::rename 使用 MOVEFILE_REPLACE_EXISTING，可覆盖已存在目标。
-//!
-//! 字段语义：
-//! - `None` = 不修改该字段
-//! - 文本字段 `Some("")` = 清除该标签项
-//! - 数字字段 `Some(0)` = 清除该标签项
-//! - 封面 `Some(bytes)` = 替换，`None` = 保留
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -22,7 +12,6 @@ use lofty::prelude::*;
 use lofty::probe::Probe;
 use lofty::tag::{ItemKey, Tag, TagType};
 
-/// 可编辑标签的读取结果
 #[derive(Debug, Default, PartialEq)]
 pub struct TrackTags {
     pub title: Option<String>,
@@ -37,7 +26,6 @@ pub struct TrackTags {
     pub has_cover: bool,
 }
 
-/// 单文件写入请求
 #[derive(Debug, Default)]
 pub struct TagWriteRequest {
     pub path: String,
@@ -53,8 +41,6 @@ pub struct TagWriteRequest {
     pub cover: Option<Vec<u8>>,
 }
 
-/// 选择读写操作的目标 tag 类型。
-/// WAV 的 primary 是 RIFF INFO，存不了歌词和封面，统一走 ID3v2 chunk
 fn editing_tag_type(file_type: FileType) -> TagType {
     match file_type {
         FileType::Wav => TagType::Id3v2,
@@ -62,7 +48,6 @@ fn editing_tag_type(file_type: FileType) -> TagType {
     }
 }
 
-/// 打开并解析文件，按内容嗅探格式（不信任扩展名，临时文件无正确扩展名）
 fn open_tagged(path: &Path) -> Result<TaggedFile> {
     Probe::open(path)
         .context("打开文件失败")?
@@ -72,7 +57,6 @@ fn open_tagged(path: &Path) -> Result<TaggedFile> {
         .context("解析音频文件失败")
 }
 
-/// 读取文件的全部可编辑标签
 pub fn read_tags(path: &str) -> Result<TrackTags> {
     let tagged = open_tagged(Path::new(path))?;
     let tag = tagged
@@ -96,7 +80,6 @@ pub fn read_tags(path: &str) -> Result<TrackTags> {
     })
 }
 
-/// 读年份：Year 优先，回退 RecordingDate（取前 4 位数字）
 fn read_year(tag: &Tag) -> Option<u32> {
     tag.get_string(ItemKey::Year)
         .or_else(|| tag.get_string(ItemKey::RecordingDate))
@@ -104,7 +87,6 @@ fn read_year(tag: &Tag) -> Option<u32> {
         .and_then(|raw| raw.parse::<u32>().ok())
 }
 
-/// 从 tag 读取歌词，优先使用 ItemKey，回退时对未知/自定义 key 进行归一化匹配（如 "UNSYNCED LYRICS"）
 fn read_lyrics_from_tag(tag: &Tag) -> Option<String> {
     if let Some(lyrics) = tag
         .get_string(ItemKey::UnsyncLyrics)
@@ -113,7 +95,6 @@ fn read_lyrics_from_tag(tag: &Tag) -> Option<String> {
         return Some(lyrics.to_string());
     }
 
-    // 遍历所有 items 寻找最优歌词标签
     tag.items()
         .filter_map(|item| {
             let key_str = format!("{:?}", item.key());
@@ -134,7 +115,6 @@ fn read_lyrics_from_tag(tag: &Tag) -> Option<String> {
         .map(|(val, _)| val)
 }
 
-/// 文本字段语义：None 不动，空串清除，非空覆盖
 fn apply_text(tag: &mut Tag, key: ItemKey, value: &Option<String>) {
     match value {
         None => {}
@@ -147,7 +127,6 @@ fn apply_text(tag: &mut Tag, key: ItemKey, value: &Option<String>) {
     }
 }
 
-/// 把写入请求应用到指定文件（直接修改该文件，调用方负责 temp + rename）
 fn apply_to_file(path: &Path, request: &TagWriteRequest) -> Result<()> {
     let mut tagged = open_tagged(path)?;
     let tag_type = editing_tag_type(tagged.file_type());
@@ -198,14 +177,12 @@ fn apply_to_file(path: &Path, request: &TagWriteRequest) -> Result<()> {
         Some(disk) => tag.set_disk(disk),
     }
     apply_text(tag, ItemKey::AlbumArtist, &request.album_artist);
-    // ID3v2 只认 UnsyncLyrics（USLT），其他格式两者等价；清除时两个键都清
     if request.lyrics.as_deref() == Some("") {
         tag.remove_key(ItemKey::Lyrics);
     }
     apply_text(tag, ItemKey::UnsyncLyrics, &request.lyrics);
 
     if let Some(ref data) = request.cover {
-        // from_reader 校验图片签名并识别 mime，非图片数据直接报错
         let mut picture = Picture::from_reader(&mut data.as_slice()).context("封面图片数据无效")?;
         picture.set_pic_type(PictureType::CoverFront);
         while !tag.pictures().is_empty() {
@@ -222,7 +199,6 @@ fn apply_to_file(path: &Path, request: &TagWriteRequest) -> Result<()> {
 
 static TEMP_FILE_COUNTER: AtomicU64 = AtomicU64::new(0);
 
-/// 生成同目录且进程内唯一的临时文件路径
 fn temp_path(original: &Path) -> PathBuf {
     let mut name = original
         .file_name()
@@ -233,7 +209,6 @@ fn temp_path(original: &Path) -> PathBuf {
     original.with_file_name(name)
 }
 
-/// 写入标签（temp + rename，崩溃不损坏原文件）
 pub fn write_tags(request: &TagWriteRequest) -> Result<()> {
     let original = Path::new(&request.path);
     anyhow::ensure!(original.is_file(), "文件不存在: {}", request.path);
@@ -242,7 +217,6 @@ pub fn write_tags(request: &TagWriteRequest) -> Result<()> {
     fs::copy(original, &temp).context("创建临时副本失败")?;
 
     let applied = apply_to_file(&temp, request)
-        // Windows 下 rename 可原子覆盖已存在目标（MOVEFILE_REPLACE_EXISTING）
         .and_then(|()| fs::rename(&temp, original).context("覆盖原文件失败"));
     if applied.is_err() {
         let _ = fs::remove_file(&temp);
@@ -255,7 +229,6 @@ mod tests {
     use super::*;
     use std::path::Path;
 
-    /// 生成一个最小可用的 48k 立体声 16bit WAV（含 0.1s 静音数据）
     fn make_wav(path: &Path) {
         let sample_rate: u32 = 48000;
         let frames: u32 = sample_rate / 10;
@@ -314,13 +287,11 @@ mod tests {
         let mut tagged = open_tagged(&path).unwrap();
         let tag_type = editing_tag_type(tagged.file_type());
 
-        // 保证 tag 存在，WAV 空文件没有 ID3v2 标签段，需要先 insert
         if tagged.tag(tag_type).is_none() {
             tagged.insert_tag(Tag::new(tag_type));
         }
         let tag = tagged.tag_mut(tag_type).unwrap();
 
-        // 写入歌词标签项
         tag.insert_text(ItemKey::UnsyncLyrics, "[00:01.23]测试歌词内容".into());
         tagged.save_to_path(&path, WriteOptions::default()).unwrap();
 
@@ -371,7 +342,6 @@ mod tests {
         };
         write_tags(&full).unwrap();
 
-        // 只改标题，其余 None
         let partial = TagWriteRequest {
             path: full.path.clone(),
             title: Some("新标题".into()),
@@ -422,7 +392,6 @@ mod tests {
         };
         write_tags(&init).unwrap();
 
-        // 模拟原文件带旧 Year 标签（如 ID3v2.3 TYER）
         let mut tagged = open_tagged(&path).unwrap();
         let tag_type = editing_tag_type(tagged.file_type());
         let tag = tagged.tag_mut(tag_type).unwrap();
@@ -441,7 +410,6 @@ mod tests {
     #[test]
     fn cover_replace_sets_picture() {
         let path = temp_wav("cover.wav");
-        // 仅需 JPEG 魔数即可（写入不解码图片）
         let fake_jpeg = vec![0xFF, 0xD8, 0xFF, 0xE0, 0x01, 0x02, 0x03, 0x04];
         let request = TagWriteRequest {
             path: path.to_string_lossy().into_owned(),
@@ -453,7 +421,6 @@ mod tests {
         let tags = read_tags(&request.path).unwrap();
         assert!(tags.has_cover);
 
-        // 再次替换为 PNG，应该还是恰好一张封面
         let fake_png = vec![0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0xAA];
         let replace = TagWriteRequest {
             path: request.path.clone(),
@@ -482,7 +449,6 @@ mod tests {
             ..Default::default()
         };
         assert!(write_tags(&request).is_err());
-        // 原文件内容未被破坏，且没有残留临时文件
         assert_eq!(std::fs::read(&path).unwrap(), content);
         let leftovers = std::fs::read_dir(&dir)
             .unwrap()

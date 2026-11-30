@@ -41,7 +41,6 @@ fn shared_http_client() -> &'static reqwest::Client {
     })
 }
 
-/// 自动刷新结果：(access_token, refresh_token, expires_at)。
 type RefreshedTokens = (String, Option<String>, Option<u64>);
 
 pub struct TidalClient {
@@ -52,9 +51,7 @@ pub struct TidalClient {
     pub country_code: Option<String>,
     pub client_id: Option<String>,
     pub client_secret: Option<String>,
-    /// 自动刷新产生的新 token，交由 Core 在本次调用结束后持久化。
     refreshed_tokens: Mutex<Option<RefreshedTokens>>,
-    /// 每个请求实例最多自动刷新一次，避免失效 refresh token 形成循环。
     refresh_attempted: AtomicBool,
 }
 
@@ -144,16 +141,12 @@ impl TidalClient {
         Ok(body)
     }
 
-    /// 使用当前 token 发起一次 API 请求。
     async fn send_get(
         &self,
         url: &str,
         query: &HashMap<String, String>,
         token: Option<&str>,
     ) -> Result<(reqwest::StatusCode, Value), StreamingError> {
-        // TIDAL 的传输层偶发失败（connect/timeout）会表现为
-        // "error sending request for url ..."，重试一次通常即可恢复。
-        // 注意：HTTP 4xx/5xx 是正常响应，不会走到这里，因此重试不会掩盖业务错误。
         const MAX_ATTEMPTS: u32 = 3;
         let mut last_error: Option<StreamingError> = None;
 
@@ -190,7 +183,6 @@ impl TidalClient {
         Err(last_error.unwrap_or_else(|| StreamingError::Other("TIDAL request failed".into())))
     }
 
-    /// 返回自动刷新后的 token；Core 负责持久化它们。
     pub fn take_refreshed_tokens(&self) -> Option<RefreshedTokens> {
         self.refreshed_tokens
             .lock()
@@ -207,7 +199,6 @@ impl TidalClient {
             .or_else(|| self.access_token.clone())
     }
 
-    /// 保留 TIDAL 原始错误和 subStatus，避免上层只能看到笼统的 403。
     fn api_error(status: u16, body: &Value) -> StreamingError {
         StreamingError::Api {
             status,

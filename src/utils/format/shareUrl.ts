@@ -1,10 +1,6 @@
 import type { Track, TrackSource } from "@shared/types/player";
 import type { Collection, CollectionType } from "@/types/collection";
 
-/**
- * 取在线平台的歌曲分享链接
- * @param track - 当前歌曲，本地/流媒体/不支持平台返回 null
- */
 export const getTrackShareUrl = (track: Track | null | undefined): string | null => {
   if (!track?.id) return null;
   switch (track.source) {
@@ -19,10 +15,6 @@ export const getTrackShareUrl = (track: Track | null | undefined): string | null
   }
 };
 
-/**
- * 取在线平台的歌曲合集分享链接
- * @param collection - 当前歌曲合集，本地/流媒体/不支持平台返回 null
- */
 export const getCollectionShareUrl = (collection: Collection | null | undefined): string | null => {
   if (!collection?.id) return null;
   const urls: Record<CollectionType, Record<TrackSource, string | null>> = {

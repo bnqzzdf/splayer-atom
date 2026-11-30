@@ -1,12 +1,3 @@
-/**
- * 更新歌单名
- *
- * params:
- * - id    歌单 id
- * - name  新名字
- *
- * 响应：`{ code }`
- */
 
 import { createOption } from "../core/option";
 import type { NeteaseModule } from "../core/types";

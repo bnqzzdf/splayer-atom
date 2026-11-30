@@ -1,8 +1,3 @@
-/**
- * 每日推荐歌单 / 专属歌单（需登录）
- *
- * 响应：`{ code, recommend: NeteasePlaylist[] }`
- */
 
 import { createOption } from "../core/option";
 import type { NeteaseModule } from "../core/types";

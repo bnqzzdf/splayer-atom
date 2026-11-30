@@ -1,20 +1,4 @@
 #!/bin/sh
-# SPlayer Atom Core 多架构安装器
-#
-# 用法：
-#   ./install.sh                         # 自动检测 CPU 变体，安装到 /opt/splayer-atom-core
-#   ./install.sh --cpu v3                # 指定变体
-#   ./install.sh --cpu auto --prefix /audiosys/splayer-atom-core
-#   ./install.sh --init systemd|openrc|audiosys|none
-#   ./install.sh                            # AudioSys 自动安装到 /audiosys/splayer-atom-core
-#   ./install.sh --user splayer-atom     # 默认 root（Diretta 需要）
-#   ./install.sh --force                 # 允许使用非空且非 Atom 的安装根（有覆盖风险）
-#   ./install.sh --uninstall             # 保留 data/
-#   ./install.sh --uninstall --purge     # 连 data/ 一起删除
-#   ./install.sh --rollback              # 恢复最近一次安装备份
-#
-# 包内变体：x86_64 为 v1/v2/v3/v4/zen4；aarch64 为 arm64。
-# v1 是 ALSA-only（SDK 148 没有 x86 v1 Diretta 库）。
 set -eu
 export LC_ALL=C LANG=C
 
@@ -32,7 +16,26 @@ die() { echo "[install] $*" >&2; exit 1; }
 info() { echo "[install] $*"; }
 warn() { echo "[install][WARN] $*" >&2; }
 
-usage() { sed -n '2,/^set -eu/p' "$0" | sed 's/^# \{0,1\}//' | sed '$d'; }
+usage() {
+    cat <<'USAGE'
+SPlayer Atom Core 多架构安装器
+
+用法：
+  ./install.sh                         # 自动检测 CPU 变体，安装到 /opt/splayer-atom-core
+  ./install.sh --cpu v3                # 指定变体
+  ./install.sh --cpu auto --prefix /audiosys/splayer-atom-core
+  ./install.sh --init systemd|openrc|audiosys|none
+  ./install.sh                            # AudioSys 自动安装到 /audiosys/splayer-atom-core
+  ./install.sh --user splayer-atom     # 默认 root（Diretta 需要）
+  ./install.sh --force                 # 允许使用非空且非 Atom 的安装根（有覆盖风险）
+  ./install.sh --uninstall             # 保留 data/
+  ./install.sh --uninstall --purge     # 连 data/ 一起删除
+  ./install.sh --rollback              # 恢复最近一次安装备份
+
+包内变体：x86_64 为 v1/v2/v3/v4/zen4；aarch64 为 arm64。
+v1 是 ALSA-only（SDK 148 没有 x86 v1 Diretta 库）。
+USAGE
+}
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -58,7 +61,6 @@ done
 [ -n "$PREFIX" ] || die "--prefix 不能为空"
 case "$PREFIX" in /*) ;; *) die "--prefix 必须是绝对路径" ;; esac
 
-# AudioSys/Buildroot：/opt 是内存盘，持久安装根必须是 /audiosys。
 if [ -d /audiosys ] && [ -f /dpdk/diretta.sh ]; then
     AUDIOSYS=1
     if [ "$PREFIX" = "$DEFAULT_PREFIX" ]; then
@@ -285,7 +287,6 @@ if [ -d "$PREFIX/app" ]; then
 fi
 
 mkdir -p "$PREFIX/data"
-# 保留 data/；只替换程序面。
 for item in app renderer node_modules runtime bin service docs variants native runtime.json; do
     rm -rf "$PREFIX/$item"
 done

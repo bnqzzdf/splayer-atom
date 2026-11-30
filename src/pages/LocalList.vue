@@ -66,7 +66,6 @@ const compareOptionalNumber = (a: number | undefined, b: number | undefined): nu
   return sortOrder.value === "asc" ? a - b : b - a;
 };
 
-/** 组装最终列表 */
 const items = computed<CoverItem[]>(() => {
   const query = searchQuery.value.trim().toLocaleLowerCase();
   const filteredSource = source.value.filter((item) => {

@@ -1,4 +1,3 @@
-/** QM 专辑歌曲列表 */
 
 import { qmRequest } from "../core/request";
 import { normalizeQmSong, type QmRawSong } from "../core/song";

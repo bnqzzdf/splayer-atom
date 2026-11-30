@@ -5,7 +5,6 @@ use super::QobuzClient;
 use crate::error::StreamingError;
 
 impl QobuzClient {
-    /// 搜索 Qobuz 资源（tracks / albums / artists / playlists）
     pub async fn catalog_search(
         &self,
         params: &HashMap<String, Value>,

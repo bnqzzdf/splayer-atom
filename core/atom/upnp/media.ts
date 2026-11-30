@@ -90,7 +90,6 @@ const mimeForPath = (filePath: string): string => {
   }
 };
 
-/** 优先相信真实容器扩展；缓存/.audio 无扩展语义时才使用已有 Track codec 提示。 */
 export const inferUpnpMime = (filePath: string, codec?: string): string => {
   const byPath = mimeForPath(filePath);
   if (byPath !== "application/octet-stream") return byPath;
@@ -269,7 +268,6 @@ const stopServerIfIdle = async (): Promise<void> => {
   await new Promise<void>((resolve) => current.close(() => resolve()));
 };
 
-/** 对 Renderer 实际拉取的本地文件读取真实编码参数；失败时由调用方回退 canonical metadata。 */
 export const probeUpnpMediaQuality = async (filePath: string): Promise<AudioQuality | null> => {
   try {
     const quality = await getEngine().probeMediaQuality(filePath);
@@ -303,10 +301,6 @@ export const isUpnpIntegerLosslessCueTrack = (item: PlaybackQueueItem): boolean 
   return /^(?:flac|ape|alac|wavpack|tta|shorten|pcm_[su])/.test(codec);
 };
 
-/**
- * 把一首 canonical Track 准备成 Renderer 最终会拉取的本地媒体表示。
- * 这里只做 Core 侧文件工作，不注册资源、不扫描 Renderer、不发送任何 AVTransport 命令。
- */
 export const prepareUpnpPlaybackMedia = async (
   item: PlaybackQueueItem,
   resolved: UpnpPreparationSource,
@@ -372,13 +366,11 @@ export const prepareUpnpPlaybackMedia = async (
   }
 };
 
-/** 释放尚未交给 media resource 的 prepared media；用户原始本地文件永不删除。 */
 export const discardPreparedUpnpMedia = async (media: PreparedUpnpMedia | null): Promise<void> => {
   if (!media?.deleteOnRelease) return;
   await discardUpnpInput(media.filePath);
 };
 
-/** 注册一个已经准备完成的本地媒体文件并返回 Renderer 可访问 URL。 */
 export const registerMediaFile = async (
   filePath: string,
   options: RegisterMediaOptions,
@@ -402,7 +394,6 @@ export const registerMediaFile = async (
   return resource;
 };
 
-/** 为 UPnP 把远端音源完整物化到独立临时目录；文件生命周期由 media resource 接管。 */
 export const materializeUpnpInput = async (source: string): Promise<string> => {
   const filePath = path.join(
     inputTempRoot(),
@@ -415,11 +406,9 @@ export const materializeUpnpInput = async (source: string): Promise<string> => {
 export interface UpnpGeneratedInput {
   filePath: string;
   durationMs: number;
-  /** 生成的 DST-DFF 不能交给只识别 DSD chunk 的 DffReader 探测。 */
   skipProbe?: boolean;
 }
 
-/** CUE 使用现有 strict integer reader 离线生成 WAV；不经过 AudioPlayer/DSP。 */
 export const extractUpnpCueWav = async (
   cuePath: string,
   trackNum: number,
@@ -434,7 +423,6 @@ export const extractUpnpCueWav = async (
   }
 };
 
-/** DSD CUE 按原始 75fps bit 边界生成逻辑序列等价的 DSF。 */
 export const extractUpnpCueDsf = async (
   cuePath: string,
   trackNum: number,
@@ -449,7 +437,6 @@ export const extractUpnpCueDsf = async (
   }
 };
 
-/** SACD 使用现有 stereo reader 离线生成 DSF；DST/DSD correctness 仍由 reader 自身负责。 */
 export const extractUpnpSacdDsf = async (
   isoPath: string,
   trackNum: number,
@@ -464,7 +451,6 @@ export const extractUpnpSacdDsf = async (
   }
 };
 
-/** SACD 使用 raw frame reader 直接封装 DST 压缩 DFF，不在 Core 侧解码 DST。 */
 export const extractUpnpSacdDff = async (
   isoPath: string,
   trackNum: number,
@@ -483,7 +469,6 @@ export const extractUpnpSacdDff = async (
   }
 };
 
-/** 删除尚未成功登记成媒体资源的 UPnP 临时输入或生成文件。 */
 export const discardUpnpInput = async (filePath: string): Promise<void> => {
   const candidate = path.resolve(filePath);
   const roots = [inputTempRoot(), generatedTempRoot()].map((value) => path.resolve(value));
@@ -491,7 +476,6 @@ export const discardUpnpInput = async (filePath: string): Promise<void> => {
   await fsp.rm(candidate, { force: true }).catch(() => {});
 };
 
-/** 释放媒体句柄；临时产物由创建者明确标记后才删除。 */
 export const releaseMediaResource = async (resource: UpnpMediaResource | null): Promise<void> => {
   if (!resource) return;
   resources.delete(resource.id);
@@ -499,7 +483,6 @@ export const releaseMediaResource = async (resource: UpnpMediaResource | null): 
   await stopServerIfIdle();
 };
 
-/** 关闭 UPnP media listener 并释放当前资源。 */
 export const shutdownUpnpMedia = async (): Promise<void> => {
   const active = [...resources.values()];
   resources.clear();

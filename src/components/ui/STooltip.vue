@@ -9,17 +9,11 @@ import {
 
 withDefaults(
   defineProps<{
-    /** 提示文本 */
     content: string;
-    /** 弹出位置 */
     side?: "top" | "right" | "bottom" | "left";
-    /** 对齐方式 */
     align?: "start" | "center" | "end";
-    /** 与触发元素的距离（px） */
     sideOffset?: number;
-    /** 打开延迟（ms） */
     delay?: number;
-    /** 是否禁用 */
     disabled?: boolean;
   }>(),
   {

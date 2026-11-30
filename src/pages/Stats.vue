@@ -56,11 +56,11 @@ onMounted(async () => {
       class="mx-auto flex max-w-[1400px] flex-col gap-5 px-3 sm:px-5 pt-2"
       :class="isFloatingBar ? 'pb-28' : 'pb-6 sm:pb-10'"
     >
-      <!-- 曲库概览 -->
+
       <StatsOverview :stats="libraryStats" />
-      <!-- 聆听足迹、播放时段与音质构成 -->
+
       <StatsHeatmap :daily="daily" :hourly="hourly" :stats="libraryStats" :loading="loading" />
-      <!-- 最常听榜单 -->
+
       <StatsTopList
         :songs="topSongs"
         :albums="topAlbums"

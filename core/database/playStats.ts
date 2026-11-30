@@ -1,6 +1,3 @@
-/**
- * 播放统计采集
- */
 
 import { getDb, isDbOpen } from "./index";
 import { libraryLog } from "@main/utils/logger";
@@ -16,7 +13,6 @@ import type {
   TopArtist,
 } from "@shared/types/stats";
 
-/** 写入一条播放记录 */
 export const insertPlayEvent = (event: PlayEventInput): void => {
   if (!isDbOpen()) return;
   try {
@@ -37,7 +33,6 @@ export const insertPlayEvent = (event: PlayEventInput): void => {
   }
 };
 
-/** 写入一条收藏变更记录 */
 export const insertFavoriteEvent = (event: FavoriteEventInput): void => {
   if (!isDbOpen()) return;
   try {
@@ -58,13 +53,11 @@ export const insertFavoriteEvent = (event: FavoriteEventInput): void => {
   }
 };
 
-/** 今日 00:00 的 unix ms（本地时区） */
 const dayStartMs = (now: number): number => {
   const date = new Date(now);
   return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
 };
 
-/** 本周一 00:00 的 unix ms（本地时区） */
 const weekStartMs = (now: number): number => {
   const date = new Date(now);
   const daysFromMonday = (date.getDay() + 6) % 7;
@@ -72,13 +65,11 @@ const weekStartMs = (now: number): number => {
   return monday.getTime();
 };
 
-/** 本地日期 key：YYYY-MM-DD */
 const dayKey = (date: Date): string => {
   const pad = (value: number): string => String(value).padStart(2, "0");
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 };
 
-/** 从倒序的有播放日期列表算连续天数 */
 const computeStreak = (descDays: string[]): number => {
   if (descDays.length === 0) return 0;
   const today = new Date();
@@ -87,7 +78,6 @@ const computeStreak = (descDays: string[]): number => {
   if (descDays[0] !== dayKey(today) && descDays[0] !== dayKey(yesterday)) return 0;
   const present = new Set(descDays);
   const cursor = new Date(today);
-  // 今天还没听则从昨天起算
   if (descDays[0] !== dayKey(today)) cursor.setDate(cursor.getDate() - 1);
   let streak = 0;
   while (present.has(dayKey(cursor))) {
@@ -97,7 +87,6 @@ const computeStreak = (descDays: string[]): number => {
   return streak;
 };
 
-/** 读盘失败时的兜底空统计 */
 const EMPTY_SUMMARY: PlayStatsSummary = {
   todayListenedMs: 0,
   weekListenedMs: 0,
@@ -109,10 +98,6 @@ const EMPTY_SUMMARY: PlayStatsSummary = {
   streakDays: 0,
 };
 
-/**
- * 取播放统计汇总
- * 读盘失败时返回全 0
- */
 export const getStatsSummary = (): PlayStatsSummary => {
   try {
     const db = getDb();
@@ -121,7 +106,6 @@ export const getStatsSummary = (): PlayStatsSummary => {
     const weekStart = weekStartMs(now);
     const lastWeekStart = weekStart - 7 * 24 * 60 * 60 * 1000;
 
-    /** 取单值聚合结果 */
     const scalar = (sql: string, ...params: number[]): number =>
       (db.prepare(sql).get(...params) as { value: number }).value;
 
@@ -158,7 +142,6 @@ export const getStatsSummary = (): PlayStatsSummary => {
   }
 };
 
-/** 取最常播放的曲目（含播放次数），按次数倒序；读盘失败返回空 */
 export const getTopTracks = (limit: number): TopTrack[] => {
   try {
     const rows = getDb()
@@ -181,11 +164,6 @@ export const getTopTracks = (limit: number): TopTrack[] => {
   }
 };
 
-/**
- * 取最近 N 天（含今天）的每日播放统计
- * @param days - 最近 N 天（含今天）
- * @returns 每日播放统计数组
- */
 export const getPlayHistoryDaily = (days: number): DailyPlayStats[] => {
   try {
     const startMs = dayStartMs(Date.now()) - (days - 1) * 24 * 60 * 60 * 1000;
@@ -206,10 +184,6 @@ export const getPlayHistoryDaily = (days: number): DailyPlayStats[] => {
   }
 };
 
-/**
- * 取本地时区各小时的累计播放统计
- * @returns 0-23 点的播放次数
- */
 export const getPlayHistoryHourly = (): HourlyPlayStats[] => {
   try {
     const rows = getDb()
@@ -232,11 +206,6 @@ export const getPlayHistoryHourly = (): HourlyPlayStats[] => {
   }
 };
 
-/**
- * 取本地与在线来源中最常播放的专辑
- * @param limit - 取前 N 条
- * @returns 专辑播放排行
- */
 export const getTopAlbums = (limit: number): TopAlbum[] => {
   try {
     const rows = getDb()
@@ -267,11 +236,6 @@ export const getTopAlbums = (limit: number): TopAlbum[] => {
   }
 };
 
-/**
- * 取本地与在线来源中最常播放的歌手
- * @param limit - 取前 N 条
- * @returns 歌手播放排行
- */
 export const getTopArtists = (limit: number): TopArtist[] => {
   try {
     const rows = getDb()

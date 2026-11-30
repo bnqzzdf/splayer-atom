@@ -90,7 +90,7 @@ const tabs = computed(() => [
     width="540px"
   >
     <STabs v-model="tab" :tabs="tabs" type="segment" animated>
-      <!-- 关键词 -->
+
       <template #keywords>
         <div class="flex flex-col gap-3 pt-3">
           <p class="text-sm text-on-surface-variant/70">
@@ -125,7 +125,7 @@ const tabs = computed(() => [
         </div>
       </template>
 
-      <!-- 正则 -->
+
       <template #regexes>
         <div class="flex flex-col gap-3 pt-3">
           <p class="text-sm text-on-surface-variant/70">

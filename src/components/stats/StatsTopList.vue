@@ -10,19 +10,12 @@ import IconLucideMusic from "~icons/lucide/music";
 import IconLucideDisc3 from "~icons/lucide/disc-3";
 import IconLucideUser from "~icons/lucide/user";
 
-/** 榜单卡片内的排行项 */
 interface RankItem {
-  /** 封面 */
   cover?: string;
-  /** 标题 */
   title: string;
-  /** 辅助信息 */
   subtitle?: string;
-  /** 累计播放次数 */
   plays: number;
-  /** 代表曲目 */
   track: Track;
-  /** 在线平台歌手 ID */
   artistId?: string;
 }
 
@@ -36,20 +29,15 @@ interface RankSection {
 }
 
 const props = defineProps<{
-  /** 最常听的歌曲 */
   songs: TopTrack[];
-  /** 最常听的专辑 */
   albums: TopAlbum[];
-  /** 最常听的歌手 */
   artists: TopArtist[];
-  /** 数据是否仍在加载 */
   loading: boolean;
 }>();
 
 const { t, locale } = useI18n();
 const libraryStore = useLibraryStore();
 
-/** 歌曲榜：保留 track 供点击播放 */
 const songItems = computed<RankItem[]>(() =>
   props.songs.map((item) => ({
     cover: item.track.cover,
@@ -60,7 +48,6 @@ const songItems = computed<RankItem[]>(() =>
   })),
 );
 
-/** 专辑榜 */
 const albumItems = computed<RankItem[]>(() =>
   props.albums.map((item) => ({
     cover: item.track.album?.cover ?? item.track.cover,
@@ -71,7 +58,6 @@ const albumItems = computed<RankItem[]>(() =>
   })),
 );
 
-/** 歌手榜 */
 const artistItems = computed<RankItem[]>(() =>
   props.artists.map((item) => ({
     cover:
@@ -85,7 +71,6 @@ const artistItems = computed<RankItem[]>(() =>
   })),
 );
 
-/** 三类榜单配置 */
 const sections = computed<RankSection[]>(() => [
   {
     id: "songs",
@@ -121,17 +106,8 @@ const sections = computed<RankSection[]>(() => [
   },
 ]);
 
-/**
- * 紧凑播放次数数字
- * @param plays - 累计播放次数
- * @returns 如 `1.2万`
- */
 const playCountText = (plays: number): string => formatCompact(plays, locale.value);
 
-/**
- * 立即播放榜单歌曲
- * @param track - 曲目
- */
 const playSong = (track: Track): void => {
   void player.playNow(track);
 };

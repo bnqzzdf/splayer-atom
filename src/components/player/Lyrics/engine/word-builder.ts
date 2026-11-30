@@ -1,48 +1,29 @@
-/**
- * 歌词渲染引擎 — 单词 span 构建与掩码测量
- */
 
 import { chunkAndSplitLyricWords } from "../utils/split-words";
 import type { LyricLine, LyricWord } from "@shared/types/lyrics";
 import { needsSpaceBetween } from "../utils/split-words";
 import { shouldChunkEmphasize } from "./emphasize";
 
-/** 单个歌词单词的 DOM 元素与测量数据 */
 export interface WordMeasurement {
-  /** 对应的 span 元素 */
   element: HTMLSpanElement;
-  /** 歌词单词数据 */
   word: LyricWord;
-  /** 元素宽度（px） */
   width: number;
-  /** 渐变区域宽度（px） */
   fadeWidth: number;
 }
 
-/** 描述一个需要动画的单词（用于懒创建动画） */
 export interface WordAnimTarget {
-  /** 应用 float 动画的元素 */
   element: HTMLElement;
-  /** 时间数据 */
   word: LyricWord;
-  /** 是否为强调词 */
   isEmphasize: boolean;
-  /** 强调词的字符级 span（非强调词为空数组） */
   charElements: HTMLElement[];
-  /** 是否为行末单词 */
   isLastWord: boolean;
 }
 
-/** buildWordSpans 的返回结果 */
 export interface BuildResult {
   measurements: WordMeasurement[];
-  /** 懒创建动画所需的目标描述 */
   animTargets: WordAnimTarget[];
 }
 
-/**
- * 构建单词 span 元素并添加到主容器（纯 DOM 构建，不创建动画）
- */
 export const buildWordSpans = (
   words: LyricWord[],
   mainDiv: HTMLDivElement,
@@ -101,7 +82,6 @@ export const buildWordSpans = (
     return { measurements, animTargets };
   }
 
-  // 正常路径
   let previousText = "";
 
   for (const chunk of chunks) {
@@ -181,9 +161,6 @@ export const buildWordSpans = (
   return { measurements, animTargets };
 };
 
-/**
- * 构建强调单词 chunk（纯 DOM，不创建动画）
- */
 function buildEmphasizedChunk(
   atoms: LyricWord[],
   mainDiv: HTMLDivElement,
@@ -220,21 +197,13 @@ function buildEmphasizedChunk(
   });
 }
 
-/**
- * 测量所有单词的宽度并设置 CSS 掩码
- *
- * 采用读写分离策略：第一遍批量读取所有 DOM 尺寸（触发一次回流），
- * 第二遍批量写入所有 CSS mask 样式（零回流），避免逐词读写交替导致的 N 次强制回流。
- */
 export const measureAndApplyWordMasks = (
   wordMeasurements: WordMeasurement[][],
   fadeRatio: number,
   lines?: LyricLine[],
 ) => {
-  // 临时存储每个 measurement 的 padding，供第二遍使用
   const paddings: number[][] = new Array(wordMeasurements.length);
 
-  // ===== 第一遍：批量读取 DOM 尺寸（一次回流） =====
   for (let i = 0; i < wordMeasurements.length; i++) {
     const lineMeasurements = wordMeasurements[i];
     if (!lineMeasurements) {
@@ -254,7 +223,6 @@ export const measureAndApplyWordMasks = (
     }
   }
 
-  // ===== 第二遍：批量写入 CSS mask 样式（零回流） =====
   for (let i = 0; i < wordMeasurements.length; i++) {
     const lineMeasurements = wordMeasurements[i];
     const lineStart = lines?.[i]?.startTime ?? 0;
@@ -273,7 +241,6 @@ export const measureAndApplyWordMasks = (
       const wordData = measurement.word;
       const totalMaskWidth = elementWidth + gradientWidth;
       const wordDuration = Math.abs(wordData.endTime - wordData.startTime) || 1;
-      // preRoll：在 startTime 之前提前开始扫动，让相邻词亮区衔接而非硬切
       const preRoll = Math.min(80, wordDuration * 0.3);
       const adjustedStart = Math.max(lineStart, wordData.startTime - preRoll);
       const adjustedDuration = Math.max(1, wordData.endTime - adjustedStart);

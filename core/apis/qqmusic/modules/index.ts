@@ -1,6 +1,3 @@
-/**
- * QM 模块注册表
- */
 
 import type { QMModule } from "../core/types";
 

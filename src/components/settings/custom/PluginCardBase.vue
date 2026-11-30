@@ -15,7 +15,7 @@ defineProps<{ name: string; description?: string; author?: string; clickable?: b
       <slot name="title-end" />
     </div>
 
-    <!-- 简介 -->
+
     <p
       v-if="description"
       class="m-0 text-xs leading-relaxed text-on-surface-variant/70 line-clamp-2"
@@ -23,7 +23,7 @@ defineProps<{ name: string; description?: string; author?: string; clickable?: b
       {{ description }}
     </p>
 
-    <!-- 作者 + 附加标签 -->
+
     <div
       v-if="author || $slots.tags"
       class="flex items-center gap-2.5 flex-wrap text-xs text-on-surface-variant/60"
@@ -35,10 +35,10 @@ defineProps<{ name: string; description?: string; author?: string; clickable?: b
       <slot name="tags" />
     </div>
 
-    <!-- 额外内容 -->
+
     <slot name="extra" />
 
-    <!-- 底部操作 -->
+
     <div class="mt-auto pt-1.5"><slot name="actions" /></div>
   </div>
 </template>

@@ -51,8 +51,6 @@ export const isNearUpnpEnd = (positionMs: number, durationMs: number): boolean =
   return positionMs >= Math.max(0, durationMs - tolerance);
 };
 
-// 部分 Renderer（如 DirettaRenderer syncBuffer）在单曲播完后仍维持 PLAYING，
-// 需结合曲尾位置停滞或曲尾后 RelTime 归零判定自然播完。
 export const advanceUpnpEndTracker = (
   tracker: UpnpEndTracker,
   sample: {
@@ -218,7 +216,6 @@ const startPolling = (): void => {
   pollTimer.unref();
 };
 
-/** 扫描当前 UPnP Renderer 并投影成现有 AudioDevice。 */
 export const scanUpnpDevices = async (): Promise<AudioDevice[]> => {
   const found = await scanUpnpRenderers();
   for (const renderer of found) descriptors.set(renderer.id, renderer);
@@ -229,7 +226,6 @@ export const scanUpnpDevices = async (): Promise<AudioDevice[]> => {
   }));
 };
 
-/** 只记录 Core 已选择的 UPnP identity；descriptor 可在真正播放前懒发现。 */
 export const selectUpnpOutput = (deviceId: string): void => {
   if (!deviceId.startsWith("upnp:")) throw new Error(`非法 UPnP output id: ${deviceId}`);
   selectedId = deviceId;
@@ -238,21 +234,18 @@ export const selectUpnpOutput = (deviceId: string): void => {
 
 export const getSelectedUpnpOutput = (): string | null => selectedId;
 
-/** 只验证目标 Renderer 当前可发现，不改变持久化选择。 */
 export const prepareUpnpOutput = async (deviceId: string): Promise<void> => {
   if (!deviceId.startsWith("upnp:")) throw new Error(`非法 UPnP output id: ${deviceId}`);
   if (!descriptors.has(deviceId)) await scanUpnpDevices();
   if (!descriptors.has(deviceId)) throw new Error(`UPnP Renderer 不可用: ${deviceId}`);
 };
 
-/** Core session 订阅当前 UPnP 执行观察；只允许一个权威消费者。 */
 export const setUpnpOutputObserver = (
   listener: ((observation: UpnpOutputObservation) => void) | null,
 ): void => {
   observer = listener;
 };
 
-/** 为当前 Renderer 设置一个已经准备好的本地媒体文件。 */
 export const loadUpnpFile = async (options: UpnpLoadOptions): Promise<void> => {
   const nextGeneration = ++generation;
   ++positionEpoch;
@@ -384,7 +377,6 @@ export const getCachedUpnpRenderers = (): Array<{
     hasConnectionManager: Boolean(renderer.connectionManager),
   }));
 
-/** 释放 UPnP 执行态，不影响 Core 持久化的 output preference。 */
 export const releaseUpnpOutput = async (): Promise<void> => {
   ++generation;
   ++positionEpoch;

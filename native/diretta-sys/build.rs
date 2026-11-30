@@ -64,8 +64,6 @@ fn main() {
         .expect("libstdc++.a path does not have a parent directory");
     bridge.compile("atom_diretta_bridge");
 
-    // glibc < 2.38 兼容层：ACQUA 预编译库引用了 C23 的 __isoc23_strtol/strtoll。
-    // 在 glibc >= 2.38 平台上本文件条件编译为空，不会引入任何符号。
     cc::Build::new()
         .file("src/glibc_compat.c")
         .flag_if_supported("-fPIC")

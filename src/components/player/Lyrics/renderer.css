@@ -17,7 +17,6 @@
   padding-right: var(--lp-padding-x, 1em);
 }
 
-/* ---- 歌词行 ---- */
 
 .lp-line {
   position: absolute;
@@ -42,7 +41,6 @@
     color: var(--lp-duet-color, var(--lp-color, #fff));
   }
 
-  /* 背景行（和声） */
   &.bg {
     font-size: var(--lp-bg-font-size, 0.75em);
     padding-left: calc(1em / 0.75);
@@ -58,14 +56,12 @@
   }
 }
 
-/* ---- 内容包裹层（主歌词 + 副歌词） ---- */
 
 .lp-content {
   position: relative;
   width: fit-content;
   max-width: 100%;
 
-  /* 悬停背景层 */
   &::before {
     content: "";
     position: absolute;
@@ -93,7 +89,6 @@
   margin-left: auto;
 }
 
-/* ---- 对唱左右分栏 ---- */
 
 .lp-has-duet {
   --lp-duet-indent: 15%;
@@ -115,8 +110,8 @@
 
 .lp-credit {
   opacity: var(--lp-credit-opacity, 0.3);
-  pointer-events: auto !important; /* 启用交互并阻止点击穿透到下方的普通歌词行上 */
-  z-index: 10 !important; /* 提升层级，防止被普通歌词行（尤其是最后一行）遮挡和阻断点击 */
+  pointer-events: auto !important;
+  z-index: 10 !important;
   background: none !important;
   background-color: transparent !important;
   box-shadow: none !important;
@@ -137,7 +132,6 @@
   display: none;
 }
 
-/* ---- 主文本 ---- */
 
 .lp-main {
   position: relative;
@@ -153,12 +147,10 @@
     vertical-align: bottom;
   }
 
-  /* 强调单词包裹层（逐字符拆分的容器） */
   & > span.lp-emp-wrapper {
     display: inline-block;
     white-space: pre;
     vertical-align: bottom;
-    /* 为缩放/辉光溢出预留空间，负 margin 抵消布局影响 */
     padding: 1em;
     margin: -1em;
 
@@ -186,7 +178,6 @@
   font-family: var(--lyric-font-latin, inherit);
 }
 
-/* ---- 副文本（翻译/音译） ---- */
 
 .lp-sub {
   font-size: var(--lp-sub-font-size, max(0.5em, 10px));
@@ -195,7 +186,6 @@
   color: var(--lp-sub-color, inherit);
 }
 
-/* ---- 间奏圆点 ---- */
 
 .lp-dots {
   position: absolute;

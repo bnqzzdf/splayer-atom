@@ -1,6 +1,3 @@
-//! 集成测试：扫描器核心 API
-//!
-//! 这些测试验证 NAPI wrapper 跨 crate 使用扫描器时的公共接口。
 
 use std::fs;
 use std::path::PathBuf;
@@ -9,7 +6,6 @@ use std::sync::{Arc, Mutex};
 
 use audio_engine_core::scanner::{FileRecord, ScanEvent, ScannedTrack};
 
-/// 收集 scan_directories 回调事件的辅助结构
 #[derive(Default)]
 struct EventSink(Arc<Mutex<Vec<ScanEvent>>>);
 
@@ -19,7 +15,6 @@ impl EventSink {
     }
 }
 
-/// 创建一个唯一的空目录（测试结束后清理）
 fn unique_temp_dir(name: &str) -> PathBuf {
     let dir =
         std::env::temp_dir().join(format!("audio-engine-core-{}-{}", name, std::process::id()));
@@ -276,7 +271,6 @@ fn scan_cancelled_during_walk_phase_stops_early() {
 
     let _ = fs::remove_dir_all(&dir);
 
-    // 取消发生在文件收集阶段，直接返回且不发任何事件
     assert!(sink.take_events().is_empty());
 }
 

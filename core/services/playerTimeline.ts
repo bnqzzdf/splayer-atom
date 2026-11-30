@@ -13,13 +13,6 @@ export interface DirectCueSegment {
   endFrame75?: number;
 }
 
-/**
- * 从 canonical Track 取得 Direct 使用的 CUE 75fps segment。
- *
- * 不允许从毫秒字段反推 start/end：旧持久化队列必须先回到 library canonical Track
- * 补齐 cueStartFrame75/cueEndFrame75。否则最后一轨的 cueEndMs（物理 EOF）无法与
- * “下一条 INDEX 01”可靠区分，Direct 不能据此做精确裁切。
- */
 export const directCueSegmentFromTrack = (
   track: Track | null | undefined,
 ): DirectCueSegment | null => {

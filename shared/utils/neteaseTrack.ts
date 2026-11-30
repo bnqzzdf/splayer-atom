@@ -18,7 +18,6 @@ interface NeteaseTrackQuality {
   sr: number;
 }
 
-/** Renderer 与 Core 都可消费的网易歌曲最小结构。 */
 export interface NeteaseTrackSource {
   id: number | string;
   name: string;
@@ -35,9 +34,7 @@ export interface NeteaseTrackSource {
   l?: NeteaseTrackQuality | null;
   sq?: NeteaseTrackQuality | null;
   hr?: NeteaseTrackQuality | null;
-  /** 碟内序号 */
   no?: number;
-  /** CD 编号 */
   cd?: string;
   fee?: TrackFee;
   pc?: unknown;
@@ -79,7 +76,6 @@ const pickQuality = (song: NeteaseTrackSource): AudioQuality | undefined => {
   };
 };
 
-/** 网易歌曲原始对象 → canonical Track；Core/Control 共用同一映射。 */
 export const neteaseSongToTrack = (song: NeteaseTrackSource): Track => {
   const album = song.al ?? song.album;
   const artists = song.ar ?? song.artists ?? [];

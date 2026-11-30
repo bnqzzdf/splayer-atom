@@ -1,6 +1,5 @@
 import type { SystemConfig } from "@shared/types/settings";
 
-/** 生成 dot path 联合类型 */
 export type DotPath<T, Prefix extends string = ""> = T extends object
   ? {
       [K in keyof T & string]: T[K] extends object
@@ -11,7 +10,6 @@ export type DotPath<T, Prefix extends string = ""> = T extends object
     }[keyof T & string]
   : never;
 
-/** 根据 dot path 推断值类型 */
 export type PathValue<T, P extends string> = P extends `${infer K}.${infer Rest}`
   ? K extends keyof T
     ? PathValue<T[K], Rest>

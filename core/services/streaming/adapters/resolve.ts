@@ -17,10 +17,6 @@ const MAX_SESSION_COUNT = 16;
 const sessionCache = new Map<string, StreamingAuthSession>();
 const pendingLogins = new Map<string, Promise<StreamingAuthSession>>();
 
-/**
- * 清除指定服务器的主进程登录会话
- * @param serverId - 服务器 ID
- */
 export const invalidateStreamingSession = (serverId: string): void => {
   sessionCache.delete(serverId);
   pendingLogins.delete(serverId);
@@ -31,11 +27,6 @@ export interface ResolvedStreamingAdapter {
   adapter: StreamingAdapter;
 }
 
-/**
- * 保存有界主进程登录会话
- * @param serverId - 服务器 ID
- * @param session - 登录会话
- */
 const cacheSession = (serverId: string, session: StreamingAuthSession): void => {
   sessionCache.delete(serverId);
   sessionCache.set(serverId, session);
@@ -45,11 +36,6 @@ const cacheSession = (serverId: string, session: StreamingAuthSession): void => 
   }
 };
 
-/**
- * 获取或创建 Jellyfin/Emby 主进程登录会话
- * @param config - 主进程服务器配置
- * @returns 可复用的登录会话
- */
 const getSession = async (config: StreamingRuntimeConfig): Promise<StreamingAuthSession> => {
   const cached = sessionCache.get(config.id);
   if (cached) {
@@ -72,11 +58,6 @@ const getSession = async (config: StreamingRuntimeConfig): Promise<StreamingAuth
   }
 };
 
-/**
- * 解析协议适配器，并为 Jellyfin/Emby 建立主进程会话
- * @param config - 带明文凭据的主进程配置
- * @returns 可直接发起请求的配置和适配器
- */
 export const resolveStreamingAdapter = async (
   config: StreamingRuntimeConfig,
 ): Promise<ResolvedStreamingAdapter> => {

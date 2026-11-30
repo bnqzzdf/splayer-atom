@@ -10,7 +10,6 @@ const json = (body: unknown): RequestInit => ({
   body: JSON.stringify(body),
 });
 
-/** Atom 正式 Provider Core Domain client；QQ/酷狗兼容调用不进入这里。 */
 export const providerClient = {
   call: (
     platform: ManagedProviderPlatform,

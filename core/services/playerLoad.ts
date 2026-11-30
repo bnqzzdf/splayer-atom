@@ -34,13 +34,10 @@ import { isLocalDirectOutputWithMode } from "@main/services/alsaPlaybackMode";
 import type { AlsaPlaybackMode } from "@shared/types/settings";
 import { projectNativeEffectiveControls } from "@main/services/playerOutputStatus";
 
-/** 每次音源加载自增，用于丢弃过期远端封面。 */
 let loadSeq = 0;
 
-/** 声明一次新的播放音源 generation。 */
 export const nextPlayerLoadSeq = (): number => ++loadSeq;
 
-/** 判断异步结果是否仍属于当前播放 generation。 */
 export const isCurrentPlayerLoadSeq = (seq: number): boolean => seq === loadSeq;
 
 export const trackDetailFromNativeMetadata = (meta: JsMusicMetadata) => ({
@@ -58,7 +55,6 @@ export const trackDetailFromNativeMetadata = (meta: JsMusicMetadata) => ({
   })),
 });
 
-/** 把 native 本地 metadata 投影为可补齐轻量 Track 的展示字段，不建立新的 library authority。 */
 export const localMediaInfoFromNativeMetadata = (
   meta: JsMusicMetadata,
   quality: AudioQuality,
@@ -71,7 +67,6 @@ export const localMediaInfoFromNativeMetadata = (
   quality,
 });
 
-/** 判断原生错误是否为设备错误。 */
 const isNativeDeviceError = (error: unknown): boolean => String(error).includes("[Device]");
 const isNativeSourceNotFoundError = (error: unknown): boolean =>
   String(error).includes("[SourceNotFound]");
@@ -79,19 +74,11 @@ const isNativeNetworkError = (error: unknown): boolean =>
   String(error).includes("[NetworkUnreachable]");
 const isNativeCancelledError = (error: unknown): boolean => String(error).includes("[Cancelled]");
 
-/**
- * 原生报「当前输出不接受该音源格式」。
- *
- * 典型是 Diretta 的 PCM wire format 无法由 Target 接收：音源本身拿到了，
- * 是输出侧拒绝。这类失败与网络无关，必须与 NETWORK_ERROR 区分开——
- * 否则用户会照着「请检查网络」去查一个根本不存在的网络问题。
- */
 const isNativeOutputFormatError = (error: unknown): boolean =>
   /strict Source Direct|只接受 lossless integer PCM|Diretta Source Direct 需要可输出的 integer PCM|PCM wire format 与当前 Diretta connection 不一致/i.test(
     String(error),
   );
 
-/** 根据原生错误特征和音源类型分类。 */
 const classifyLoadError = (error: unknown, source: string): ErrorCode => {
   const msg = error instanceof Error ? error.message : String(error);
   if (isNativeCancelledError(error)) return ErrorCode.LOAD_SUPERSEDED;
@@ -99,24 +86,13 @@ const classifyLoadError = (error: unknown, source: string): ErrorCode => {
     return ErrorCode.DEVICE_NOT_FOUND;
   }
   if (isNativeSourceNotFoundError(error)) return ErrorCode.FILE_NOT_FOUND;
-  // 输出格式约束要排在「http 源就算网络错误」之前：
-  // 原来只要 source 是 http(s)，任何加载失败都被判成 NETWORK_ERROR，
-  // 于是 Qobuz/TIDAL 的格式与权益问题全都显示成「请检查网络」。
   if (isNativeOutputFormatError(error)) return ErrorCode.OUTPUT_FORMAT_UNSUPPORTED;
   if (isNativeNetworkError(error) || /^https?:\/\//i.test(source)) return ErrorCode.NETWORK_ERROR;
   return ErrorCode.FILE_DECODE_ERROR;
 };
 
-/**
- * 通过 Core 播放链加载音源。
- * @param source - 本地路径或已解析音源
- * @param options - 播放选项与权威 Track 元数据
- * @returns 与原 player:load 完全相同的响应
- */
 interface PlayerLoadRuntimeOptions {
-  /** 同一 canonical Track 的基础设施 reload 不重建 ListenBrainz listen session。 */
   preserveListenBrainzSession?: boolean;
-  /** Direct 首播完成 native load 后，把已经完整物化的本地输入交回 Core session 复用。 */
   onDirectMaterialized?: (sourcePath: string) => void;
 }
 
@@ -154,7 +130,6 @@ export const loadPlayerSource = async (
     publishCoreControlEvent(loadingEvent);
 
     if (directOutput && /^https?:\/\//i.test(source)) {
-      // Native Direct 只接收本地 seekable 输入；远端字节由 Core 原样落盘后再交给 native。
       loadSource = await materializeDirectInput(source);
     }
 

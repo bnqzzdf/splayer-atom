@@ -1,11 +1,6 @@
-/**
- * QM API 通用常量
- */
 
-/** 统一接口入口（移动端 musicu） */
 export const QM_API_URL = "https://u.y.qq.com/cgi-bin/musicu.fcg";
 
-/** 模拟移动端的默认 headers */
 export const QM_HEADERS: Record<string, string> = {
   "Content-Type": "application/json",
   "Accept-Encoding": "gzip",
@@ -13,7 +8,6 @@ export const QM_HEADERS: Record<string, string> = {
   Referer: "https://y.qq.com",
 };
 
-/** 请求体 comm 字段（伪装 Android 客户端） */
 export const getCommonParams = (): Record<string, string | number> => ({
   ct: 11,
   cv: 14090008,
@@ -29,14 +23,11 @@ export const getCommonParams = (): Record<string, string | number> => ({
   uin: "0",
 });
 
-/** Session 缓存时长（毫秒） */
 export const SESSION_TTL = 60 * 60 * 1000;
 
-/** 桌面浏览器 User-Agent（扫码登录与直链解析） */
 export const WEB_UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
-/** QQ 系哈希算法（用于 ptqrtoken 及 g_tk 计算） */
 export const hash33 = (str: string, seed = 0): number => {
   let h = seed;
   for (let i = 0; i < str.length; i++) {
@@ -45,7 +36,6 @@ export const hash33 = (str: string, seed = 0): number => {
   return h & 2147483647;
 };
 
-/** 歌手数组格式化工具：`[{name:'A'},{name:'B'}]` → `A / B` */
 export const formatSingerName = (
   singers: Array<{ name?: string; title?: string }> | undefined,
   key: "name" | "title" = "name",

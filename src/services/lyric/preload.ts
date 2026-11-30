@@ -15,7 +15,6 @@ interface PreloadedLyric {
 
 let preloaded: PreloadedLyric | null = null;
 
-/** 生成歌曲身份键 */
 const buildTrackKey = (track: Track): string =>
   JSON.stringify([
     track.source,
@@ -27,7 +26,6 @@ const buildTrackKey = (track: Track): string =>
     track.artists.map((artist) => artist.name),
   ]);
 
-/** 生成影响歌词解析结果的上下文键 */
 const buildContextKey = (): string => {
   const settings = useSettingsStore();
   const streaming = useStreamingStore();
@@ -51,16 +49,11 @@ const buildContextKey = (): string => {
   ]);
 };
 
-/** 清空下一首歌词预载结果 */
 export const invalidatePreloadedLyric = (): void => {
   if (preloaded) preloaded.controller.cancelled = true;
   preloaded = null;
 };
 
-/**
- * 预载候选歌曲的最终歌词结果
- * @param track - 候选歌曲
- */
 export const preloadLyricForTrack = (track: Track): void => {
   if (track.source === "local") {
     invalidatePreloadedLyric();
@@ -78,11 +71,6 @@ export const preloadLyricForTrack = (track: Track): void => {
   preloaded = { trackKey, contextKey, controller, result };
 };
 
-/**
- * 消费目标歌曲的歌词预载结果
- * @param track - 即将加载的歌曲
- * @returns 命中状态和歌词结果
- */
 export const consumePreloadedLyric = async (track: Track): Promise<PreloadedLyricResult> => {
   const current = preloaded;
   if (

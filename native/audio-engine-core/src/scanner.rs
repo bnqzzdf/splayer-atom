@@ -1,8 +1,3 @@
-//! 批量扫描目录，提取音频元数据，通过回调推送进度和结果。
-//!
-//! 在后台线程中运行，避免阻塞 Node.js 事件循环。
-//! 支持增量扫描：比对文件 mtime/size 跳过未变化的文件。
-//! 使用 FFmpeg 提取元数据，无需额外依赖 lofty。
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -24,22 +19,18 @@ const AUDIO_EXTENSIONS: &[&str] = &[
     "cue",
 ];
 
-/// 每批回调的文件数
 const BATCH_SIZE: usize = 100;
 const SLOW_PROBE_THRESHOLD_MS: u128 = 50;
 const MAX_PROBE_WORKERS: usize = 8;
 
-/// 已有文件记录，用于增量扫描比对
 pub struct FileRecord {
     pub path: String,
     pub mtime: u64,
     pub size: u64,
     pub cover_path: Option<String>,
-    /// 即使 mtime/size 未变化也强制重新 probe（用于旧 SACD 元数据迁移等）。
     pub force_probe: bool,
 }
 
-/// 扫描到的曲目信息
 pub struct ScannedTrack {
     pub path: String,
     pub title: Option<String>,
@@ -61,42 +52,34 @@ pub struct ScannedTrack {
     pub ctime: u64,
 }
 
-/// 扫描事件
 pub enum ScanEvent {
-    /// 进度：已处理一批文件
     Progress {
         scanned: u32,
         total: u32,
         current: Option<String>,
         tracks: Vec<ScannedTrack>,
     },
-    /// 扫描完成
     Done {
         scanned: u32,
         total: u32,
         removed_paths: Vec<String>,
-        /// 遍历时顺带收集到的 CUE 文件路径
         cue_files: Vec<String>,
-        /// 不可达的扫描目录
         unavailable_dirs: Vec<String>,
     },
 }
 
-/// 判断文件是否为音频文件
 fn is_audio_file(path: &Path) -> bool {
     path.extension()
         .and_then(|ext| ext.to_str())
         .is_some_and(|ext| AUDIO_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str()))
 }
 
-/// 判断文件是否为 CUE 分轨描述文件
 fn is_cue_file(path: &Path) -> bool {
     path.extension()
         .and_then(|ext| ext.to_str())
         .is_some_and(|ext| ext.eq_ignore_ascii_case("cue"))
 }
 
-/// 根据本轮可见路径计算已删除文件；遍历不完整的目录必须整体排除
 fn collect_removed_paths<T>(
     existing: &HashMap<&str, T>,
     scanned_paths: &[String],
@@ -115,9 +98,6 @@ fn collect_removed_paths<T>(
         .collect()
 }
 
-/// 使用 ffmpeg_audio 打开音频文件并读取元数据
-///
-/// 新 API 下 AudioReader 不再要求重采样参数，扫库每文件省一次 SwrContext 分配
 pub fn probe_fast(path: &str, cover_cache_dir: Option<&str>) -> Option<ScannedTrack> {
     let directory_cover = cover_cache_dir.and_then(|cache_dir| {
         let source = metadata::find_directory_cover(Path::new(path))?;
@@ -202,8 +182,6 @@ fn probe_fast_with_directory_cover(
     }
 
     if crate::dsd::is_dsd_path(path) {
-        // Native DSD 的格式/时长由专用解析器负责，但标签仍从 FFmpeg 容器 metadata 读取。
-        // 过去这里直接返回导致 DSF/DFF 的 artist/album 丢失，播放时才会被 probeMetadata 补回。
         let dsd_reader = fs::File::open(path)
             .ok()
             .and_then(|file| AudioReader::new(file).ok());
@@ -288,7 +266,6 @@ fn probe_fast_with_directory_cover(
     let stream_info = metadata::extract_stream_info(info);
     let mut codec = info.codec_name.clone().unwrap_or_default();
 
-    // codec 兜底：从扩展名推导
     if codec.is_empty() {
         codec = Path::new(path)
             .extension()
@@ -325,7 +302,7 @@ fn probe_fast_with_directory_cover(
         channels: stream_info.channels,
         bits_per_sample: stream_info.bits_per_sample,
         cover,
-        file_size: 0, // 由调用方填充
+        file_size: 0,
         mtime: 0,
         ctime: 0,
     })
@@ -396,7 +373,6 @@ struct ProbeResult {
     elapsed_ms: u128,
 }
 
-/// 并行执行独立文件的元数据探测，结果仍按收集顺序交给上层，保持进度和数据库写入稳定。
 fn probe_audio_files_parallel(
     files: &[ProbeFile],
     cover_cache_dir: Option<&str>,
@@ -455,7 +431,6 @@ fn probe_audio_files_parallel(
         }
         drop(sender);
 
-        // 正常扫描保持文件收集顺序；只保留尚未形成连续前缀的少量结果，避免整库驻留内存。
         let mut pending = BTreeMap::new();
         let mut next_index = 0;
         for (index, result) in receiver {
@@ -465,16 +440,12 @@ fn probe_audio_files_parallel(
                 next_index += 1;
             }
         }
-        // 取消时某个较早索引可能仍未完成；释放已完成但未形成连续前缀的结果。
         for (_, result) in pending {
             on_result(result);
         }
     });
 }
 
-/// 获取文件时间与大小：
-/// - mtime: 修改时间（Unix ms）
-/// - ctime: 创建时间（Unix ms，若不可用回退为 mtime）
 pub fn file_stat(path: &Path) -> Option<(u64, u64, u64)> {
     let meta = fs::metadata(path).ok()?;
     let mtime = meta
@@ -492,13 +463,6 @@ pub fn file_stat(path: &Path) -> Option<(u64, u64, u64)> {
     Some((mtime, ctime, meta.len()))
 }
 
-/// 批量扫描目录
-///
-/// - `dirs`: 待扫描目录列表
-/// - `cover_cache_dir`: 封面缓存目录
-/// - `incremental_data`: 可选的已有文件记录，用于增量跳过
-/// - `cancel`: 取消标志，外部设置为 true 后扫描会尽快停止
-/// - `callback`: 回调函数，接收 ScanEvent
 pub fn scan_directories(
     dirs: &[String],
     cover_cache_dir: Option<&str>,
@@ -510,7 +474,6 @@ pub fn scan_directories(
     let scan_start = Instant::now();
     info!("开始扫描，目录数: {}", dirs.len());
 
-    // 构建已有文件索引 path → (mtime, size, cover cache path)
     let existing: HashMap<&str, (u64, u64, Option<&str>, bool)> = incremental_data
         .map(|records| {
             records
@@ -525,14 +488,11 @@ pub fn scan_directories(
         })
         .unwrap_or_default();
 
-    // 第一遍：收集所有音频文件路径
     let walk_start = Instant::now();
     let mut audio_files: Vec<ProbeFile> = Vec::new();
     let mut scanned_paths: Vec<String> = Vec::new();
     let mut cue_files: Vec<String> = Vec::new();
-    // 扫描结束即释放；避免同一目录的每首曲目都重复枚举封面文件。
     let mut directory_cover_cache = HashMap::new();
-    // 本轮不可达的目录（NAS 掉线 / 移动硬盘未挂载），其下已有记录不得报告为已删除
     let mut unavailable_dirs: Vec<String> = Vec::new();
 
     for dir in dirs {
@@ -619,7 +579,6 @@ pub fn scan_directories(
                     skip_unchanged && !force_probe && *old_mtime == mtime && *old_size == size
                 })
                 .map(|(_, _, cover, _)| *cover);
-            // 内嵌封面使用稳定路径，缓存被清理后由 Core 按图片请求重建。
             if let Some(cover) = unchanged_cover {
                 if cover_cache_dir.is_none_or(|dir| {
                     cover.is_some_and(|cover| {
@@ -655,7 +614,6 @@ pub fn scan_directories(
         walk_elapsed,
     );
 
-    // 第二遍：并行提取元数据，分批回调
     let parse_start = Instant::now();
     callback(ScanEvent::Progress {
         scanned: 0,
@@ -710,7 +668,6 @@ pub fn scan_directories(
 
         scanned += 1;
 
-        // 达到批次大小或最后一个文件，推送进度
         if batch.len() >= BATCH_SIZE || scanned == total {
             callback(ScanEvent::Progress {
                 scanned,
@@ -733,8 +690,6 @@ pub fn scan_directories(
         return;
     }
 
-    // 计算已删除的文件（在 existing 中但不在 scanned_paths 中）
-    // 不可达目录下的记录排除在外：目录只是暂时离线，报告删除会导致一次扫描清空曲库
     let removed_paths = collect_removed_paths(&existing, &scanned_paths, &unavailable_dirs);
 
     if !removed_paths.is_empty() {
@@ -769,7 +724,6 @@ pub fn scan_directories(
     });
 }
 
-/// 解析单个 SACD ISO 镜像文件并展开为全部音轨列表
 pub fn probe_sacd_tracks(iso_path: &str) -> Vec<ScannedTrack> {
     let (mtime, ctime, file_size) = file_stat(Path::new(iso_path)).unwrap_or((0, 0, 0));
     let Ok(mut reader) = crate::sacd::IsoReader::open(iso_path) else {

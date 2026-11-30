@@ -59,7 +59,6 @@ test("Core capability reports actual Diretta native metadata instead of a hard-c
     assert.equal(info.capabilities.download, true);
     assert.equal(info.capabilities.diretta, true);
     assert.equal(info.capabilities.remoteOutput, false);
-    // 能力位必须与 MANAGED_PROVIDER_PLATFORMS 完全对齐，不能再出现漏声明的平台。
     for (const platform of MANAGED_PROVIDER_PLATFORMS) {
       assert.equal(info.capabilities[platform], true, `${platform} capability 缺失`);
     }

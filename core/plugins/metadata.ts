@@ -1,8 +1,3 @@
-/**
- * 插件元数据兜底编排
- * 内置平台拿不到歌词/封面时，由此向声明了 musicLyric/musicPic 的插件源兜底：
- * 先 musicSearch 出候选，复用 pickBestCandidate（时长硬门槛）匹配，再 musicLyric/musicPic 取数据
- */
 
 import type { Track } from "@shared/types/player";
 import type {
@@ -17,18 +12,12 @@ import { callMusicLyric, callMusicPic, callMusicSearch } from "./router";
 import { pickBestCandidate, type LyricCandidate } from "@main/apis/common/lyric/utils";
 import { pluginLog } from "@main/utils/logger";
 
-/** 在线平台 source → 插件源 key；与 audioSource 的映射保持一致 */
 const PLATFORM_TO_PLUGIN_SOURCE: Record<string, string> = {
   netease: "wy",
   qqmusic: "tx",
   kugou: "kg",
 };
 
-/**
- * 在某插件源里定位与 track 对应的曲目
- * 同源（track 平台映射后 == source）直接用 track.id 省一次搜索；否则 musicSearch + 时长门槛打分
- * @returns 匹配中的候选（含源内 id），无命中返回 null
- */
 const findMatch = async (
   rt: PluginRuntime,
   source: string,
@@ -58,11 +47,6 @@ const findMatch = async (
   return pickBestCandidate(candidates, track)?.extra ?? null;
 };
 
-/**
- * 经某插件源兜底取歌词
- * @param args - pluginId / source / track
- * @returns 命中的歌词；无匹配 / 无歌词 / 出错均返回 null（调用方据此尝试下一个源）
- */
 export const matchLyric = async (args: PluginMatchLyricArgs): Promise<MusicLyricRes | null> => {
   const rt = pluginRegistry.getRuntime(args.pluginId);
   if (!rt || rt.status.state !== "ready") return null;
@@ -77,11 +61,6 @@ export const matchLyric = async (args: PluginMatchLyricArgs): Promise<MusicLyric
   }
 };
 
-/**
- * 经某插件源兜底取封面
- * @param args - pluginId / source / track
- * @returns 命中的封面；无匹配 / 无封面 / 出错均返回 null（调用方据此尝试下一个源）
- */
 export const matchCover = async (args: PluginMatchCoverArgs): Promise<MusicPicRes | null> => {
   const rt = pluginRegistry.getRuntime(args.pluginId);
   if (!rt || rt.status.state !== "ready") return null;

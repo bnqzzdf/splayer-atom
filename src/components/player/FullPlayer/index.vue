@@ -42,34 +42,28 @@ const lyricRef = ref<InstanceType<typeof Lyrics> | InstanceType<typeof AMLLLyric
 const lyricMounted = ref(false);
 const initialLyricTimeMs = ref(0);
 
-/** 加载中的歌曲使用队列当前项兜底，避免全屏播放器出现空白。 */
 const displayTrack = computed(() => media.track ?? status.currentTrack);
 const hasLyric = computed(() => media.parsedLyric.length > 0 || media.lyricLoading);
 const hasTrack = computed(() => !!displayTrack.value);
 
-/** 精确播放时间（毫秒） */
 const { start: startTick, stop: stopTick } = usePlaybackTime((currentMs) => {
   lyricRef.value?.setCurrentTime(currentMs + status.lyricOffsetMs, player.isSeeking());
 });
 
-/** 展开后 */
 const onAfterEnter = () => {
   initialLyricTimeMs.value = getCurrentTime() + status.lyricOffsetMs;
   lyricMounted.value = true;
 };
 
-/** 收起前 */
 const onBeforeLeave = () => {
   lyricRef.value?.freeze();
   stopTick();
 };
 
-/** 收起后 */
 const onAfterLeave = () => {
   lyricMounted.value = false;
 };
 
-// 手机端打开全屏播放器时，默认展示封面而不是歌词
 watch(
   () => status.isPlayerExpanded,
   (open) => {
@@ -80,20 +74,17 @@ watch(
   { immediate: true },
 );
 
-// 重新挂载时，刷新初始时间
 watch(hasLyric, (value) => {
   if (value && lyricMounted.value) {
     initialLyricTimeMs.value = getCurrentTime() + (status.lyricOffsetMs || 0);
   }
 });
 
-// 歌词变化时先推送精确时间
 watch(
   () => media.parsedLyric,
   () => lyricRef.value?.setCurrentTime(getCurrentTime() + (status.lyricOffsetMs || 0)),
 );
 
-// 切换歌词引擎时，重新计算初始并推送时间
 watch(
   () => settings.lyric.engine,
   () => {
@@ -114,7 +105,6 @@ const coverCentered = computed(() => {
   return !showLyric.value || (settings.player.autoCenterCover && !hasLyric.value);
 });
 
-/** 移动端是否处于歌词展示模式：需同时满足移动端、未打开播放列表、用户开启歌词且当前歌曲存在歌词 */
 const mobileLyricActive = computed(
   () => compactPlayer.value && !status.fullQueueOpen && showLyric.value && hasLyric.value,
 );
@@ -293,9 +283,9 @@ const showComments = (): void => {
         @mouseleave="onPlayerMouseLeave"
         @pointerdown.passive="wake"
       >
-        <!-- 背景 -->
+
         <PlayerBackground />
-        <!-- 全屏封面 -->
+
         <div
           v-if="fullscreenCover"
           class="absolute"
@@ -310,7 +300,7 @@ const showComments = (): void => {
         >
           <PlayerCover fullscreen :fade-down="portraitFullscreenCover" />
         </div>
-        <!-- 顶/底栏渐变遮罩（全屏封面模式） -->
+
         <div
           v-if="fullscreenCover"
           class="cover-mask-top absolute top-0 inset-x-0 h-20 z-5 pointer-events-none transition-opacity duration-400"
@@ -321,7 +311,7 @@ const showComments = (): void => {
           class="cover-mask-bottom absolute bottom-0 inset-x-0 h-48 z-5 pointer-events-none transition-opacity duration-400"
           :class="immersive ? 'opacity-0' : 'opacity-100'"
         />
-        <!-- 顶栏 -->
+
         <div
           class="absolute top-0 inset-x-0 h-14 z-10 app-drag-region transition-opacity duration-400 flex items-center justify-between px-3 pt-[env(safe-area-inset-top,0px)]"
           :class="immersive ? 'opacity-0 pointer-events-none' : 'opacity-100'"
@@ -329,7 +319,7 @@ const showComments = (): void => {
           @mouseleave="onBarLeave"
         >
           <div class="app-no-drag flex items-center gap-2">
-            <!-- 手机下常显收起按钮 -->
+
             <SButton
               type="cover"
               variant="ghost"
@@ -381,7 +371,7 @@ const showComments = (): void => {
             <WindowControls cover />
           </div>
         </div>
-        <!-- 主区域 -->
+
         <div
           class="absolute top-14 inset-x-0 overflow-hidden"
           :class="
@@ -393,7 +383,7 @@ const showComments = (): void => {
           "
           @mousemove="onMainMove"
         >
-          <!-- 封面与歌曲信息 -->
+
           <div
             v-if="!fullscreenCover"
             class="absolute inset-y-0 left-0 flex items-center justify-center transition-all duration-600 ease-[cubic-bezier(0.4,0,0.2,1)] [-webkit-tap-highlight-color:transparent]"
@@ -411,7 +401,7 @@ const showComments = (): void => {
             }"
             @click="onCoverContainerClick"
           >
-            <!-- 移动端纵向紧凑视图 -->
+
             <div
               v-if="compactPlayer"
               class="relative flex flex-col items-center text-center w-full max-w-[85vw] max-h-full overflow-y-auto min-w-0 transition-transform duration-300"
@@ -433,7 +423,7 @@ const showComments = (): void => {
               </Transition>
             </div>
 
-            <!-- 经典桌面端（大图与绝对定位歌曲信息） -->
+
             <div v-else class="relative w-[clamp(200px,85%,50vh)] -translate-y-[11vh]">
               <Transition name="scale-switch" mode="out-in">
                 <div :key="displayTrack?.id">
@@ -445,7 +435,7 @@ const showComments = (): void => {
               </Transition>
             </div>
           </div>
-          <!-- 歌词容器 -->
+
           <div
             class="group absolute inset-y-0 right-0 px-4 md:pr-20 flex flex-col transition-all duration-600 ease-[cubic-bezier(0.4,0,0.2,1)]"
             :class="[
@@ -457,7 +447,7 @@ const showComments = (): void => {
               width: compactPlayer ? '100%' : `calc(100% - ${coverWidth})`,
             }"
           >
-            <!-- 经典视图预留同样的标题高度，避免切换布局时歌词跳动。 -->
+
             <div
               v-if="lyricAreaVisible && (fullscreenCover || hasLyric)"
               class="shrink-0 pt-2 pb-6 pl-[calc(1em-0.5rem)]"
@@ -466,7 +456,7 @@ const showComments = (): void => {
             >
               <PlayerData align="left" simple />
             </div>
-            <!-- 歌词区域 -->
+
             <div
               class="lyric-area relative flex-1 min-h-0"
               :style="{
@@ -552,10 +542,10 @@ const showComments = (): void => {
                 暂无歌词
               </div>
             </div>
-            <!-- 歌词侧边工具栏 -->
+
             <LyricActions :immersive="immersive" />
           </div>
-          <!-- 播放队列 -->
+
           <div
             class="absolute inset-y-0 right-0 px-2 md:pl-4 md:py-6 flex items-center"
             :class="[
@@ -583,7 +573,7 @@ const showComments = (): void => {
             </Transition>
           </div>
         </div>
-        <!-- 底栏 -->
+
         <div
           class="absolute bottom-0 inset-x-0 z-10 flex items-center justify-between px-3 py-2 transition-opacity duration-400 pb-[env(safe-area-inset-bottom,8px)]"
           :class="[
@@ -605,7 +595,7 @@ const showComments = (): void => {
             </div>
           </div>
 
-          <!-- 桌面左侧操作区 -->
+
           <div
             class="flex-1 min-w-0 items-center justify-start gap-2"
             :class="compactPlayer ? 'hidden' : 'hidden md:flex'"
@@ -677,7 +667,7 @@ const showComments = (): void => {
 
           <PlayerTransport class="w-full md:w-[clamp(320px,35%,480px)]" />
 
-          <!-- 手机下底部工具行：Fav, Comments, Playlist, Download, Toolbar -->
+
           <div
             class="items-center w-full pt-1 border-t border-t-solid border-t-cover/10"
             :class="[
@@ -754,7 +744,7 @@ const showComments = (): void => {
             <Toolbar cover />
           </div>
 
-          <!-- 桌面右侧 Toolbar -->
+
           <div
             class="flex-1 min-w-0 items-center justify-end"
             :class="compactPlayer ? 'hidden' : 'hidden md:flex'"
@@ -782,7 +772,6 @@ const showComments = (): void => {
   );
 }
 
-/* 顶部/底部遮罩：多段非线性 alpha，避免暗色渐变出色阶 */
 .cover-mask-top {
   background-image: linear-gradient(
     to bottom,

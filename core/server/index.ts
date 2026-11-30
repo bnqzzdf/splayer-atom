@@ -1,4 +1,3 @@
-/** Core HTTP + WebSocket + Web Control server. */
 
 import type { Server } from "node:http";
 import os from "node:os";
@@ -41,7 +40,6 @@ const getLanAddress = (): string | null => {
   );
 };
 
-/** 启动 Core Control 与 Web Control 服务。 */
 export const startServer = (): Promise<CoreServerStatus> =>
   new Promise((resolve) => {
     if (activeStatus) {

@@ -1,8 +1,3 @@
-/**
- * 格式化毫秒：< 1 小时输出 m:ss，≥ 1 小时输出 h:mm:ss
- * @param ms 毫秒
- * @returns 格式化后的时间
- */
 export const formatTime = (ms: number): string => {
   const totalSec = Math.floor(ms / 1000);
   const h = Math.floor(totalSec / 3600);
@@ -12,11 +7,6 @@ export const formatTime = (ms: number): string => {
   return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
 };
 
-/**
- * 格式化毫秒为 m:ss.d
- * @param ms 毫秒
- * @returns 格式化后的时间
- */
 export const formatTimeWithDeci = (ms: number): string => {
   const totalDeci = Math.floor(ms / 100);
   const min = Math.floor(totalDeci / 600);
@@ -25,11 +15,6 @@ export const formatTimeWithDeci = (ms: number): string => {
   return `${min}:${sec.toString().padStart(2, "0")}.${deci}`;
 };
 
-/**
- * 格式化日期时间戳
- * @param time 毫秒时间戳
- * @returns 本地化日期文本
- */
 export const formatDate = (time?: number): string => {
   if (!time) return "";
   return new Intl.DateTimeFormat(undefined, {
@@ -39,11 +24,6 @@ export const formatDate = (time?: number): string => {
   }).format(new Date(time));
 };
 
-/**
- * 倒计时格式化（输入秒），自动选择 m:ss 或 h:mm:ss
- * @param totalSec 总秒数
- * @returns 格式化后的时间
- */
 export const formatCountdown = (totalSec: number): string => {
   const safe = Math.max(0, Math.floor(totalSec));
   const h = Math.floor(safe / 3600);
@@ -53,11 +33,6 @@ export const formatCountdown = (totalSec: number): string => {
   return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
 };
 
-/**
- * 毫秒 → 带符号秒数文本
- * 保留最多 1 位小数，去掉尾随 0
- * @param ms 毫秒（正负皆可）
- */
 export const formatSignedSec = (ms: number): string => {
   if (ms === 0) return "0";
   const sec = (ms / 1000).toFixed(1).replace(/\.?0+$/, "");

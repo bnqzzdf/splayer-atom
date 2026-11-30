@@ -9,10 +9,8 @@ const media = useMediaStore();
 const status = useStatusStore();
 const { isPlaying } = storeToRefs(status);
 
-/** 加载中的歌曲使用队列当前项作为封面兜底。 */
 const displayTrack = computed(() => media.track ?? status.currentTrack);
 
-/** 高清封面缓存 */
 const hdCache = shallowRef<{ id: string; data: string } | null>(null);
 
 const coverSrc = computed(() =>

@@ -1,14 +1,3 @@
-/**
- * 歌手全部歌曲（分页）
- *
- * params:
- * - id     歌手 id
- * - order  排序：hot（热门，默认） / time（时间）
- * - limit  返回数量，默认 50
- * - offset 偏移
- *
- * 响应：`{ code, songs: NeteaseSong[], more, total }`
- */
 
 import { createOption } from "../core/option";
 import type { NeteaseModule } from "../core/types";

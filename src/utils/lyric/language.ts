@@ -1,32 +1,15 @@
 import type { LyricLine } from "@shared/types/lyrics";
 
-/** 日语假名：平假名 + 片假名 + 半角假名 + 促音/长音符号 */
 const KANA_RE = /[\p{Script=Hiragana}\p{Script=Katakana}\u30FC\uFF66-\uFF9F]/u;
 
-/** 韩文：谚文音节 + 谚文字母 + 谚文兼容字母 */
 const HANGUL_RE = /[\p{Script=Hangul}\u3130-\u318F]/u;
 
-/** 中日韩统一表意文字（含扩展 A 区） */
 const HAN_RE = /\p{Script=Han}/u;
 
-/** 拉丁字母；数字与标点不能作为英文判断依据 */
 const LATIN_RE = /\p{Script=Latin}/u;
 
-/** 判断是否有实质内容的翻译歌词 */
 const hasTranslation = (line: LyricLine): boolean => line.translatedLyric.trim().length > 0;
 
-/**
- * 为歌词行补充语言信息
- *
- * Han 脚本无法独立区分中日韩；
- * - 同一首歌词出现假名时，通常将纯汉字行视为日语；
- * - 同一首歌词出现谚文时，通常将纯汉字行视为韩语；
- * - CJK 混合启发式规则：若所有包含假名/谚文的行均有翻译，
- *   则认定全为汉字且无翻译的行为中文，以此区分双语混合歌词。
- * - 拉丁文字使用 BCP 47 的 und-Latn，避免误标为英语。
- *
- * @param lines - 已解析的整首歌词
- */
 export const applyLyricLanguages = (lines: LyricLine[]): void => {
   const lineContents = lines.map((line) => line.words.map((word) => word.word).join(""));
 

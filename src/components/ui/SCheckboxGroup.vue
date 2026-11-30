@@ -7,11 +7,8 @@ import {
 } from "./group-context";
 
 export interface SCheckboxGroupProps {
-  /** 组选中值 */
   value?: SCheckboxGroupValue[];
-  /** 组禁用 */
   disabled?: boolean;
-  /** 组内统一尺寸 */
   size?: GroupSize;
 }
 

@@ -33,7 +33,6 @@ import IconLucideChevronDown from "~icons/lucide/chevron-down";
 
 const { t } = useI18n();
 const { copy } = useCopyText();
-/** 当前连接 Core 的 release / protocol 信息。 */
 const coreInfo = shallowRef<CoreInfo | null>(null);
 const logLevel = ref<CoreLogLevelSnapshot | null>(null);
 const switchingLogLevel = ref(false);
@@ -56,7 +55,6 @@ const coreRuntime = (info: CoreInfo): EnvItem => ({
   value: info.runtime?.version ?? info.node,
 });
 
-/** 页面只展示用户识别当前运行环境所需的信息。 */
 const envItems = computed<EnvItem[]>(() => {
   const info = coreInfo.value;
   const commit = info?.commit ?? COMMIT_HASH;
@@ -86,7 +84,6 @@ const envItems = computed<EnvItem[]>(() => {
   ];
 });
 
-/** 完整诊断信息不占用页面空间，仅由复制入口导出。 */
 const diagnosticItems = computed<EnvItem[]>(() => {
   const info = coreInfo.value;
   const commit = info?.commit ?? COMMIT_HASH;
@@ -116,7 +113,6 @@ const diagnosticItems = computed<EnvItem[]>(() => {
   ];
 });
 
-/** 复制环境信息 */
 const handleCopyEnvInfo = (): void => {
   const info = diagnosticItems.value.map((item) => `${item.label}: ${item.value}`).join("\n");
   copy(info);
@@ -176,7 +172,6 @@ interface Dependency {
   url: string;
 }
 
-/** 本项目建立在这些开源项目的工作之上。 */
 const dependencies = computed<Dependency[]>(() => [
   {
     name: "SPlayer-Next",
@@ -195,7 +190,6 @@ const dependencies = computed<Dependency[]>(() => [
   },
 ]);
 
-/** 社区与资讯入口 */
 const community = computed(() => [
   { name: REPO_NAME, url: REPO_URL, icon: IconLucideGithub },
   { name: t("settings.about.officialSite"), url: HOMEPAGE_URL, icon: IconLucideRss },
@@ -204,7 +198,6 @@ const community = computed(() => [
 const developers = ref<Contributor[]>([]);
 const showAllDevelopers = ref(false);
 
-/** 默认仅展示前 6 位，其余折叠 */
 const visibleDevelopers = computed(() =>
   showAllDevelopers.value ? developers.value : developers.value.slice(0, 6),
 );
@@ -227,7 +220,7 @@ onMounted(async () => {
 
 <template>
   <div class="flex flex-col gap-8">
-    <!-- 关于软件 -->
+
     <section>
       <h3 class="flex items-center gap-2 text-lg font-semibold text-on-surface mb-3 px-1">
         <span class="w-0.75 h-4 rounded-full bg-primary" />
@@ -247,7 +240,7 @@ onMounted(async () => {
       </SCard>
     </section>
 
-    <!-- 特别致谢 -->
+
     <section>
       <h3 class="flex items-center gap-2 text-lg font-semibold text-on-surface mb-3 px-1">
         <span class="w-0.75 h-4 rounded-full bg-primary" />
@@ -276,7 +269,7 @@ onMounted(async () => {
       </div>
     </section>
 
-    <!-- 开发人员 -->
+
     <section v-if="developers.length > 0">
       <h3 class="flex items-center gap-2 text-lg font-semibold text-on-surface mb-3 px-1">
         <span class="w-0.75 h-4 rounded-full bg-primary" />
@@ -323,7 +316,7 @@ onMounted(async () => {
       </SButton>
     </section>
 
-    <!-- 社区与资讯 -->
+
     <section>
       <h3 class="flex items-center gap-2 text-lg font-semibold text-on-surface mb-3 px-1">
         <span class="w-0.75 h-4 rounded-full bg-primary" />
@@ -345,7 +338,7 @@ onMounted(async () => {
       </div>
     </section>
 
-    <!-- 环境信息 -->
+
     <section>
       <div class="flex flex-wrap items-center justify-between gap-2 mb-3 px-1">
         <h3 class="flex items-center gap-2 text-lg font-semibold text-on-surface">

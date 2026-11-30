@@ -16,37 +16,26 @@ import { useStatusStore } from "@/stores/status";
 export const useMediaStore = defineStore("media", () => {
   watchLyricPreference();
 
-  /** 当前歌曲轻量信息 */
   const track = shallowRef<Track | null>(null);
 
-  /** 当前播放的来源上下文 */
   const playbackContext = shallowRef<PlaybackContext>();
 
-  /** 当前歌曲详细信息 */
   const detail = shallowRef<TrackDetail | null>(null);
 
-  /** 当前选中的歌词数据 */
   const activeLyric = ref<LyricData>(null);
 
-  /** 当前歌词原始内容 */
   const lyricContent = ref<LyricInput | null>(null);
 
-  /** 歌词是否正在加载 */
   const lyricLoading = ref(false);
 
-  /** 当前歌词行索引，-1 表示无匹配 */
   const lyricIndex = ref(-1);
 
-  /** 当前歌词格式 */
   const lyricFormat = computed((): LyricFormat | null => activeLyric.value?.format ?? null);
 
-  /** 当前歌词解析结果 */
   const parsedLyric = shallowRef<LyricLine[]>([]);
 
-  /** 当前歌词文件制作者列表 */
   const lyricAuthors = ref<string[]>([]);
 
-  /** 歌词源变化时从 Core 读取该来源独立的时间偏移；旧请求不得覆盖新曲/新来源。 */
   let lyricOffsetGeneration = 0;
   const syncLyricOffset = (source: LyricData): void => {
     const generation = ++lyricOffsetGeneration;
@@ -68,34 +57,18 @@ export const useMediaStore = defineStore("media", () => {
       .catch((error) => console.error("[media] lyric offset load failed", error));
   };
 
-  /**
-   * 更新 track
-   * @param newTrack - 新的歌曲信息
-   * @param newDetail - 新的歌曲详细信息；省略则保留现有 detail
-   */
   const setTrack = (newTrack: Track, newDetail?: TrackDetail): void => {
     track.value = newTrack;
     if (newDetail) detail.value = newDetail;
   };
 
-  /**
-   * 更新当前播放的来源上下文
-   * @param context - 播放来源上下文
-   */
   const setPlaybackContext = (context?: PlaybackContext): void => {
     playbackContext.value = context;
   };
 
-  /**
-   * 把 audio-engine 解析出的元数据合并到当前 Track 上
-   * 保留身份字段（id/source/serverId/originalId/platform/path）
-   * 对未设置/空值的展示字段做兜底填充（duration/quality）
-   * streaming 源的 cover/title/artist/album 已经是服务器返回的权威值，绝不被引擎覆盖
-   */
   const enrichTrack = (info: MediaInfo, newDetail?: TrackDetail): void => {
     if (!track.value) return;
     const isStreaming = track.value.source === "streaming";
-    // 标题为文件名去后缀派生（如拖拽播放）时，让位给引擎提取的内嵌标签标题
     const fileName = track.value.path?.split(/[\\/]/).pop() ?? "";
     const stem = fileName.replace(/\.[^.]+$/, "");
     const hasExplicitTitle = !!track.value.title && track.value.title !== stem;
@@ -116,11 +89,6 @@ export const useMediaStore = defineStore("media", () => {
     if (newDetail) detail.value = newDetail;
   };
 
-  /**
-   * 兜底封面：当前 track 无封面时把插件命中的远端 URL 填进去
-   * 同时写 cover 与 coverOriginal，使全屏大图与背景/取色一并补上；已有封面不覆盖
-   * @param url - 封面图片 URL
-   */
   const patchCover = (url: string): void => {
     if (!track.value) return;
     if (track.value.cover && track.value.coverOriginal) return;
@@ -131,7 +99,6 @@ export const useMediaStore = defineStore("media", () => {
     };
   };
 
-  /** 重置歌词状态 */
   const resetLyricState = (): void => {
     activeLyric.value = null;
     lyricContent.value = null;
@@ -143,7 +110,6 @@ export const useMediaStore = defineStore("media", () => {
     useStatusStore().lyricOffsetMs = 0;
   };
 
-  // 监听歌词文本处理设置变化并重新解析当前歌词
   watch(
     () => useSettingsStore().preset.uncensorProfanity,
     () => {
@@ -153,12 +119,6 @@ export const useMediaStore = defineStore("media", () => {
     },
   );
 
-  /**
-   * 原子写入歌词
-   * @param source - 歌词源
-   * @param input - 主歌词 + 可选翻译 / 音译；传 null 即清空
-   * @returns 是否写入了有效歌词；无效候选不会破坏当前歌词
-   */
   const setLyric = (source: LyricData, input: LyricInput | null): boolean => {
     let nextLines: LyricLine[] = [];
     const settings = useSettingsStore();
@@ -169,7 +129,6 @@ export const useMediaStore = defineStore("media", () => {
         });
         nextLines = applyLyricExclude(lines, track.value);
         normalizeLyricLines(nextLines);
-        // Fuck Mode
         if (settings.preset.uncensorProfanity) {
           applyProfanityUncensor(nextLines);
         }
@@ -179,7 +138,6 @@ export const useMediaStore = defineStore("media", () => {
         nextLines = [];
       }
     }
-    // 解析后无有效行视作无歌词
     const hasContent = nextLines.length > 0;
     if (source && input && !hasContent) return false;
     activeLyric.value = hasContent ? source : null;
@@ -193,15 +151,10 @@ export const useMediaStore = defineStore("media", () => {
     return hasContent;
   };
 
-  /**
-   * 根据播放时间更新歌词行索引
-   * @param time - 播放时间
-   */
   const updateLyricIndex = (time: number): void => {
     lyricIndex.value = findLyricIndex(parsedLyric.value, time, lyricIndex.value);
   };
 
-  /** 清空所有状态 */
   const clear = (): void => {
     track.value = null;
     playbackContext.value = undefined;

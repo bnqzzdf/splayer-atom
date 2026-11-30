@@ -130,7 +130,6 @@ const authStatus = async (): Promise<unknown> => {
   return { ...projection, ...remote };
 };
 
-// 先取 token 并立即清本地凭据，远端吊销放后台执行，避免等待锁或 30s 请求阻塞退出。
 const authLogout = async (): Promise<unknown> => {
   const auth = nativeAuth();
   authGeneration++;
@@ -141,9 +140,6 @@ const authLogout = async (): Promise<unknown> => {
   return { status: "success", loggedIn: false };
 };
 
-/**
- * TIDAL Core 入口：Node Core 只持有 session，平台协议全部委托给 Rust streaming-api。
- */
 const callTidalUnlocked = async (
   name: string,
   params: TidalParams,

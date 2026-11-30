@@ -1,20 +1,12 @@
 <script setup lang="ts">
 export interface SDrawerProps {
-  /** 控制打开状态（v-model:open） */
   open?: boolean;
-  /** 是否为模态（显示遮罩、阻止外部交互） */
   modal?: boolean;
-  /** 抽屉方向 */
   side?: "left" | "right";
-  /** 抽屉宽度，支持 CSS 值 */
   width?: string;
-  /** 标题（无障碍必需，不传则视觉隐藏） */
   title?: string;
-  /** 描述文本 */
   description?: string;
-  /** 是否显示关闭按钮 */
   closable?: boolean;
-  /** 封面主题模式 */
   cover?: boolean;
 }
 
@@ -70,13 +62,13 @@ const contentClass = computed(() => {
 
 <template>
   <DialogRoot :open="isOpen" :modal="modal" @update:open="setOpen">
-    <!-- 触发器插槽 -->
+
     <DialogTrigger v-if="$slots.trigger" as-child>
       <slot name="trigger" />
     </DialogTrigger>
 
     <DialogPortal>
-      <!-- 遮罩层 -->
+
       <DialogOverlay
         v-if="modal"
         :class="[
@@ -86,13 +78,13 @@ const contentClass = computed(() => {
         ]"
       />
 
-      <!-- 抽屉面板 -->
+
       <DialogContent :class="contentClass" :style="{ width }">
-        <!-- 无障碍标题（始终存在，视觉隐藏） -->
+
         <DialogTitle class="sr-only">{{ title ?? "抽屉" }}</DialogTitle>
         <DialogDescription class="sr-only">{{ description ?? "" }}</DialogDescription>
 
-        <!-- 头部 -->
+
         <div v-if="$slots.header || title || closable" class="flex items-center shrink-0 px-4 py-3">
           <div class="flex-1 min-w-0">
             <slot name="header">
@@ -114,12 +106,12 @@ const contentClass = computed(() => {
           </DialogClose>
         </div>
 
-        <!-- 内容 -->
+
         <div class="flex-1 overflow-y-auto">
           <slot />
         </div>
 
-        <!-- 底部操作 -->
+
         <div v-if="$slots.footer" class="shrink-0 px-4 py-3 flex items-center justify-end gap-2">
           <slot name="footer" :close="() => setOpen(false)" />
         </div>

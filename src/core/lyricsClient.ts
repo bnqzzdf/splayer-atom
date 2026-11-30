@@ -2,7 +2,6 @@ import type { LyricsApi, LyricMatchResponse, LyricTTMLResponse } from "@shared/t
 import { toServerTrack } from "./controlAssets";
 import { request } from "./controlClient";
 
-/** Web Control 的 Core Lyrics request client。 */
 export const lyricsClient: LyricsApi = {
   matchById: (platform, id) =>
     request<LyricMatchResponse>("/lyrics/match-by-id", {

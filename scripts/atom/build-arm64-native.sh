@@ -1,6 +1,4 @@
 #!/bin/sh
-# 在 aarch64 Linux 构建机上原生编译 arm64 Core native addons。
-# 用法：DIRETTA_SDK_ROOT=/root/DirettaHostSDK_148 sh scripts/atom/build-arm64-native.sh
 set -eu
 
 ROOT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)

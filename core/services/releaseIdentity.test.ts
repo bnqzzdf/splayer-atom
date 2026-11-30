@@ -66,61 +66,45 @@ test("Core artifact carries Atom version commit and dirty state", () => {
 test("Core package filenames contain product version, build date and build time", () => {
   assert.match(artifactNameSource, /ATOM_BUILD_DATE/);
   assert.match(artifactNameSource, /\^\\d\{8\}\$/);
-  // 打包时刻进入文件名：同一天多次构建不会互相覆盖
   assert.match(artifactNameSource, /ATOM_BUILD_TIME/);
   assert.match(artifactNameSource, /\^\\d\{6\}\$/);
   assert.match(
     artifactNameSource,
     /splayer-atom-core-\$\{version\}-\$\{shortCoreCommit\(commit\)\}-\$\{buildDate\}-\$\{buildTime\}\$\{coreArtifactSuffix\(bundleNode, direttaVariant, runtime\)\}/,
   );
-  // Diretta 变体进入文件名：同一版本会为不同 CPU 代次各出一个 tar，
-  // 名字里不带变体就分不清能不能在手上这台机器跑。
   assert.match(artifactNameSource, /-diretta-\$\{direttaVariant\}/);
   assert.match(artifactNameSource, /coreArtifactSuffix\(bundleNode, direttaVariant, runtime\)/);
   assert.match(artifactNameSource, /export const readDirettaCpuVariantFromNativeBuild = /);
-  // 变体清单必须覆盖 SDK 实际发布的 x86-64 型号
   assert.match(direttaSdkSource, /DIRETTA_CPU_VARIANTS = \["v2", "v3", "v4", "zen4"\] as const/);
-  // 提交号进入文件名：拿到一个 tar 就能知道它出自哪次提交，无需解包读 runtime.json
   assert.match(artifactNameSource, /export const shortCoreCommit = \(commit: string\): string =>/);
   assert.match(artifactNameSource, /\^\[0-9a-f\]\{8,40\}\$/);
   assert.match(artifactNameSource, /value\.slice\(0, 8\)/);
-  // 解析失败要抛错，避免把垃圾写进文件名
   assert.match(artifactNameSource, /产物名需要合法的 commit/);
 });
 
 test("发布身份只用真实且已发布的提交，标签名不携带构建身份", () => {
-  // 提交必须真实存在，而不只是长得像十六进制串
   assert.match(sourceIdentitySource, /commitExistsInRepo/);
   assert.match(sourceIdentitySource, /cat-file/);
-  // 只有网络远端上的提交才算已发布；本地路径远端正是历史事故的形态
   assert.match(sourceIdentitySource, /isNetworkRemoteUrl/);
   assert.match(sourceIdentitySource, /refs\/remotes\//);
-  // 判不出发布状态时留空，不能默认成已发布
   assert.match(sourceIdentitySource, /published: undefined/);
 
-  // 产物生成端默认拒绝未发布提交；--allow-unpublished 只跳过检查，不改身份
   assert.match(stageSource, /sourceIdentity\.published !== true && !allowUnpublished/);
   assert.match(stageSource, /unpublishedIdentityMessage/);
 
-  // 标签名只由版本号组成，提交由标签自身指向（历史标签把构建身份写进了名字）
   assert.match(tagReleaseSource, /const tagName = `v\$\{version\}`/);
   assert.doesNotMatch(tagReleaseSource, /shortCoreCommit|artifactFileName/);
-  // 已发布是发布标签的硬前提，没有绕过开关
   assert.match(tagReleaseSource, /identity\.published !== true/);
   assert.doesNotMatch(tagReleaseSource, /allow-unpublished/);
 });
 
 test("源码交付包从已发布提交导出，并复用同一份 SOURCE_COMMIT 格式", () => {
-  // 没有已发布、干净的提交就不该产出交付包
   assert.match(packageSourceSource, /identity\.published !== true/);
   assert.match(packageSourceSource, /identity\.dirty/);
-  // 内容取自提交而不是工作树，否则导出的不等于自证的那个提交
   assert.match(packageSourceSource, /"archive"/);
   assert.match(packageSourceSource, /identity\.commit/);
-  // 写入端与校验端共用渲染函数，格式不会两头漂
   assert.match(packageSourceSource, /renderSourceCommitFile/);
   assert.match(sourceIdentitySource, /export const renderSourceCommitFile/);
-  // 渲染不出 remote= 时直接拒绝，不写自证不了的包
   assert.match(sourceIdentitySource, /需要网络远端地址/);
 });
 

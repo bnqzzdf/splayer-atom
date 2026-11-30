@@ -117,7 +117,7 @@ const requestClearAll = async (): Promise<void> => {
 <template>
   <div class="flex flex-col gap-3">
     <template v-if="kind === 'file'">
-      <!-- 缓存目录 -->
+
       <div
         class="rounded-xl bg-surface-panel border border-solid border-outline-variant/15 px-4 py-3.5 flex items-center justify-between gap-4"
       >
@@ -152,7 +152,7 @@ const requestClearAll = async (): Promise<void> => {
       />
     </template>
 
-    <!-- 占用情况 -->
+
     <div
       class="rounded-xl bg-surface-panel border border-solid border-outline-variant/15 overflow-hidden"
     >
@@ -207,7 +207,7 @@ const requestClearAll = async (): Promise<void> => {
       </div>
     </div>
 
-    <!-- 一键清空 -->
+
     <div
       class="rounded-xl bg-surface-panel border border-solid border-outline-variant/15 px-4 py-3.5 flex items-center justify-between gap-4"
     >

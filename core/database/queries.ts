@@ -10,7 +10,6 @@ import {
 } from "@main/utils/localAlbum";
 import { getDb } from "./index";
 
-/** 数据库行类型 */
 interface TrackRow {
   id: string;
   path: string;
@@ -44,11 +43,9 @@ const trackOrder = (prefix = ""): string =>
 const libraryOrder = (prefix = ""): string =>
   `json_extract(${prefix}album, '$.name') IS NULL, COALESCE(json_extract(${prefix}album, '$.name'), '') COLLATE NOCASE, ${trackOrder(prefix)}`;
 
-/** 将数据库行解析为 Track */
 const albumPhysicalSource = (row: Pick<TrackRow, "path" | "cue_path" | "cue_audio_path">): string =>
   row.cue_path ?? row.cue_audio_path ?? row.path;
 
-/** 将数据库行解析为 Track，并补齐本地专辑稳定 ID 与旧库的目录碟号 fallback。 */
 const rowToTrack = (row: TrackRow): Track => {
   const quality: AudioQuality | undefined =
     row.codec != null
@@ -92,7 +89,6 @@ const rowToTrack = (row: TrackRow): Track => {
   };
 };
 
-/** 查询全部曲目（含被 CUE 引用的容器整轨，供扫描器读取时长/封面等） */
 export const getAllTracks = (): Track[] => {
   const rows = getDb()
     .prepare(`SELECT * FROM tracks ORDER BY ${libraryOrder()}`)
@@ -100,12 +96,6 @@ export const getAllTracks = (): Track[] => {
   return rows.map(rowToTrack);
 };
 
-/**
- * 按物理文件/容器路径批量解析 canonical Track。
- * 普通文件按 path 命中；CUE 同时匹配 cue_path/cue_audio_path；SACD 虚拟 Track
- * 通过其 `{iso}|Track..` 前缀匹配。
- * SACD 使用 BINARY 排序中相邻的 k/l 作为前缀范围边界，以便走 path 索引且保持文件名按字面匹配。
- */
 export const getTracksByPhysicalPaths = (paths: string[]): Track[] => {
   const requested = [...new Set(paths.map((value) => path.resolve(value)))];
   if (requested.length === 0) return [];
@@ -140,15 +130,9 @@ export const getTracksByPhysicalPaths = (paths: string[]): Track[] => {
   return [...result.values()];
 };
 
-/**
- * 排除被 CUE 分轨引用的容器整轨文件的 WHERE 片段
- * 容器整轨（如整张原盘 flac）已被虚拟分轨取代，不应在曲库中重复出现
- * @param col - 外层曲目的 path 列（json_each 也有 path 列，带别名时须显式限定）
- */
 const excludeCueContainer = (col = "path"): string =>
   `${col} NOT IN (SELECT cue_audio_path FROM tracks WHERE cue_audio_path IS NOT NULL)`;
 
-/** 获取曲目总数（不含 CUE 容器整轨） */
 export const getTrackCount = (): number => {
   const row = getDb()
     .prepare(`SELECT COUNT(*) as count FROM tracks WHERE ${excludeCueContainer()}`)
@@ -156,7 +140,6 @@ export const getTrackCount = (): number => {
   return row.count;
 };
 
-/** 随机取一首曲目，库为空时返回 null */
 export const getRandomTrack = (): Track | null => {
   const row = getDb()
     .prepare(`SELECT * FROM tracks WHERE ${excludeCueContainer()} ORDER BY RANDOM() LIMIT 1`)
@@ -164,7 +147,6 @@ export const getRandomTrack = (): Track | null => {
   return row ? rowToTrack(row) : null;
 };
 
-/** 随机取多首曲目 */
 export const getRandomTracks = (limit: number): Track[] => {
   const safe = Math.max(0, Math.min(limit | 0, 500));
   if (safe === 0) return [];
@@ -174,7 +156,6 @@ export const getRandomTracks = (limit: number): Track[] => {
   return rows.map(rowToTrack);
 };
 
-/** 用于增量扫描比对的文件记录 */
 export interface FileRecord {
   path: string;
   mtime: number;
@@ -203,11 +184,9 @@ export const getFileRecords = (dirs: string[]): FileRecord[] => {
        FROM tracks WHERE ${where}`,
     )
     .all(...params) as (FileRecord & { cuePath: string | null })[];
-  // cue_path 的空值索引会让 SQLite 忽略路径范围，先按路径取当前范围，再排除 CUE 分轨。
   return rows.flatMap(({ cuePath, ...record }) => (cuePath === null ? [record] : []));
 };
 
-/** 按 canonical cover URL 找一个可重新生成该缓存封面的物理音源。 */
 export const getCoverSourcePath = (cover: string): string | null => {
   const row = getDb()
     .prepare(
@@ -221,7 +200,6 @@ export const getCoverSourcePath = (cover: string): string | null => {
   return row ? (row.cue_audio_path ?? row.path) : null;
 };
 
-/** 批量插入/更新的扫描结果 */
 export interface UpsertTrack {
   id: string;
   path: string;
@@ -248,7 +226,6 @@ export interface UpsertTrack {
   ctime: number;
 }
 
-/** 批量插入/更新曲目（使用事务） */
 export const upsertTracks = (tracks: UpsertTrack[]): void => {
   if (tracks.length === 0) return;
   const d = getDb();
@@ -296,7 +273,6 @@ export const upsertTracks = (tracks: UpsertTrack[]): void => {
   tx();
 };
 
-/** 查询指定目录下的 CUE 虚拟曲目路径 */
 export const getCueTrackPathsByDirs = (dirs: string[]): string[] => {
   const { where, params } = directoryCondition("cue_path", dirs);
   const rows = getDb()
@@ -335,7 +311,6 @@ const deleteTracksWhere = (whereClause: string, paramSets: readonly string[][]):
   })();
 };
 
-/** 批量删除曲目（按路径） */
 export const deleteTracksByPaths = (paths: string[]): void => {
   if (paths.length === 0) return;
   deleteTracksWhere(
@@ -344,7 +319,6 @@ export const deleteTracksByPaths = (paths: string[]): void => {
   );
 };
 
-/** 模糊搜索曲目（title / artists / album） */
 export const searchTracks = (query: string): Track[] => {
   const escaped = query.replace(/[%_\\]/g, "\\$&");
   const pattern = `%${escaped}%`;
@@ -356,7 +330,6 @@ export const searchTracks = (query: string): Track[] => {
   return rows.map(rowToTrack);
 };
 
-/** 删除指定目录下的所有曲目 */
 export const deleteTracksByDir = (dir: string): void => {
   const prefix = dir.endsWith("/") || dir.endsWith("\\") ? dir : dir + path.sep;
   const pattern = prefix.replace(/[\\%_]/g, "\\$&") + "%";
@@ -366,7 +339,6 @@ export const deleteTracksByDir = (dir: string): void => {
   );
 };
 
-/** 专辑列表 */
 export const getAlbumList = (): AlbumSummary[] => {
   const rows = getDb()
     .prepare(
@@ -432,7 +404,6 @@ export const getAlbumList = (): AlbumSummary[] => {
   }));
 };
 
-/** 歌手列表 */
 export const getArtistList = (): ArtistSummary[] => {
   const rows = getDb()
     .prepare(
@@ -466,10 +437,6 @@ const compareAlbumTracks = (a: Track, b: Track): number => {
   return (a.path ?? "").localeCompare(b.path ?? "", undefined, { numeric: true });
 };
 
-/**
- * 按本地专辑 ID 获取全部曲目。albumName 用于把候选集缩到同名专辑；
- * 老链接仍可把专辑名直接作为第一个参数使用。
- */
 export const getAlbumTracks = (albumId: string, albumName?: string): Track[] => {
   const requestedName = albumName?.trim();
   const queryByName = (name: string): TrackRow[] =>
@@ -489,11 +456,9 @@ export const getAlbumTracks = (albumId: string, albumName?: string): Track[] => 
     if (matched.length > 0) return matched;
   }
 
-  // 兼容旧的 /collection/local/album/<album-name> 链接。
   return queryByName(albumId).map(rowToTrack).sort(compareAlbumTracks);
 };
 
-/** 按歌手名获取全部曲目 */
 export const getArtistTracks = (artistName: string): Track[] => {
   const rows = getDb()
     .prepare(
@@ -508,7 +473,6 @@ export const getArtistTracks = (artistName: string): Track[] => {
   return rows.map(rowToTrack);
 };
 
-/** 音乐库统计概览：数量、总时长/大小与格式分布 */
 export const getLibraryStats = (): LibraryStats => {
   const d = getDb();
   const aggregate = d
@@ -553,7 +517,6 @@ export const getLibraryStats = (): LibraryStats => {
   };
 };
 
-/** 按 ID 批量获取曲目 */
 export const getTracksByIds = (ids: string[]): Track[] => {
   if (ids.length === 0) return [];
   const placeholders = ids.map(() => "?").join(",");

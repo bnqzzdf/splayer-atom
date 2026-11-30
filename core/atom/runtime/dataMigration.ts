@@ -58,7 +58,6 @@ const readConfigVersion = (file: string): number | null => {
   return Number(version);
 };
 
-/** 在加载 store/database 前验证 durable schema，未知未来版本必须停止启动。 */
 export const inspectCoreDataSchema = (dataRoot = defaultDataRoot): CoreDataSchemaState => {
   const paths = resolvePaths(dataRoot);
   const databaseVersion = readDatabaseVersion(paths.databaseFile);
@@ -84,7 +83,6 @@ export const inspectCoreDataSchema = (dataRoot = defaultDataRoot): CoreDataSchem
 const timestampId = (now: Date): string => now.toISOString().replace(/[:.]/g, "-");
 const quoteSqlString = (value: string): string => `'${value.replaceAll("'", "''")}'`;
 
-/** 创建迁移前一致性快照；DB 使用 VACUUM INTO，避免遗漏 WAL 中已提交的数据。 */
 const createMigrationBackup = (
   state: CoreDataSchemaState,
   paths: CoreDataPaths,
@@ -126,10 +124,6 @@ const createMigrationBackup = (
   return backupDir;
 };
 
-/**
- * Core 启动迁移 preflight。只有既有 durable state 需要升级时才备份；新安装不创建空快照。
- * @returns 创建的备份目录；无需迁移时返回 null
- */
 export const prepareCoreDataMigration = (options: CoreDataMigrationOptions = {}): string | null => {
   const dataRoot = options.dataRoot ?? defaultDataRoot;
   const state = inspectCoreDataSchema(dataRoot);

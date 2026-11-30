@@ -31,7 +31,6 @@ fn decode_manifest_text(value: &str) -> Option<String> {
 }
 
 impl TidalClient {
-    /// 获取 TIDAL 播放源。BTS 返回直链；DASH 在 Rust provider 内 materialize 为临时 fMP4。
     pub async fn track_get_stream_url(
         &self,
         params: &HashMap<String, Value>,

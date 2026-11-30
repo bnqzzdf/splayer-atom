@@ -1,16 +1,3 @@
-/**
- * 歌词（含 QRC 逐字 / 翻译 / 罗马音）
- * module: music.musichallSong.PlayLyricInfo / GetPlayLyricInfo
- *
- * 流程：请求 crypt=1 → 返回 hex 密文 → Triple DES + zlib 解压 → 原始 QRC/LRC 文本
- *
- * params:
- * - id        歌曲数字 ID（必填）
- * - name      歌曲名（用于服务端匹配，Base64 编码后发送）
- * - artist    歌手名
- * - album     专辑名
- * - duration  时长（秒）
- */
 
 import { qmRequest } from "../core/request";
 import { decryptQrc } from "../core/qrc";
@@ -74,18 +61,15 @@ const lyric: QMModule = async (params) => {
 
     const result: LyricResponse = { code: 200 };
 
-    // 主歌词：按 qrc_t 判断服务端返回的是 QRC 还是 LRC
     const mainDecrypted = tryDecrypt(resp.lyric);
     if (mainDecrypted) {
       if (resp.qrc_t === 0) {
-        // 未开启 QRC，lyric 字段是 LRC
         result.lrc = mainDecrypted;
       } else {
         result.qrc = mainDecrypted;
       }
     }
 
-    // 若只拿到 QRC，再单独请求一次 LRC 格式
     if (result.qrc && !result.lrc) {
       try {
         const lrcResp = await qmRequest<LyricResp>(
@@ -96,7 +80,6 @@ const lyric: QMModule = async (params) => {
         const lrcText = tryDecrypt(lrcResp.lyric);
         if (lrcText) result.lrc = lrcText;
       } catch {
-        // 次级失败不影响主结果
       }
     }
 

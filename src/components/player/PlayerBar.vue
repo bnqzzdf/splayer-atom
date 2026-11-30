@@ -32,9 +32,7 @@ const { position, duration } = storeToRefs(status);
 const { formatTooltip, snapToNearestLyric } = useProgressLyric();
 const { isMobile, isDesktop } = useResponsiveLayout();
 
-/** 是否是浮动模式（仅宽屏生效） */
 const isFloating = computed(() => isDesktop.value && settings.appearance.layoutMode === "floating");
-/** 是否显示进度条提示 */
 const showTooltip = computed(() => settings.player.showProgressTooltip);
 
 const onSeekDragEnd = (value: number): void => {
@@ -42,7 +40,6 @@ const onSeekDragEnd = (value: number): void => {
   player.seek(snappedValue);
 };
 
-/** 添加到歌单 */
 const {
   open: pickerOpen,
   tracks: pickerTracks,
@@ -50,7 +47,6 @@ const {
   openPicker,
 } = usePlaylistPicker();
 
-/** 歌曲菜单 */
 const { enqueue: enqueueDownload } = useDownload();
 const { items: menuItems, handleSelect: onMenuSelect } = useTrackMenu(toRef(media, "track"), {
   hidePlayActions: true,
@@ -119,21 +115,21 @@ const { items: menuItems, handleSelect: onMenuSelect } = useTrackMenu(toRef(medi
     </div>
   </DefineTrackActions>
 
-  <!-- 手机紧凑单行布局（<768px） -->
+
   <div v-if="isMobile" class="relative h-14 flex items-center justify-between px-3 gap-2 min-w-0">
-    <!-- 顶部贴合细轨道进度条 -->
+
     <div class="absolute left-0 right-0 top-0 -translate-y-1/2 z-10">
       <ProgressSlider :track-height="2" :thumb-size="8" slider-class="w-full" />
     </div>
 
-    <!-- 左侧：封面与歌曲信息（点击可展开全屏播放器） -->
+
     <TrackInfo compact class="flex-1 min-w-0" />
 
-    <!-- 右侧：输出设备、播放/暂停、下一首、歌单队列 -->
+
     <Toolbar compact />
   </div>
 
-  <!-- 宽屏浮动模式 -->
+
   <div v-else-if="isFloating" class="relative flex items-center px-4 gap-4 min-w-0">
     <PlayerControls compact />
     <div class="flex flex-col flex-1 min-w-0 gap-1 pt-2 pb-1">
@@ -152,7 +148,7 @@ const { items: menuItems, handleSelect: onMenuSelect } = useTrackMenu(toRef(medi
     </div>
   </div>
 
-  <!-- 桌面/平板默认模式 -->
+
   <div v-else class="relative h-full">
     <div class="absolute left-0 right-0 top-0 -translate-y-1/2 z-10">
       <ProgressSlider :track-height="3" :thumb-size="12" />

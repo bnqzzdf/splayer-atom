@@ -1,9 +1,3 @@
-//! DSD (Direct Stream Digital) Native reader utilities.
-//!
-//! 移植并增强自 tinyLMS-old 的高保真 DSD 解码算法：
-//! 1. DSF (Sony): 逐块 Planar 解析与 4 字节 L/R 高速交错交织 + 比特翻转 (LSB -> MSB)。
-//! 2. DFF (Philips DSDIFF): 块结构与逐点交错比特流解析。
-//! 3. 为 ALSA / Diretta Native DSD transport 提供共享的逻辑位序列读取工具。
 
 pub mod dff;
 pub mod dsf;
@@ -11,13 +5,12 @@ pub mod dsf;
 pub use dff::DffReader;
 pub use dsf::DsfReader;
 
-/// DSD 采样率与规格
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DsdRate {
-    Dsd64,  // 2.8224 MHz (64 x 44.1 kHz)
-    Dsd128, // 5.6448 MHz (128 x 44.1 kHz)
-    Dsd256, // 11.2896 MHz (256 x 44.1 kHz)
-    Dsd512, // 22.5792 MHz (512 x 44.1 kHz)
+    Dsd64,
+    Dsd128,
+    Dsd256,
+    Dsd512,
     Other(u32),
 }
 
@@ -53,15 +46,11 @@ impl DsdRate {
     }
 }
 
-/// 检查路径是否为支持的 DSD 音频文件
 pub fn is_dsd_path(path: &str) -> bool {
     let lower = path.to_lowercase();
     lower.ends_with(".dsf") || lower.ends_with(".dff") || lower.ends_with(".dsdiff")
 }
 
-/// 8 位比特反转查找表 (LSB <-> MSB 翻转)
-///
-/// DSF 格式内部按 LSB-First 存储，DAC 及 Diretta 标准帧要求 MSB-First。
 pub const BIT_REVERSE_LUT: [u8; 256] = [
     0x00, 0x80, 0x40, 0xc0, 0x20, 0xa0, 0x60, 0xe0, 0x10, 0x90, 0x50, 0xd0, 0x30, 0xb0, 0x70, 0xf0,
     0x08, 0x88, 0x48, 0xc8, 0x28, 0xa8, 0x68, 0xe8, 0x18, 0x98, 0x58, 0xd8, 0x38, 0xb8, 0x78, 0xf8,

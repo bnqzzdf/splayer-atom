@@ -4,9 +4,6 @@ use serde_json::{json, Value};
 use crate::error::StreamingError;
 use crate::provider::call_provider_with_refresh_result;
 
-/// Node Core 的 Qobuz/TIDAL 原生协议入口。
-///
-/// Node Core 负责 session、凭据持久化与业务策略；本函数只执行一次平台协议调用。
 #[cfg_attr(test, allow(dead_code))]
 #[napi]
 pub async fn call_streaming_provider(

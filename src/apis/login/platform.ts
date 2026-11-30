@@ -47,10 +47,6 @@ const adapters: Partial<Record<Platform, PlatformAccountAdapter>> = {
   netease: {
     displayName: "NCM",
     userIdLabel: "UID",
-    /**
-     * 网易的 profile 来自 `login_status`（同一份数据也让 user store 用）。
-     * 匿名游客会话在那里会被判成未登录，所以这里可以直接信 null。
-     */
     fetchProfile: async () => {
       const profile = await fetchNeteaseLoginStatus();
       if (!profile) return null;
@@ -58,7 +54,6 @@ const adapters: Partial<Record<Platform, PlatformAccountAdapter>> = {
         userId: String(profile.userId),
         nickname: profile.nickname,
         avatarUrl: profile.avatarUrl ?? "",
-        // 0 = 普通用户，非 0 = 黑胶 VIP
         isVip: Boolean(profile.vipType && profile.vipType !== 0),
       };
     },
@@ -108,11 +103,6 @@ const adapters: Partial<Record<Platform, PlatformAccountAdapter>> = {
   },
 };
 
-/**
- * 获取平台账号适配器
- * @param platform - 音乐平台
- * @returns 平台账号适配器
- */
 export const getPlatformAccountAdapter = (platform: Platform): PlatformAccountAdapter => {
   const adapter = adapters[platform];
   if (!adapter) throw new Error(`平台暂不支持账号连接: ${platform}`);

@@ -3,20 +3,14 @@ export interface SInputProps {
   modelValue?: string;
   placeholder?: string;
   disabled?: boolean;
-  /** 只读：保留聚焦/事件，仅禁用键入 */
   readonly?: boolean;
   clearable?: boolean;
   round?: boolean;
   type?: "text" | "password" | "email" | "number" | "url" | "search" | "tel" | "textarea";
-  /** 多行行数 */
   rows?: number;
-  /** 是否显示原生缩放手柄 */
   resize?: "none" | "vertical" | "horizontal" | "both";
-  /** 尺寸 */
   size?: "small" | "medium" | "large";
-  /** 状态色（错误等） */
   status?: "default" | "error";
-  /** 更新时机：input 立即更新；blur 在失焦或回车时提交 */
   updateOn?: "input" | "blur";
 }
 
@@ -52,7 +46,6 @@ const resizeClass = computed(() => {
 
 const sizeClasses = computed(() => {
   if (isTextarea.value) {
-    // 多行容器不限定高度，仅设字号 + 内边距
     if (props.size === "small") return "px-2 py-1.5 text-xs";
     if (props.size === "large") return "px-4 py-2.5 text-base";
     return "px-3 py-2 text-sm";
@@ -69,7 +62,6 @@ const emit = defineEmits<{
 }>();
 
 const isFocused = ref(false);
-/** 中文/日文等 IME 组合输入期间不回写受控 value，避免打断候选词组合。 */
 const isComposing = ref(false);
 const draftValue = ref(props.modelValue);
 const displayValue = computed(() =>
@@ -159,7 +151,7 @@ const handleEscape = (event: KeyboardEvent): void => {
       disabled ? 'opacity-50 cursor-not-allowed' : '',
     ]"
   >
-    <!-- 多行 -->
+
     <template v-if="isTextarea">
       <textarea
         :value="displayValue"
@@ -179,7 +171,7 @@ const handleEscape = (event: KeyboardEvent): void => {
         @blur="handleBlur"
         @keydown.esc="handleEscape"
       />
-      <!-- 清空按钮（textarea 模式右上角浮动） -->
+
       <Transition name="fade">
         <IconLucideX
           v-if="showClear"
@@ -190,7 +182,7 @@ const handleEscape = (event: KeyboardEvent): void => {
     </template>
 
     <template v-else>
-      <!-- 前置插槽 -->
+
       <slot name="prefix" />
 
       <input
@@ -213,7 +205,7 @@ const handleEscape = (event: KeyboardEvent): void => {
         @keydown.esc="handleEscape"
       />
 
-      <!-- 清空按钮：mousedown.prevent 保留输入焦点，避免触发 blur 让 focus-within 宽度回缩导致点击错位 -->
+
       <Transition name="fade">
         <IconLucideX
           v-if="showClear"
@@ -222,7 +214,7 @@ const handleEscape = (event: KeyboardEvent): void => {
         />
       </Transition>
 
-      <!-- 后置插槽 -->
+
       <slot name="suffix" />
     </template>
   </div>

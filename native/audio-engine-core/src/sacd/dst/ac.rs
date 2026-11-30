@@ -1,10 +1,6 @@
-//! MPEG-4 DST 区间算术解码器 (Arithmetic Decoder)
-//!
-//! 纯 Rust 移植自 ISO/IEC 14496-3 DST 算术解码规范。
 
 pub const AC_BITS: usize = 8;
 
-/// 算术解码器状态机
 pub struct ArithmeticDecoder<'a> {
     data: &'a [u8],
     byte_pos: usize,
@@ -13,7 +9,6 @@ pub struct ArithmeticDecoder<'a> {
 }
 
 impl<'a> ArithmeticDecoder<'a> {
-    /// 初始化算术解码器并装载初始状态
     pub fn new(data: &'a [u8]) -> Self {
         let mut dec = Self {
             data,
@@ -22,7 +17,6 @@ impl<'a> ArithmeticDecoder<'a> {
             c: 0,
         };
 
-        // 预加载前两个字节
         let b0 = dec.read_byte() as u32;
         let b1 = dec.read_byte() as u32;
         dec.c = (b0 << 8) | b1;
@@ -42,8 +36,6 @@ impl<'a> ArithmeticDecoder<'a> {
         }
     }
 
-    /// 根据当前上下文概率 p 解码一个比特
-    /// p: 符号为 1 的概率 (0..=256)
     #[inline(always)]
     pub fn decode_bit(&mut self, p: u32) -> u8 {
         let a_bound = (self.a * p) >> AC_BITS;
@@ -57,7 +49,6 @@ impl<'a> ArithmeticDecoder<'a> {
             0
         };
 
-        // 归一化 (Renormalization)
         while self.a < 0x8000 {
             self.a <<= 1;
             self.c = (self.c << 1) | (self.read_next_bit() as u32);

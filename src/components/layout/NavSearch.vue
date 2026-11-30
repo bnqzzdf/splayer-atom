@@ -22,7 +22,6 @@ const data = useDataStore();
 const status = useStatusStore();
 const coreCapabilities = useCoreCapabilitiesStore();
 
-/** 弹窗开关挂在 status store，便于快捷键打开 */
 const dialogOpen = computed({
   get: () => status.searchOpen,
   set: (value: boolean) => (status.searchOpen = value),
@@ -31,19 +30,12 @@ const searchQuery = ref("");
 
 const trimmedQuery = computed(() => searchQuery.value.trim());
 
-/** 音乐链接检测 */
 const parsedLink = computed(() => parseMusicLink(trimmedQuery.value));
 
-/**
- * 热搜与建议跟随用户偏好的在线平台。
- *
- * Core 未声明该平台能力位时退回网易云，避免问一个必然失败的平台要内容。
- */
 const activePlatform = computed<Platform>(() =>
   coreCapabilities.supportsPlatform(status.searchPlatform) ? status.searchPlatform : "netease",
 );
 
-/** 热搜结果 */
 const hotItems = ref<HotSearchItem[]>([]);
 
 const loadHot = async (): Promise<void> => {
@@ -55,7 +47,6 @@ const loadHot = async (): Promise<void> => {
   }
 };
 
-/** 搜索建议 */
 const EMPTY_SUGGEST: SuggestData = {
   songs: [],
   albums: [],
@@ -75,14 +66,10 @@ const loadSuggest = useDebounceFn(async (keyword: string) => {
 
 type SuggestKind = "song" | "artist" | "album" | "playlist";
 
-/** 界面用建议条目：在通用形状上补一个「平台已给出 Track」的可选通道。 */
 interface SuggestEntry extends SuggestSimpleItem {
   track?: Track;
 }
 
-/**
- * 建议分类配置
- */
 const suggestSections = computed(
   (): Array<{
     kind: SuggestKind;
@@ -127,7 +114,6 @@ const suggestSections = computed(
   },
 );
 
-/** 跳转到搜索页 */
 const submit = (raw: string): void => {
   const word = raw.trim();
   if (!word) return;
@@ -141,13 +127,6 @@ const onPickKeyword = (keyword: string): void => submit(keyword);
 const onRemoveHistory = (keyword: string): void => data.removeSearchHistory(keyword);
 const onClearHistory = (): void => data.clearSearchHistory();
 
-/**
- * 建议点击
- * @param kind - 建议类型
- * @param id - 资源 id
- * @param source - 该建议所属平台
- * @param name - 名称
- */
 const navigateToResource = async (
   kind: SuggestKind | LinkType,
   id: string,
@@ -171,7 +150,6 @@ const navigateToResource = async (
   }
 };
 
-/** 按网易云 id 解析并播放（仅用于解析到的音乐链接，建议条目自带 Track 时走 playSuggestSong）。 */
 const playNeteaseSong = async (id: string): Promise<void> => {
   try {
     const [track] = await getNeteaseSongsByIds([Number(id)]);
@@ -181,12 +159,6 @@ const playNeteaseSong = async (id: string): Promise<void> => {
   }
 };
 
-/**
- * 建议歌曲点击
- *
- * 平台已把 canonical Track 一起给出时直接播放（QQ音乐走这条），
- * 否则按网易云 id 解析——不再假定所有建议都来自网易云。
- */
 const playSuggestSong = async (entry: SuggestEntry): Promise<void> => {
   if (entry.track) {
     try {
@@ -209,7 +181,6 @@ const onPickSuggest = (kind: SuggestKind, entry: SuggestEntry): void => {
   navigateToResource(kind, entry.id, entry.source ?? suggest.value.platform, entry.name);
 };
 
-/** 音乐链接点击 */
 const onPickLink = (): void => {
   const link = parsedLink.value;
   if (!link) return;
@@ -231,7 +202,6 @@ const bodyStyle = computed(() =>
 
 const activeIndex = ref(-1);
 
-/** 键盘上下导航 */
 const keyboardItems = computed(() => {
   const items: Array<{ id: string; action: () => void }> = [];
   if (trimmedQuery.value) {
@@ -309,16 +279,13 @@ const onMouseMove = () => {
 };
 
 watch(trimmedQuery, (kw, prev) => {
-  // 输入变化即清空建议
   suggest.value = { ...EMPTY_SUGGEST };
   if (kw) {
-    // 进入搜索建议
     if (!prev) bodyHeight.value = 0;
     loadSuggest(kw);
   }
 });
 
-/** 平台偏好变化时重取内容：热搜/建议都是平台相关的。 */
 watch(activePlatform, () => {
   if (trimmedQuery.value) {
     suggest.value = { ...EMPTY_SUGGEST };
@@ -334,7 +301,6 @@ watch(dialogOpen, (open) => {
     searchQuery.value = "";
     loadHot();
   } else {
-    // 关闭复位：下次开弹仍是 auto 起手
     bodyHeight.value = null;
     activeIndex.value = -1;
   }
@@ -342,7 +308,7 @@ watch(dialogOpen, (open) => {
 </script>
 
 <template>
-  <!-- 搜索框触发器 -->
+
   <div class="flex items-center gap-2 shrink-0">
     <div
       role="button"
@@ -358,7 +324,7 @@ watch(dialogOpen, (open) => {
       </span>
     </div>
   </div>
-  <!-- 搜索 -->
+
   <SDialog
     v-model:open="dialogOpen"
     :closable="false"
@@ -367,7 +333,7 @@ watch(dialogOpen, (open) => {
     top="10vh"
   >
     <div class="flex flex-col">
-      <!-- 顶栏：输入框 -->
+
       <div class="px-4 pt-4 pb-3">
         <NavSearchInput
           v-model="searchQuery"
@@ -382,13 +348,13 @@ watch(dialogOpen, (open) => {
           @mousemove="onMouseMove"
         >
           <template v-if="trimmedQuery">
-            <!-- 快捷跳转 -->
+
             <div class="flex flex-col gap-1.5">
               <div class="px-2 flex items-center gap-1.5 text-sm font-medium text-primary">
                 <IconLucideZap class="size-4" />
                 <span>{{ t("nav.searchSection.quick") }}</span>
               </div>
-              <!-- 链接跳转 -->
+
               <div
                 v-if="parsedLink"
                 class="min-w-0 flex items-center gap-2.5 px-2 py-1.5 rounded-lg cursor-pointer hover:bg-on-surface/5 transition-colors duration-200"
@@ -401,7 +367,7 @@ watch(dialogOpen, (open) => {
                 </span>
                 <IconLucideArrowRight class="size-4 shrink-0 text-on-surface-variant" />
               </div>
-              <!-- 搜索关键词 -->
+
               <div
                 class="min-w-0 flex items-center gap-2.5 px-2 py-1.5 rounded-lg cursor-pointer hover:bg-on-surface/5 transition-colors duration-200"
                 :class="{ 'bg-on-surface/5': isActive('quick') }"
@@ -414,7 +380,7 @@ watch(dialogOpen, (open) => {
                 <IconLucideArrowRight class="size-4 shrink-0 text-on-surface-variant" />
               </div>
             </div>
-            <!-- 建议分类 -->
+
             <div v-for="sec in suggestSections" :key="sec.kind" class="flex flex-col gap-1.5">
               <div class="px-2 flex items-center gap-1.5 text-sm font-medium text-primary">
                 <component :is="sec.icon" class="size-4" />
@@ -438,7 +404,7 @@ watch(dialogOpen, (open) => {
             </div>
           </template>
           <template v-else>
-            <!-- 历史 -->
+
             <div v-if="data.searchHistory.length > 0" class="flex flex-col gap-2">
               <div class="px-2 flex items-center justify-between">
                 <div class="flex items-center gap-1.5 text-sm font-medium text-primary">
@@ -466,7 +432,7 @@ watch(dialogOpen, (open) => {
                 </STag>
               </div>
             </div>
-            <!-- 空内容提示 -->
+
             <div
               v-if="data.searchHistory.length === 0 && hotItems.length === 0"
               class="py-10 flex flex-col items-center justify-center gap-2 text-on-surface-variant/40"
@@ -474,7 +440,7 @@ watch(dialogOpen, (open) => {
               <IconLucideSearch class="size-8" />
               <span class="text-xs">{{ t("nav.searchEmpty") }}</span>
             </div>
-            <!-- 热搜 -->
+
             <div v-if="hotItems.length > 0" class="flex flex-col gap-2">
               <div class="px-2 flex items-center gap-1.5 text-sm font-medium text-primary">
                 <IconLucideFlame class="size-4" />

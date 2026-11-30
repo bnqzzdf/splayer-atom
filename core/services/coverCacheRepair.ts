@@ -34,7 +34,6 @@ const repair = async (filename: string): Promise<boolean> => {
   }
 };
 
-/** 缓存文件被清理或升级环境变化后，只重建浏览器实际请求到的封面。 */
 export const repairMissingCoverCache = (filename: string): Promise<boolean> => {
   let pending = repairs.get(filename);
   if (!pending) {

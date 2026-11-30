@@ -122,7 +122,6 @@ impl DirectDsdReader {
         self.max_output_len
     }
 
-    /// 返回文件内声明的 Native DSD 时长，单位秒。
     pub fn duration_secs(&self) -> f64 {
         let bits_per_channel = match &self.layout {
             DirectDsdLayout::Dsf {
@@ -749,7 +748,6 @@ impl DirectStorage<Box<[u8]>> {
     }
 }
 
-// buffer 仅在 FILLING 时由 producer 写入，在 READY/IN_FLIGHT 时只读。
 unsafe impl Sync for DirectDsdSlot {}
 
 enum DirectDsdCommand {

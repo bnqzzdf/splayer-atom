@@ -1,7 +1,3 @@
-/**
- * 热搜关键词
- * module: tencent_musicsoso_hotkey.HotkeyService / GetHotkeyForQQMusicPC
- */
 
 import { qmRequest } from "../core/request";
 import type { QMModule } from "../core/types";

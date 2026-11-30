@@ -5,7 +5,6 @@ use super::{page_params, TidalClient};
 use crate::error::StreamingError;
 
 impl TidalClient {
-    /// 搜索 TIDAL 资源（tracks / albums / artists / playlists）
     pub async fn search(&self, params: &HashMap<String, Value>) -> Result<Value, StreamingError> {
         let query = params
             .get("query")

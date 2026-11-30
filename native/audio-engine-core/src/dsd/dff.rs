@@ -1,7 +1,3 @@
-//! Philips DSDIFF (DFF) 格式解析与流式读取器
-//!
-//! 移植自 tinyLMS-old DsdDecoder::ParseAndDecodeDff。
-//! DFF 特性：Big-Endian，MSB First，Chunk 树状组织。数据区本身即为逐点/逐字节交错。
 
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -38,12 +34,11 @@ impl DffReader {
             bail!("Invalid DFF header, expected 'FRM8...DSD '");
         }
 
-        let mut sample_rate = 2_822_400; // 默认 DSD64
+        let mut sample_rate = 2_822_400;
         let mut channels = 2u16;
         let mut data_offset = 0u64;
         let mut data_size = 0u64;
 
-        // 遍历所有 Chunk
         let mut chunk_head = [0u8; 12];
         while file.read_exact(&mut chunk_head).is_ok() {
             let chunk_id = &chunk_head[0..4];
@@ -51,7 +46,6 @@ impl DffReader {
             let current_pos = file.stream_position()?;
 
             if chunk_id == b"PROP" {
-                // PROP 内部包含 SND 属性子 Chunk
                 let mut prop_type = [0u8; 4];
                 file.read_exact(&mut prop_type)?;
                 if &prop_type == b"SND " {
@@ -130,7 +124,7 @@ impl DffReader {
             return Ok(());
         }
         let ratio = (seconds / self.duration_seconds).clamp(0.0, 1.0);
-        let target_bytes = ((ratio * self.data_size as f64) as u64 / 8) * 8; // 对齐
+        let target_bytes = ((ratio * self.data_size as f64) as u64 / 8) * 8;
         self.file
             .seek(SeekFrom::Start(self.data_offset + target_bytes))?;
         self.current_data_pos = target_bytes;

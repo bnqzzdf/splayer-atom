@@ -88,7 +88,7 @@ test("distributed player helpers use Core Protocol without host event facades", 
 test("next always delegates playback advancement to the Core session", () => {
   const next = between(
     "export const nextTrack = async (): Promise<void> => {",
-    "/**\n * 跳到队列指定位置",
+    "export const playAtIndex",
   );
   assert.match(next, /nextSession\(true\)/);
   assert.doesNotMatch(next, /fm\.|fmMode|loadTrack\(/);

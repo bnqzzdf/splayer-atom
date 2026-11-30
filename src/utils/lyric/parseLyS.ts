@@ -1,29 +1,10 @@
-/**
- * LyS（Lyricify Syllable）歌词解析器
- *
- * 格式：[属性码]文字(起始ms,时长ms)文字(起始ms,时长ms)
- *
- * 属性码编码背景行和对唱标记：
- * - 0/1: 普通行
- * - 2/5: 对唱行（isDuet）
- * - 6/7: 背景行（isBG）
- * - 8: 背景 + 对唱
- *
- * 逐字格式与 QRC 相同（文字在前，时间在后），但行头是属性码而非时间戳
- */
 
 import type { LyricLine, LyricWord } from "@shared/types/lyrics";
 
-/** 匹配行头属性码 [0]~[9] */
 const PROP_RE = /^\[(\d)\]/;
 
-/** 匹配逐字时间戳：文字(起始ms,时长ms) */
 const WORD_RE = /([^(]+)\((\d+),(\d+)\)/g;
 
-/**
- * 解析属性码为 isBG 和 isDuet
- * @param code 属性码（0~8）
- */
 const parseProperty = (code: number): { isBG: boolean; isDuet: boolean } => {
   switch (code) {
     case 2:
@@ -39,11 +20,6 @@ const parseProperty = (code: number): { isBG: boolean; isDuet: boolean } => {
   }
 };
 
-/**
- * 解析 LyS 歌词文本
- * @param text LyS 文本内容
- * @returns 解析后的歌词行数组
- */
 export const parseLyS = (text: string): LyricLine[] => {
   const lines: LyricLine[] = [];
 
@@ -51,14 +27,12 @@ export const parseLyS = (text: string): LyricLine[] => {
     const trimmed = raw.trim();
     if (!trimmed) continue;
 
-    // 匹配行头属性码
     const propMatch = PROP_RE.exec(trimmed);
     if (!propMatch) continue;
 
     const { isBG, isDuet } = parseProperty(parseInt(propMatch[1]));
     const rest = trimmed.slice(propMatch[0].length);
 
-    // 解析逐字时间戳
     WORD_RE.lastIndex = 0;
     const words: LyricWord[] = [];
     let match: RegExpExecArray | null;

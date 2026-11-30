@@ -1,6 +1,3 @@
-/**
- * QM 四分类搜索
- */
 
 import { formatSingerName } from "../core/config";
 import { qmRequest } from "../core/request";
@@ -50,7 +47,6 @@ interface MobilePlaylist {
   nickname?: string;
 }
 
-/** 生成移动端搜索请求所需的会话 ID */
 const createSearchId = (): string => {
   const group = BigInt(Math.floor(Math.random() * 20) + 1);
   const random = BigInt(Math.floor(Math.random() * 4194305));

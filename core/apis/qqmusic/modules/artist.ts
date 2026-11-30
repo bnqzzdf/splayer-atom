@@ -1,4 +1,3 @@
-/** QM 歌手详情、热门歌曲与专辑 */
 
 import { qmRequest } from "../core/request";
 import { normalizeQmSong, type QmRawSong } from "../core/song";

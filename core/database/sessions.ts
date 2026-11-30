@@ -1,9 +1,3 @@
-/**
- * 第三方音源账号会话（cookies）存储
- *
- * 表：account_sessions(platform PK, cookies JSON, updated_at)
- * - cookies 字段以 JSON 字符串存 Record<string, string>
- */
 
 import { getDb } from "./index";
 import type { Platform } from "@shared/types/platform";
@@ -14,7 +8,6 @@ interface SessionRow {
   updated_at: number;
 }
 
-/** 读取某平台的 cookies；未登录返回空对象 */
 export const getSessionCookies = (platform: Platform): Record<string, string> => {
   const row = getDb()
     .prepare("SELECT cookies FROM account_sessions WHERE platform = ?")
@@ -28,7 +21,6 @@ export const getSessionCookies = (platform: Platform): Record<string, string> =>
   }
 };
 
-/** 整体替换某平台的 cookies（登出传 {} 即可） */
 export const saveSessionCookies = (platform: Platform, cookies: Record<string, string>): void => {
   getDb()
     .prepare(
@@ -40,7 +32,6 @@ export const saveSessionCookies = (platform: Platform, cookies: Record<string, s
     .run(platform, JSON.stringify(cookies), Date.now());
 };
 
-/** 清除某平台的 cookies（登出） */
 export const clearSessionCookies = (platform: Platform): void => {
   saveSessionCookies(platform, {});
 };

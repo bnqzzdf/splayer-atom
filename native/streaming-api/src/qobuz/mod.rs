@@ -28,7 +28,6 @@ fn shared_http_client() -> &'static reqwest::Client {
             .timeout(std::time::Duration::from_secs(30))
             .user_agent(QOBUZ_FIREFOX_UA);
 
-        // 仅当显式设置 QOBUZ_PROXY 环境变量时才启用代理；默认直连
         if let Ok(proxy_url) = std::env::var("QOBUZ_PROXY") {
             if !proxy_url.is_empty() {
                 if let Ok(p) = reqwest::Proxy::all(&proxy_url) {
@@ -61,17 +60,6 @@ impl QobuzClient {
         }
     }
 
-    /// 生成 request_sig（公式不变，变的是喂进来的参数）。
-    ///
-    /// 实测验证（8.2.0-b034 bundle，HTTP 200）：
-    ///   md5( object + method + 按key排序的(key+value) + 时间戳 + initialization值 )
-    /// 例：md5("track" + "getFileUrl" + "format_id5intentstreamtrack_id108819174"
-    ///         + "1788105139" + "abb21364945c0583309667d13ca3d93a")
-    ///
-    /// 关键约束：
-    ///   param_str 只含业务参数 —— app_id/user_auth_token 走 HTTP 头，
-    ///   request_ts/request_sig 是签名产物，都不能参与拼接。
-    ///   secret 形参传 initialization 值（不是 bundle 里的 appSecret，那是反调试诱饵）。
     pub fn build_signature(
         method: &str,
         action: &str,
@@ -106,8 +94,6 @@ impl QobuzClient {
             return Err(StreamingError::Auth("Qobuz is not logged in".into()));
         }
 
-        // 修复①：query 只放业务参数，app_id/token 一律走 HTTP 头。
-        // 旧代码先 insert 这两个再签名 → 混入 param_str → 400 Invalid Request Signature。
         let mut query = params.clone();
 
         if signed {
@@ -131,7 +117,6 @@ impl QobuzClient {
             query.insert("request_ts".to_string(), ts.to_string());
             query.insert("request_sig".to_string(), sig);
         } else {
-            // 未签名请求在 query 中补充 app_id 与 token（保证开放端点正常访问）
             query.insert("app_id".to_string(), creds.app_id.clone());
             if let Some(token) = &self.user_auth_token {
                 query.insert("user_auth_token".to_string(), token.clone());
@@ -140,7 +125,6 @@ impl QobuzClient {
 
         let url = format!("{}/{}", QOBUZ_API_BASE, endpoint);
 
-        // 网页播放器同款请求头。app_id 必须与 token 所属应用一致（798273057）。
         let mut req = self
             .http
             .get(&url)

@@ -4,7 +4,6 @@ import { useTimeFormat } from "@/composables/useTimeFormat";
 
 withDefaults(
   defineProps<{
-    /** 紧凑模式 */
     compact?: boolean;
   }>(),
   { compact: false },
@@ -13,16 +12,12 @@ withDefaults(
 const status = useStatusStore();
 const { speed, abLoop } = storeToRefs(status);
 
-/** 是否开启倍速 */
 const isSpeedActive = computed(() => speed.value !== 1.0);
-/** 是否开启 AB 循环 */
 const isAbLoopActive = computed(() => abLoop.value.enable);
 
 const { timeDisplay, toggleTimeFormat } = useTimeFormat();
 
-/** 倍速面板 */
 const speedOpen = ref(false);
-/** AB 循环面板 */
 const abLoopOpen = ref(false);
 </script>
 

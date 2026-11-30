@@ -1,12 +1,3 @@
-/**
- * QQMusic 歌词匹配
- *
- * 两个入口：
- *  - getByPlatformId(id)    按 QQMusic song id 直取
- *  - getByQuery(track)      search → pickBestCandidate → 单次请求拿歌词
- *
- * 返回只带原生格式文本（qrc / lrc + 翻译 / 罗马音），不做解析，交给渲染端。
- */
 
 import { callQQMusic } from "@main/apis/qqmusic";
 import { getCachedLyric, setCachedLyric } from "@main/database/lyricCache";
@@ -17,7 +8,6 @@ import type { Track } from "@shared/types/player";
 import { prefetchTTML } from "./ttml";
 import { buildLyricSearchKeyword, pickBestCandidate, type LyricCandidate } from "./utils";
 
-/** qrc 优先，其次 lrc */
 const pickFormatted = (
   qrc?: string,
   lrc?: string,
@@ -29,17 +19,10 @@ const pickFormatted = (
   return undefined;
 };
 
-/**
- * 按 QQMusic 数字 songID 直取歌词
- * @param id  数字 songID
- * @param mid 字符串 mid（用于 AMLL TTML DB 等外部映射）
- */
 export const getByPlatformId = async (
   id: string,
   mid?: string,
 ): Promise<LyricMatchResult | null> => {
-  // 立刻预热 TTML 抓取，与本接口的 lyric 调用并行
-  // AMLL DB 里 QM 条目 mid / 数字 id 都可能是 key，依次试
   prefetchTTML("qqmusic", mid ? [mid, id] : [id]);
 
   const cached = getCachedLyric("qqmusic", id);
@@ -77,7 +60,6 @@ export const getByPlatformId = async (
   }
 };
 
-/** 按 Track 元数据模糊搜索：search → 挑最佳 → 单次请求歌词 */
 export const getByQuery = async (track: Track): Promise<LyricMatchResult | null> => {
   const fingerprint = buildFingerprint(track);
   const cached = getMatchedId(fingerprint, "qqmusic");

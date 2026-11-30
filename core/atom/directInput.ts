@@ -38,12 +38,6 @@ const isReusable = async (filePath: string): Promise<boolean> => {
   }
 };
 
-/**
- * 把远端音频按响应字节原样落成本地 seekable 临时文件。
- * 不解码、不转码、不修改 payload，仅为 strict Direct 提供本地文件语义。
- * @param source - 已解析出的 HTTP(S) 音频 URL
- * @returns 进程级临时文件绝对路径
- */
 export const materializeDirectInput = async (source: string): Promise<string> => {
   let url: URL;
   try {
@@ -72,11 +66,6 @@ export const materializeDirectInput = async (source: string): Promise<string> =>
   return promise;
 };
 
-/**
- * 删除一个已经确认不可用的 Direct 临时输入。
- * 非本模块临时目录中的路径不会被删除。
- * @param filePath - player load 失败的本地 source
- */
 export const discardDirectInput = async (filePath: string): Promise<void> => {
   const root = path.resolve(tempRoot());
   const candidate = path.resolve(filePath);
@@ -84,15 +73,9 @@ export const discardDirectInput = async (filePath: string): Promise<void> => {
   await fsp.rm(candidate, { force: true }).catch(() => {});
 };
 
-/**
- * 清理已经不再是当前播放源的 Direct 临时文件。
- * @param keepPath - 当前 load 成功后的 source；若不属于 Direct 临时目录则全部清理
- */
 export const pruneDirectInputs = async (keepPath: string): Promise<void> => {
   let entries: fs.Dirent[];
   try {
-    // 必须在第一次 await 前固定本轮清理集合：boundary 提交后会立即启动下一首 preload，
-    // 后启动/后完成的 staged 文件不能被上一轮异步 prune 误删。
     entries = fs.readdirSync(tempRoot(), { withFileTypes: true });
   } catch {
     return;
@@ -108,7 +91,6 @@ export const pruneDirectInputs = async (keepPath: string): Promise<void> => {
   );
 };
 
-/** 清理本进程产生的 Direct 临时输入，并取消尚未完成的下载。 */
 export const cleanupDirectInputs = async (): Promise<void> => {
   const pending = [...inFlight.values()];
   for (const entry of pending) entry.controller.abort();

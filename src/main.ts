@@ -5,7 +5,6 @@ import "@/web/runtime.css";
 import piniaPersistedstate from "pinia-plugin-persistedstate";
 import { vRipple } from "./directives/ripple";
 
-/** 挂载工程诊断页。 */
 const mountDebugWeb = async (): Promise<void> => {
   const { default: HeadlessApp } = await import("./web/HeadlessApp.vue");
   const app = createApp(HeadlessApp);
@@ -13,7 +12,6 @@ const mountDebugWeb = async (): Promise<void> => {
   app.mount("#app");
 };
 
-/** 挂载唯一 Web Control。 */
 const mountWebControl = async (): Promise<void> => {
   const [
     { default: App },

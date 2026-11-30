@@ -6,17 +6,11 @@ import { useProviderSessionsStore } from "@/stores/providerSessions";
 import { getPlatformAccountAdapter } from "@/apis/login/platform";
 import type { Platform } from "@shared/types/platform";
 
-/**
- * 通用 Cookie 登录弹窗。
- * - netease：校验 MUSIC_U 后用 user store 复核登录态（保持原有行为）
- * - qm/kg：交给 Core 的 set-cookie 校验，再用平台 adapter 复核 profile
- */
 const props = withDefaults(defineProps<{ open: boolean; platform?: Platform }>(), {
   platform: "netease",
 });
 const emit = defineEmits<{
   "update:open": [value: boolean];
-  /** 登录成功 */
   success: [];
 }>();
 

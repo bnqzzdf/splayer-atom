@@ -1,6 +1,3 @@
-/**
- * 云端搜索（返回更完整的 privileges 等字段，推荐使用）
- */
 
 import { createOption } from "../core/option";
 import type { NeteaseModule } from "../core/types";

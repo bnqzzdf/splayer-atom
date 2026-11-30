@@ -315,7 +315,6 @@ const viewRows = computed<ViewRow[]>(() => {
       label: t("folder.subfolders"),
       count: page.value?.counts.directories ?? directories.length,
     });
-    // 当前页最多 200 个目录；作为一个网格块渲染，让 focusPath 能直接定位真实卡片。
     rows.push({
       kind: "directory-grid",
       key: "directory-grid",
@@ -649,7 +648,6 @@ const loadCurrent = async (focusOverride?: string): Promise<void> => {
   } finally {
     if (generation === browseGeneration) loading.value = false;
   }
-  // focus 只能在 loading 结束、SVirtualList 真正挂载后执行。
   if (loaded && generation === browseGeneration) await loadContainer();
 };
 
@@ -704,7 +702,6 @@ const loadPrevious = (): Promise<void> => loadFolderPage("previous");
 
 const goFolder = async (path: string, rememberReturnFocus = false): Promise<void> => {
   if (rememberReturnFocus && currentPath.value) {
-    // 把返回目标写进父目录自己的 history 记录；浏览器后退和应用后退因此共享同一语义。
     await router.replace({
       name: "folders",
       query: {
@@ -943,7 +940,6 @@ const handleCreated = async (playlistId: string): Promise<void> => {
 
 const folderToolbarRef = useTemplateRef<HTMLElement>("folderToolbar");
 const { width: folderToolbarWidth } = useElementSize(folderToolbarRef);
-// 按工具栏实际宽度展开常用操作，为筛选和排序保留空间。
 const folderToolbarActionCount = computed(() => {
   if (folderToolbarWidth.value >= 1440) return 5;
   if (folderToolbarWidth.value >= 1200) return 4;
@@ -1287,7 +1283,6 @@ watch(
       requestedFocusId.value,
     ] as const,
   ([active, path, sort, order, containerPath, focusPath, focusId]) => {
-    // KeepAlive 缓存期间切走路由会清空 query；停用状态忽略路由变化，回到目录页再按真实增量同步。
     if (!active) return;
     const next = [path, sort, order, containerPath, focusPath, focusId] as const;
     const previous = lastActiveRouteState;
@@ -1334,7 +1329,6 @@ const refreshOnRevision = useDebounceFn(() => {
   if (currentPath.value && !loading.value) void refreshCurrent();
 }, 250);
 const onLibraryRevision = (): void => {
-  // 扫描自己的目录时，批次变化由 done 统一刷新；不要让 debounce 跨过 done 后再触发第二次刷新。
   if (scanCoversCurrent.value) return;
   refreshOnRevision();
 };

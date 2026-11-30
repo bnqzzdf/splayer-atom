@@ -85,7 +85,6 @@ impl PlayedTimeline {
         self.played_source_samples
     }
 
-    /// Processed XRUN recovery 后，旧 HW queue 已经不再可信；把未播放部分记为 discontinuity 并开新 epoch。
     fn reset_after_discontinuity(&mut self) -> u64 {
         self.played_source_samples = self.submitted_source_samples;
         self.submitted_frames = 0;
@@ -93,8 +92,6 @@ impl PlayedTimeline {
         self.played_source_samples
     }
 
-    /// 已经完整 drain 的旧 HW queue 可以安全结束，不是 discontinuity。
-    /// 新一轮 `prepare -> play` 必须从 frame 0 建立新的硬件 epoch，但媒体源累计位置保持不变。
     fn reset_after_clean_drain(&mut self) -> u64 {
         self.played_source_samples = self.submitted_source_samples;
         self.submitted_frames = 0;

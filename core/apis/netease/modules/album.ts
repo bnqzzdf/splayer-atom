@@ -1,11 +1,3 @@
-/**
- * 专辑详情（元数据 + 曲目）
- *
- * params:
- * - id 专辑 id
- *
- * 响应：`{ code, album: { id, name, picUrl, artists, description, ... }, songs: NeteaseSong[] }`
- */
 
 import { createOption } from "../core/option";
 import type { NeteaseModule } from "../core/types";

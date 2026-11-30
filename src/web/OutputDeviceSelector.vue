@@ -16,13 +16,6 @@ const { t } = useI18n();
 const status = useStatusStore();
 const emit = defineEmits<{ selected: [] }>();
 
-/**
- * 是否落在封面玻璃弹层（全屏播放器的 Toolbar 传 true）。
- *
- * 该弹层恒为暗色玻璃（SPopover 的 cover 分支是 bg-black/55），而这里原来用的是
- * 应用主题的 on-surface 配色：主题跟随系统且系统为浅色时，on-surface 接近纯黑，
- * 落在暗玻璃上就等于看不见。cover 时整套配色改用封面色（text-cover 系）。
- */
 const props = withDefaults(defineProps<{ cover?: boolean }>(), { cover: false });
 
 const sectionLabelClass = computed(() =>
@@ -52,7 +45,6 @@ interface OutputGroup {
   refreshable: boolean;
 }
 
-/** 快捷输出菜单直接展示分类后的 Core snapshot，不再在 Popover 内嵌第二层 Select。 */
 const groups = computed<OutputGroup[]>(() => {
   const byKind: Record<OutputKind, AudioDevice[]> = { alsa: [], diretta: [], upnp: [] };
   for (const device of status.outputDevices) {
@@ -92,7 +84,6 @@ const refreshDiscovery = async (): Promise<void> => {
   if (refreshing.value) return;
   refreshing.value = true;
   try {
-    // /output/devices 每次都会重新执行 Diretta 与 UPnP discovery，并同时刷新 ALSA snapshot。
     await refreshDevices();
   } finally {
     refreshing.value = false;
@@ -111,7 +102,6 @@ const onSelect = async (deviceId: string): Promise<void> => {
 };
 
 onMounted(() => {
-  // 初始化尚未完成时补做一次加载；已有快照时打开面板不再重复扫描。
   if (!status.outputDevicesReady) void refreshDiscovery();
 });
 </script>

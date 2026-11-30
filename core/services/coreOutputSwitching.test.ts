@@ -88,14 +88,14 @@ test("native output selection never owns source reload or resume", () => {
   const nativeSwitch =
     nativeBindingSource
       .split("pub async fn set_output_device")[1]
-      ?.split("/// 获取当前选择的输出设备")[0] ?? "";
+      ?.split("pub fn get_selected_device_name")[0] ?? "";
   assert.match(nativeSwitch, /player\.set_output_device\(device_id\)\.into_napi\(\)/);
   assert.doesNotMatch(nativeSwitch, /self\.load\(|self\.seek\(|self\.play\(|pause_immediately/);
 });
 
 test("Web Control only sends the output id and never prepares or reloads a source", () => {
   const controlSwitch =
-    controlSource.split("export const switchDevice = async (")[1]?.split("/**\n * 设置队列")[0] ??
+    controlSource.split("export const switchDevice = async (")[1]?.split("export const playFrom")[0] ??
     "";
   assert.match(controlSwitch, /playerClient\.setOutputDevice\(deviceId\)/);
   assert.doesNotMatch(

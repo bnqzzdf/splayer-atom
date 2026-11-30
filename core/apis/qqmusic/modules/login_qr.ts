@@ -1,8 +1,3 @@
-/**
- * QM 二维码登录模块
- *
- * 支持 QQ 扫码与微信扫码两种原生扫码登录协议
- */
 
 import { randomUUID } from "node:crypto";
 import { WEB_UA, hash33 } from "../core/config";
@@ -16,7 +11,6 @@ import {
 import { coreLog } from "@main/utils/logger";
 import type { QMModule, QMParams } from "../core/types";
 
-/** 从 HTTP 响应中提取 Set-Cookie 并与已有 Cookies 合并 */
 const extractCookies = (
   res: Response,
   existingCookies: Record<string, string> = {},
@@ -50,10 +44,6 @@ const extractCookies = (
   return cookieMap;
 };
 
-/**
- * 获取二维码 Key 及图片内容
- * @param params.type 扫码类型，'qq' 或 'wx'，默认 'qq'
- */
 export const login_qr_key: QMModule = async (params: QMParams) => {
   const type = String(params.type ?? "qq").toLowerCase();
 
@@ -95,7 +85,6 @@ export const login_qr_key: QMModule = async (params: QMParams) => {
     };
   }
 
-  // 默认 QQ 扫码
   const url = `https://ssl.ptlogin2.qq.com/ptqrshow?appid=716027609&e=2&l=M&s=3&d=72&v=4&t=${Math.random()}&daid=383&pt_3rd_aid=100497308`;
   const res = await fetch(url, {
     headers: {
@@ -120,11 +109,6 @@ export const login_qr_key: QMModule = async (params: QMParams) => {
   };
 };
 
-/**
- * 轮询二维码扫描状态
- * @param params.key 二维码 Key（QQ 为 qrsig，微信为 uuid）
- * @param params.type 扫码类型，'qq' 或 'wx'
- */
 export const login_qr_check: QMModule = async (params: QMParams) => {
   const key = String(params.key ?? "");
   const type = String(params.type ?? "qq").toLowerCase();
@@ -151,10 +135,10 @@ export const login_qr_check: QMModule = async (params: QMParams) => {
     const wxCode = match[2];
 
     if (errcode === 404) {
-      return { code: 200, status: 2 }; // 已扫码待确认
+      return { code: 200, status: 2 };
     }
     if (errcode === 402 || errcode === 403) {
-      return { code: 200, status: 0 }; // 已过期或已取消
+      return { code: 200, status: 0 };
     }
     if (errcode === 405 && wxCode) {
       const wxLoginData = await qmRequest<QQMusicCredential>(
@@ -181,7 +165,6 @@ export const login_qr_check: QMModule = async (params: QMParams) => {
     return { code: 200, status: 1 };
   }
 
-  // QQ 扫码检查
   const ptqrtoken = hash33(key, 0);
   const query = new URLSearchParams({
     u1: "https://graph.qq.com/oauth2.0/login_jump",
@@ -218,10 +201,10 @@ export const login_qr_check: QMModule = async (params: QMParams) => {
   const nickname = args[5] || "";
 
   if (statusCode === "65") {
-    return { code: 200, status: 0 }; // 已失效
+    return { code: 200, status: 0 };
   }
   if (statusCode === "67") {
-    return { code: 200, status: 2, nickname }; // 正在验证中
+    return { code: 200, status: 2, nickname };
   }
   if (statusCode === "0") {
     const jumpUrl = args[2] ?? "";
@@ -229,10 +212,8 @@ export const login_qr_check: QMModule = async (params: QMParams) => {
       throw new Error(`无效的跳转链接: ${jumpUrl}`);
     }
 
-    // 收集 ptqrlogin 返回的所有 cookies 并附带 qrsig
     const initialCookies = extractCookies(res, { qrsig: key });
 
-    // 请求 check_sig 校验跳转并建立会话 Cookie
     coreLog.info("[qm-login] 正在执行 check_sig 授权...", { jumpUrl });
     const checkSigRes = await fetch(jumpUrl, {
       headers: {
@@ -257,7 +238,6 @@ export const login_qr_check: QMModule = async (params: QMParams) => {
       throw new Error("获取 p_skey 失败");
     }
 
-    // 请求 authorize 换取授权 code
     const authBody = new URLSearchParams({
       response_type: "code",
       client_id: "100497308",
@@ -296,7 +276,6 @@ export const login_qr_check: QMModule = async (params: QMParams) => {
     }
     const code = codeMatch[1];
 
-    // QQLogin 换取音乐凭据
     const qqLoginData = await qmRequest<QQMusicCredential>(
       "QQConnectLogin.LoginServer",
       "QQLogin",

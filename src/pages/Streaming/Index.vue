@@ -54,7 +54,6 @@ const switchTab = (key: string): void => {
   router.push(key);
 };
 
-/** 当前 tab 的图标 + 数量 */
 const countMeta = computed(() => {
   switch (activeTab.value) {
     case "/streaming/albums":
@@ -81,7 +80,6 @@ const countMeta = computed(() => {
   }
 });
 
-/** 服务器选项 */
 const serverOptions = computed<SSelectOption[]>(() =>
   servers.value.map((s) => ({ value: s.id, label: s.name })),
 );
@@ -95,7 +93,6 @@ const goToSettings = (): void => {
   settingsDialog.show("mediaSource");
 };
 
-/** 重连当前激活服务器 */
 const reconnecting = ref(false);
 const handleReconnect = async (): Promise<void> => {
   if (!activeServerId.value || reconnecting.value) return;
@@ -107,7 +104,6 @@ const handleReconnect = async (): Promise<void> => {
   }
 };
 
-/** 刷新当前激活服务器媒体库 */
 const handleRefresh = (): void => {
   void streaming.refreshLibrary(true);
 };
@@ -127,12 +123,12 @@ const handleMoreMenu = (key: string): void => {
 
 <template>
   <div class="flex flex-col h-full">
-    <!-- 顶栏 -->
+
     <div class="shrink-0 px-5 pb-2">
       <div
         class="flex flex-col sm:flex-row sm:items-center justify-between mt-2 mb-4 gap-3 sm:gap-4"
       >
-        <!-- 标题 + 数量统计 -->
+
         <div class="flex items-baseline gap-4 min-w-0">
           <h1 class="text-3xl font-bold text-on-surface shrink-0 text-balance">
             {{ t("nav.streaming") }}
@@ -179,10 +175,10 @@ const handleMoreMenu = (key: string): void => {
           </SDropdownMenu>
         </div>
       </div>
-      <!-- Tabs -->
+
       <STabs :model-value="activeTab" :tabs="tabs" @update:model-value="switchTab" />
     </div>
-    <!-- 空状态：未配置服务器 -->
+
     <div v-if="servers.length === 0" class="flex-1 flex items-center justify-center">
       <div class="text-center text-on-surface-variant/60">
         <IconLucideServer class="size-12 mx-auto mb-3 opacity-30" />
@@ -193,7 +189,7 @@ const handleMoreMenu = (key: string): void => {
         </SButton>
       </div>
     </div>
-    <!-- 已配置服务器但未连接 -->
+
     <div v-else-if="!isConnected" class="flex-1 flex items-center justify-center">
       <div class="text-center text-on-surface-variant/60 max-w-md px-6">
         <IconLucideUnplug class="size-12 mx-auto mb-3 opacity-30" />
@@ -223,11 +219,11 @@ const handleMoreMenu = (key: string): void => {
         </SButton>
       </div>
     </div>
-    <!-- 子路由 -->
+
     <div v-else class="flex-1 min-h-0">
       <router-view v-slot="{ Component, route: tabRoute }">
         <KeepAlive :max="4" :include="['StreamingSongs', 'StreamingLibraryGrid']">
-          <!-- 三个封面页共用组件，按路由保留各自的滚动状态。 -->
+
           <component :is="Component" :key="tabRoute.name ?? undefined" />
         </KeepAlive>
       </router-view>

@@ -9,7 +9,6 @@ describe("shortCommit", () => {
   });
 
   it("matches the short commit used in the bundled artifact file name", () => {
-    // splayer-atom-core-1.1.1-47c71df6-20260924-101404-bundled-linux-x64.tar.gz
     const artifactName =
       "splayer-atom-core-1.1.1-47c71df6-20260924-101404-bundled-linux-x64.tar.gz";
     const fromArtifact = artifactName.split("-")[4];
@@ -23,7 +22,6 @@ describe("shortCommit", () => {
   it("never truncates an unknown placeholder or invent characters", () => {
     assert.equal(shortCommit("unknown"), "unknown");
     assert.equal(shortCommit(""), "");
-    // 短于约定长度时原样返回，避免把 7 位补成 8 位这种伪造身份。
     assert.equal(shortCommit("47c71df"), "47c71df");
   });
 });

@@ -47,10 +47,6 @@ const getNativeModule = (): StreamingNativeModule => {
   return nativeModule;
 };
 
-/**
- * 调用 Qobuz/TIDAL 唯一 Rust 协议实现。
- * Node Core 仍持有 session、凭据和播放策略；这里不提供 JS fallback。
- */
 export const callStreamingNative = async (
   platform: ManagedStreamingPlatform,
   action: string,

@@ -1,11 +1,5 @@
 import type { LyricLine } from "@shared/types/lyrics";
 
-/**
- * 查找下一个主行（非背景行）的索引
- * @param lines - 歌词行数组
- * @param from - 起始索引（不含）
- * @returns 下一个主行索引，未找到返回 -1
- */
 const findNextMain = (lines: LyricLine[], from: number): number => {
   for (let idx = from + 1; idx < lines.length; idx++) {
     if (!lines[idx].isBG) return idx;
@@ -13,19 +7,13 @@ const findNextMain = (lines: LyricLine[], from: number): number => {
   return -1;
 };
 
-/**
- * 歌词行规范化
- * @param lines - 待规范化的歌词行数组
- */
 export const normalizeLyricLines = (lines: LyricLine[]): void => {
-  // 规范化空格
   for (const line of lines) {
     for (const word of line.words) {
       word.word = word.word.replace(/\s+/g, " ");
     }
   }
 
-  // 同步行/词时间戳
   for (const line of lines) {
     const words = line.words;
     if (
@@ -42,7 +30,6 @@ export const normalizeLyricLines = (lines: LyricLine[]): void => {
     }
   }
 
-  // 连续背景行折叠
   let consecutiveBg = 0;
   for (const line of lines) {
     if (line.isBG) {
@@ -52,7 +39,6 @@ export const normalizeLyricLines = (lines: LyricLine[]): void => {
     }
   }
 
-  // 同步主行与紧随背景行的时间窗口
   for (let lineIdx = lines.length - 1; lineIdx >= 0; lineIdx--) {
     const line = lines[lineIdx];
     if (line.isBG) continue;
@@ -76,7 +62,6 @@ export const normalizeLyricLines = (lines: LyricLine[]): void => {
     line.endTime = bg.endTime = maxEnd;
   }
 
-  // 修正非刻意重叠（≤100ms 或不足下一行时长 10% 的重叠视作时间误差）
   for (let lineIdx = 0; lineIdx < lines.length - 1; lineIdx++) {
     const line = lines[lineIdx];
     if (line.isBG) continue;

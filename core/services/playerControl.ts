@@ -1,18 +1,7 @@
-/**
- * 播放控制聚合入口
- *
- * 把 HTTP/WS 与控制类插件发起的播放控制收敛到 Core playback session。
- */
 
 import { getPlayer } from "@main/services/engine";
 import * as playbackSession from "@main/services/playbackSession";
 
-/**
- * 跳转（毫秒）
- *
- * 返回的 Promise 透传引擎结果：WS/REST 等外部入口据此反馈失败；插件侧即发即忘，自行忽略即可。
- * @param positionMs - 目标位置（毫秒）
- */
 const seek = (positionMs: number): Promise<void> => {
   return playbackSession.seek(positionMs);
 };
@@ -60,8 +49,6 @@ export const playerControl = {
     playbackSession.assertSampleProcessingAvailable();
     getPlayer().setFadeDuration(durationMs);
   },
-  /** 通过 Core authoritative session 重建当前本地输出。 */
   reinitOutput: (): Promise<void> => playbackSession.reinitOutput(),
-  /** 当前播放进度（毫秒） */
   getPosition: (): number => playbackSession.getPlaybackStatus().position,
 };

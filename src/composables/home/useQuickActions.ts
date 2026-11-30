@@ -9,9 +9,6 @@ import IconCalendarDays from "~icons/lucide/calendar-days";
 import IconHeart from "~icons/sp/heart-mode";
 import IconRadio from "~icons/lucide/radio";
 
-/**
- * 首页快捷入口
- */
 export const useQuickActions = () => {
   const { t } = useI18n();
   const router = useRouter();
@@ -19,7 +16,6 @@ export const useQuickActions = () => {
   const { enterHeartMode } = useHeartMode();
   const { enterFmMode } = useFmMode();
 
-  /** 试试手气 */
   const playLucky = useThrottleFn(async (): Promise<void> => {
     const online = user.likedPlaylistTracks;
     const countRes = await libraryClient.getTrackCount();
@@ -29,7 +25,6 @@ export const useQuickActions = () => {
       toast.warning(t("home.quickActions.luck.empty"));
       return;
     }
-    // 两侧都有则各 50% 随机一侧，只有一侧则直接用那侧
     const fromLocal = hasLocal && (!hasOnline || Math.random() < 0.5);
     if (fromLocal) {
       const trackRes = await libraryClient.getRandomTrack();
@@ -41,13 +36,10 @@ export const useQuickActions = () => {
     if (onlineTrack) await player.playNow(onlineTrack);
   }, 800);
 
-  /** 进入心动模式 */
   const playHeartMode = useThrottleFn(() => enterHeartMode(), 800);
 
-  /** 进入私人 FM */
   const playFm = useThrottleFn(() => enterFmMode(), 800);
 
-  /** 快捷入口列表 */
   const quickActions = computed(() => [
     {
       icon: IconDices,

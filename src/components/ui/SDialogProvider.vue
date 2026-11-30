@@ -4,7 +4,6 @@ import { useDialog, type DialogType } from "@/composables/useDialog";
 const { t } = useI18n();
 const { dialogs, settle } = useDialog();
 
-/** DialogType 到 SButton type 的映射：default 走默认按钮色，其他透传 */
 const resolveButtonType = (
   type?: DialogType,
 ): "default" | "info" | "success" | "warning" | "error" => {
@@ -12,7 +11,6 @@ const resolveButtonType = (
   return type;
 };
 
-/** v-model:open 变 false 时视为点击关闭按钮 / 遮罩 / Esc，统一 resolve false */
 const handleOpenUpdate = (id: number, value: boolean): void => {
   if (!value) settle(id, false);
 };

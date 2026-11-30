@@ -181,7 +181,6 @@ const scope = (name: string): ScopedLogger => ({
   error: emit("error", name),
 });
 
-/** Core 日志直接写 stdout/stderr，由 systemd/journald 负责持久化；内存环形缓冲仅用于诊断导出。 */
 export const initLogger = (): void => {
   coreLog.info(`日志系统已初始化 (stdout/stderr, level=${getLogLevel()})`);
 };

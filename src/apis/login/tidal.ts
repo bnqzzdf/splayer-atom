@@ -1,7 +1,6 @@
 import type { PlatformProfile } from "@shared/types/platform";
 import * as tidalApi from "@/apis/tidal";
 
-/** 查询 TIDAL 登录状态 */
 export const fetchTidalLoginStatus = async (): Promise<PlatformProfile | null> => {
   try {
     const res = await tidalApi.authStatus();
@@ -20,7 +19,6 @@ export const fetchTidalLoginStatus = async (): Promise<PlatformProfile | null> =
   }
 };
 
-/** 登出 TIDAL */
 export const logoutTidal = async (): Promise<void> => {
   try {
     await tidalApi.logout();

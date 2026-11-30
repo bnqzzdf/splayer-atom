@@ -7,19 +7,12 @@ import {
 } from "@applemusic-like-lyrics/core";
 
 export interface BackgroundRenderProps {
-  /** 专辑封面资源 URL */
   album?: string;
-  /** 是否处于播放状态，默认为 true */
   playing?: boolean;
-  /** 动画流动速度，默认为 2 */
   flowSpeed?: number;
-  /** 是否有歌词，默认为 true */
   hasLyric?: boolean;
-  /** 帧率，默认为 30 */
   fps?: number;
-  /** 渲染缩放比例，默认为 0.5 */
   renderScale?: number;
-  /** 渲染器类，默认为 MeshGradientRenderer */
   renderer?: new (...args: ConstructorParameters<typeof BaseRenderer>) => BaseRenderer;
 }
 
@@ -34,12 +27,8 @@ const props = withDefaults(defineProps<BackgroundRenderProps>(), {
 
 const wrapperRef = ref<HTMLDivElement | null>(null);
 
-// 外部渲染器实例引用
 const bgRenderRef = shallowRef<AbstractBaseRenderer>();
 
-/**
- * 统一同步更新属性状态到底层渲染器
- */
 const updateRendererState = () => {
   const renderer = bgRenderRef.value;
   if (!renderer) return;
@@ -53,9 +42,6 @@ const updateRendererState = () => {
   syncRendererMotion();
 };
 
-/**
- * 同步流体背景运动状态
- */
 const syncRendererMotion = () => {
   const renderer = bgRenderRef.value;
   if (!renderer) return;
@@ -79,10 +65,8 @@ onMounted(() => {
   document.addEventListener("visibilitychange", syncRendererMotion);
   if (!wrapperRef.value) return;
 
-  // 初始化 AMLL 底层渲染器
   bgRenderRef.value = CoreBackgroundRender.new(props.renderer);
 
-  // 设置 Canvas 自适应容器并附着 DOM
   const el = bgRenderRef.value.getElement();
   el.style.width = "100%";
   el.style.height = "100%";
@@ -96,14 +80,12 @@ onBeforeUnmount(() => {
   document.removeEventListener("visibilitychange", syncRendererMotion);
   const renderer = bgRenderRef.value;
   if (renderer) {
-    // 同步释放底层 Canvas 与 WebGL 上下文，避免上下文泄漏
     renderer.pause();
     renderer.dispose();
     bgRenderRef.value = undefined;
   }
 });
 
-// 属性变化监听
 watch(
   () => props.album,
   (val) => {

@@ -14,7 +14,6 @@ export const isAlsaProcessedOutput = (
   mode: AlsaPlaybackMode = getAlsaPlaybackMode(),
 ): boolean => mode === "processed" && deviceId != null && isDirectAlsaHardwareOutput(deviceId);
 
-/** 本地 native Direct 输入契约：Diretta 固定 direct，ALSA 由显式模式决定。 */
 export const isLocalDirectOutput = (deviceId: string | null | undefined): boolean =>
   isDirettaOutput(deviceId) || isAlsaDirectOutput(deviceId);
 

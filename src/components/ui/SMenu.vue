@@ -2,19 +2,14 @@
 import type { Component, VNode, ComponentPublicInstance } from "vue";
 
 export interface SMenuItem {
-  /** 菜单项类型 */
   type?: "item" | "divider" | "group";
   key: string;
   label?: string;
   icon?: Component;
-  /** 封面 URL */
   cover?: string;
-  /** 是否以封面形式展示 */
   showCover?: boolean;
   disabled?: boolean;
-  /** group 类型的自定义渲染内容 */
   render?: () => VNode;
-  /** item 类型的行尾自定义内容 */
   trailing?: () => VNode;
 }
 
@@ -22,11 +17,8 @@ const props = withDefaults(
   defineProps<{
     items: SMenuItem[];
     modelValue?: string;
-    /** 尺寸：small（紧凑）| medium（默认）| large（宽松） */
     size?: "small" | "medium" | "large";
-    /** 折叠模式 */
     collapsed?: boolean;
-    /** 挂载时把选中项滚动到可视区中间 */
     centerActiveOnMount?: boolean;
   }>(),
   { size: "medium", collapsed: false, centerActiveOnMount: false },
@@ -37,7 +29,6 @@ const emit = defineEmits<{
   select: [key: string];
 }>();
 
-/** 各菜单项行元素，按 key 收集，用于定位选中项 */
 const itemEls = new Map<string, HTMLElement>();
 const setItemEl = (key: string, el: Element | ComponentPublicInstance | null): void => {
   if (el instanceof HTMLElement) itemEls.set(key, el);
@@ -90,9 +81,9 @@ const handleSelect = (item: SMenuItem) => {
 <template>
   <nav class="flex flex-col gap-1">
     <template v-for="item in items" :key="item.key">
-      <!-- 分隔线 -->
+
       <SDivider v-if="item.type === 'divider'" class="mx-1" />
-      <!-- 分类标题 -->
+
       <div
         v-else-if="item.type === 'group' && item.render"
         class="overflow-hidden transition-[max-height,opacity] duration-300"
@@ -100,7 +91,7 @@ const handleSelect = (item: SMenuItem) => {
       >
         <component :is="item.render" />
       </div>
-      <!-- 菜单项 -->
+
       <STooltip
         v-else-if="!item.type || item.type === 'item'"
         :content="item.label ?? ''"
@@ -140,7 +131,7 @@ const handleSelect = (item: SMenuItem) => {
           >
             {{ item.label }}
           </span>
-          <!-- 行尾自定义 -->
+
           <div
             v-if="!collapsed && item.trailing"
             class="shrink-0 transition-opacity duration-300"

@@ -34,16 +34,11 @@ import { useProviderSessionsStore } from "./providerSessions";
 import { toast } from "@/composables/useToast";
 import i18n from "@/i18n";
 
-/** 登录 cookie 保活间隔 */
 const REFRESH_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
-/** 「我喜欢的音乐」歌单曲目 */
 const LIKED_PLAYLIST_CACHE_KEY = "liked-playlist";
-/** 用户红心 id 列表 */
 const LIKED_SONG_IDS_CACHE_KEY = "liked-song-ids";
-/** 用户歌单元数据列表 */
 const PLAYLISTS_CACHE_KEY = "playlists";
-/** 云盘曲目缓存 */
 const CLOUD_CACHE_KEY = "cloud-tracks";
 
 interface LikedPlaylistCache {
@@ -85,70 +80,45 @@ export const useUserStore = defineStore(
   "user",
   () => {
     const providerSessions = useProviderSessionsStore();
-    /** 用户基础资料 */
     const profile = ref<UserProfile | null>(null);
-    /** 上一次 login_refresh 时间戳（毫秒） */
     const lastRefreshAt = ref<number>(0);
-    /** 上一次尝试刷新时间戳（毫秒） */
     let lastRefreshAttemptAt = 0;
     let statusRequestId = 0;
     let invalidationPromise: Promise<void> | null = null;
-    /** 登录凭据是否存在以 Core provider session 为权威；profile 仅负责网易 UI 资料。 */
     const isLoggedIn = computed(() => providerSessions.isAuthenticated("netease"));
-    /** 全部歌单 */
     const playlists = shallowRef<Playlist[]>([]);
-    /** 红心歌曲 id 集合 */
     const likedSongIds = shallowRef<Set<string>>(new Set());
-    /** 收藏专辑 */
     const albums = shallowRef<Album[]>([]);
-    /** 收藏歌手 */
     const artists = shallowRef<Artist[]>([]);
-    /** 用户等级 */
     const level = ref<number | undefined>(undefined);
-    /** 订阅计数 */
     const subcount = ref<UserSubcount>(EMPTY_SUBCOUNT);
-    /** 「我喜欢的音乐」歌单 */
     const likedPlaylistTracks = shallowRef<Track[]>([]);
-    /** 是否在拉取歌单曲目 */
     const likedPlaylistLoading = ref(false);
-    /** 当前 tracks 关联的 playlistId */
     let currentLikedPlaylistId: string | null = null;
-    /** 进行中的拉取 */
     let likedPlaylistAbort: AbortController | null = null;
 
-    /** 云盘曲目 */
     const cloudTracks = shallowRef<Track[]>([]);
-    /** 云盘曲目总数（服务端返回，可能 > tracks.length 在拉取过程中） */
     const cloudCount = ref(0);
-    /** 已用容量（字节） */
     const cloudSize = ref(0);
-    /** 总容量（字节） */
     const cloudMaxSize = ref(0);
-    /** 是否在拉取云盘 */
     const cloudLoading = ref(false);
-    /** 进行中的云盘拉取 */
     let cloudAbort: AbortController | null = null;
 
-    /** 「我喜欢的音乐」歌单 id */
     const likedPlaylistId = computed<string | null>(() => playlists.value[0]?.id ?? null);
 
-    /** 自建歌单 */
     const createdPlaylists = computed<Playlist[]>(() => {
       const n = subcount.value.createdPlaylistCount || 0;
       if (n <= 0) return playlists.value.slice(0, 1);
       return playlists.value.slice(0, n);
     });
 
-    /** 收藏歌单 */
     const subscribedPlaylists = computed<Playlist[]>(() => {
       const n = subcount.value.createdPlaylistCount || 0;
       return playlists.value.slice(n > 0 ? n : 1);
     });
 
-    /** 是否红心 */
     const isLiked = (trackId: string): boolean => likedSongIds.value.has(trackId);
 
-    /** 持久化红心 id 列表 */
     const persistLikedSongIds = (): void => {
       const userId = profile.value?.userId;
       if (!userId) return;
@@ -160,10 +130,6 @@ export const useUserStore = defineStore(
       cacheDb.setItem(LIKED_SONG_IDS_CACHE_KEY, payload).catch(() => {});
     };
 
-    /**
-     * 两组红心 id 是否一致
-     * @param ids 歌曲 id 列表
-     */
     const hasSameLikedSongIds = (ids: Iterable<string>): boolean => {
       const next = new Set(ids);
       if (next.size !== likedSongIds.value.size) return false;
@@ -173,10 +139,6 @@ export const useUserStore = defineStore(
       return true;
     };
 
-    /**
-     * 应用远端红心 id 列表
-     * @param ids 歌曲 id 列表
-     */
     const applyLikedSongIds = (ids: Iterable<string>): void => {
       const next = [...ids];
       if (hasSameLikedSongIds(next)) return;
@@ -184,11 +146,9 @@ export const useUserStore = defineStore(
       persistLikedSongIds();
     };
 
-    /** 当前已加载的喜欢歌单是否与红心 id 集合一致 */
     const isLikedPlaylistFresh = (): boolean =>
       hasSameLikedSongIds(likedPlaylistTracks.value.map((track) => track.id));
 
-    /** 清空所有用户内容 */
     const clearContent = (): void => {
       playlists.value = [];
       likedSongIds.value = new Set();
@@ -208,7 +168,6 @@ export const useUserStore = defineStore(
       cloudLoading.value = false;
     };
 
-    /** 清除渲染端账号状态 */
     const resetAccountState = (): void => {
       profile.value = null;
       lastRefreshAt.value = 0;
@@ -216,7 +175,6 @@ export const useUserStore = defineStore(
       clearContent();
     };
 
-    /** 清除失效凭据并切换到游客会话 */
     const invalidateSession = async (): Promise<void> => {
       statusRequestId += 1;
       resetAccountState();
@@ -231,7 +189,6 @@ export const useUserStore = defineStore(
       return invalidationPromise;
     };
 
-    /** 从缓存填充喜欢歌单 */
     const hydrateLikedPlaylistFromCache = async (playlistId: string): Promise<void> => {
       try {
         const cached = await cacheDb.getItem<LikedPlaylistCache>(LIKED_PLAYLIST_CACHE_KEY);
@@ -242,11 +199,6 @@ export const useUserStore = defineStore(
       }
     };
 
-    /**
-     * 持久化喜欢歌单曲目缓存
-     * @param playlistId 歌单 id
-     * @param tracks 歌单曲目
-     */
     const persistLikedPlaylistCache = (playlistId: string, tracks: Track[]): void => {
       const payload: LikedPlaylistCache = {
         playlistId,
@@ -256,7 +208,6 @@ export const useUserStore = defineStore(
       cacheDb.setItem(LIKED_PLAYLIST_CACHE_KEY, payload).catch(() => {});
     };
 
-    /** 拉取最新喜欢歌单曲目 */
     const refreshLikedPlaylist = async (playlistId: string): Promise<void> => {
       likedPlaylistAbort?.abort();
       const controller = new AbortController();
@@ -285,12 +236,6 @@ export const useUserStore = defineStore(
       }
     };
 
-    /**
-     * 确保「我喜欢的音乐」曲目已就绪
-     * - 首次访问该歌单：缓存即时上屏 + 网络刷新
-     * - 再次访问：likedSongIds 与已加载曲目内容不一致时刷新（外部增删过 → 数据脏）
-     * @param force true 强制走网络刷新（用户手动点刷新时用）
-     */
     const ensureLikedPlaylist = async (force = false): Promise<void> => {
       const playlistId = likedPlaylistId.value;
       if (!playlistId) return;
@@ -307,7 +252,6 @@ export const useUserStore = defineStore(
       }
     };
 
-    /** 恢复云盘缓存 */
     const hydrateCloudFromCache = async (userId: number): Promise<void> => {
       try {
         const cached = await cacheDb.getItem<CloudCache>(CLOUD_CACHE_KEY);
@@ -322,7 +266,6 @@ export const useUserStore = defineStore(
       }
     };
 
-    /** 把当前云盘状态写回 */
     const persistCloudCache = (): void => {
       const userId = profile.value?.userId;
       if (!userId) return;
@@ -337,7 +280,6 @@ export const useUserStore = defineStore(
       cacheDb.setItem(CLOUD_CACHE_KEY, payload).catch(() => {});
     };
 
-    /** 分页获取云盘全部曲目 */
     const refreshCloud = async (): Promise<void> => {
       cloudAbort?.abort();
       const controller = new AbortController();
@@ -367,10 +309,6 @@ export const useUserStore = defineStore(
       }
     };
 
-    /**
-     * 确保云盘曲目已就绪
-     * @param force true 时无论是否有缓存都重新拉取
-     */
     const ensureCloud = async (force = false): Promise<void> => {
       const userId = profile.value?.userId;
       if (!userId) return;
@@ -380,10 +318,6 @@ export const useUserStore = defineStore(
       await refreshCloud();
     };
 
-    /**
-     * 从云盘删除歌曲
-     * @param trackIds 曲目 id 列表
-     */
     const removeCloudTracks = async (trackIds: string[]): Promise<void> => {
       if (trackIds.length === 0) return;
       await deleteCloudSongs(trackIds);
@@ -393,7 +327,6 @@ export const useUserStore = defineStore(
       persistCloudCache();
     };
 
-    /** 从缓存恢复轻量内容 */
     const hydrateContentFromCache = async (userId: number): Promise<void> => {
       try {
         const [cachedIds, cachedPlaylists] = await Promise.all([
@@ -412,10 +345,6 @@ export const useUserStore = defineStore(
       }
     };
 
-    /**
-     * 拉取并应用用户歌单
-     * @param uid 用户 ID
-     */
     const fetchAndApplyPlaylists = async (uid: number): Promise<void> => {
       const sub = await fetchSubcount();
       if (profile.value?.userId !== uid) return;
@@ -432,13 +361,8 @@ export const useUserStore = defineStore(
       cacheDb.setItem(PLAYLISTS_CACHE_KEY, payload).catch(() => {});
     };
 
-    /**
-     * 全量拉取用户内容
-     * 并行发起，失败的子任务不会阻塞其他类目
-     */
     const loadContent = async (uid: number): Promise<void> => {
       if (!uid) return;
-      // 缓存即时上屏，不阻塞后续网络
       await hydrateContentFromCache(uid);
       if (profile.value?.userId !== uid) return;
       const settled = await Promise.allSettled([
@@ -467,10 +391,6 @@ export const useUserStore = defineStore(
       }
     };
 
-    /**
-     * 切换红心状态
-     * @param trackId - 曲目全局 id
-     */
     const toggleLike = async (trackId: string): Promise<boolean> => {
       const wasLiked = likedSongIds.value.has(trackId);
       const next = new Set(likedSongIds.value);
@@ -491,7 +411,6 @@ export const useUserStore = defineStore(
       }
     };
 
-    /** 重新获取歌单列表 */
     const refreshPlaylists = async (): Promise<void> => {
       const uid = profile.value?.userId;
       if (!uid) return;
@@ -502,31 +421,17 @@ export const useUserStore = defineStore(
       }
     };
 
-    /**
-     * 新建歌单
-     * @param name 歌单名称
-     * @param privacy 歌单隐私设置，0 为公开，10 为私密
-     */
     const createPlaylist = async (name: string, privacy: 0 | 10 = 0): Promise<Playlist> => {
       const created = await apiCreatePlaylist(name, privacy);
       await refreshPlaylists();
       return created;
     };
 
-    /**
-     * 删除自建歌单
-     * @param id 歌单 ID
-     */
     const deletePlaylist = async (id: string): Promise<void> => {
       await apiDeletePlaylist(id);
       await refreshPlaylists();
     };
 
-    /**
-     * 改歌单名/描述
-     * @param id 歌单 ID
-     * @param data 包含要更新的名称和描述
-     */
     const updatePlaylist = async (
       id: string,
       data: { name?: string; description?: string },
@@ -540,12 +445,6 @@ export const useUserStore = defineStore(
       await refreshPlaylists();
     };
 
-    /**
-     * 加歌到歌单
-     * @param playlistId 歌单 ID
-     * @param trackIds 曲目 ID 列表
-     * @returns 成功添加的曲目数量
-     */
     const addTracksToPlaylist = async (playlistId: string, trackIds: string[]): Promise<number> => {
       const count = await addToPlaylist(playlistId, trackIds);
       if (count <= 0) return 0;
@@ -559,11 +458,6 @@ export const useUserStore = defineStore(
       return count;
     };
 
-    /**
-     * 从歌单移除曲目
-     * @param playlistId 歌单 ID
-     * @param trackIds 曲目 ID 列表
-     */
     const removeTracksFromPlaylist = async (
       playlistId: string,
       trackIds: string[],
@@ -582,27 +476,12 @@ export const useUserStore = defineStore(
       await refreshPlaylists();
     };
 
-    /**
-     * 收藏类写操作的前置校验。
-     *
-     * 网易云的「订阅歌单 / 收藏专辑 / 收藏歌手」都必须登录；未登录直接调接口时
-     * 服务端只会回一个语义不明的错误（实测 302「系统错误」，连续重试后变成
-     * 405「操作过于频繁」），用户根本看不出真正原因。这里先拦下来给明确提示。
-     * @returns 是否已登录、可以继续调用
-     */
     const requireNeteaseLogin = (): boolean => {
       if (isLoggedIn.value) return true;
       toast.error(i18n.global.t("errors.SUBSCRIBE_LOGIN_REQUIRED"));
       return false;
     };
 
-    /**
-     * 收藏类写操作的错误归一。
-     *
-     * 网易云对写操作的风控会回 405「操作过于频繁」（实测：账号已登录、取消订阅正常、
-     * 只有订阅被拒，换 weapi 通道也一样，属服务端风控），302「系统错误」同样语义不明。
-     * 这两种换成可读提示，避免用户只看到 "netease 405: ..." 这种原始报文。
-     */
     const reportSubscribeFailure = (error: unknown): void => {
       const raw = error instanceof Error ? error.message : String(error);
       if (/405|操作过于频繁|302|系统错误|too frequent/i.test(raw)) {
@@ -612,7 +491,6 @@ export const useUserStore = defineStore(
       toast.error(raw || i18n.global.t("errors.UNKNOWN"));
     };
 
-    /** 订阅 / 取消订阅他人歌单 */
     const togglePlaylistSubscribe = async (
       playlistId: string,
       subscribe: boolean,
@@ -627,7 +505,6 @@ export const useUserStore = defineStore(
       await refreshPlaylists();
     };
 
-    /** 收藏 / 取消收藏专辑 */
     const toggleAlbumSubscribe = async (albumId: string, subscribe: boolean): Promise<void> => {
       if (!requireNeteaseLogin()) return;
       try {
@@ -639,7 +516,6 @@ export const useUserStore = defineStore(
       albums.value = await fetchUserAlbums();
     };
 
-    /** 收藏 / 取消收藏歌手 */
     const toggleArtistSubscribe = async (artistId: string, subscribe: boolean): Promise<void> => {
       if (!requireNeteaseLogin()) return;
       try {
@@ -651,13 +527,11 @@ export const useUserStore = defineStore(
       artists.value = await fetchUserArtists();
     };
 
-    /** 同步用户内容 */
     const syncContent = (uid: number | undefined): void => {
       if (uid) void loadContent(uid);
       else clearContent();
     };
 
-    /** 续期 cookie */
     const refresh = async (): Promise<void> => {
       lastRefreshAttemptAt = Date.now();
       try {
@@ -668,7 +542,6 @@ export const useUserStore = defineStore(
       }
     };
 
-    /** 校验 cookie 并同步最新 profile 与用户内容 */
     const fetchStatus = async (): Promise<boolean> => {
       const requestId = ++statusRequestId;
       try {
@@ -698,7 +571,6 @@ export const useUserStore = defineStore(
           await invalidateSession();
           return false;
         }
-        // 网络失败保留缓存的 profile，不强制登出（离线可用性）
         return profile.value !== null;
       }
     };
@@ -707,7 +579,6 @@ export const useUserStore = defineStore(
       void fetchStatus();
     });
 
-    /** 登出 */
     const logout = async (): Promise<void> => {
       try {
         await logoutNetease();

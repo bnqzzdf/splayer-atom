@@ -4,19 +4,12 @@ import { checkboxGroupContextKey, type GroupSize, type SCheckboxGroupValue } fro
 type SCheckSize = GroupSize;
 
 export interface SCheckboxProps {
-  /** 勾选状态（语义优先） */
   checked?: boolean;
-  /** 兼容默认 v-model（不推荐） */
   modelValue?: boolean;
-  /** 分组模式下的值 */
   value?: SCheckboxGroupValue;
-  /** 半选状态 */
   indeterminate?: boolean;
-  /** 禁用状态 */
   disabled?: boolean;
-  /** 尺寸 */
   size?: SCheckSize;
-  /** 文本标签 */
   label?: string;
 }
 

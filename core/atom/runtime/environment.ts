@@ -19,7 +19,6 @@ const defaultUserDataDir = (): string => {
   return path.join(envText("APPDATA") ?? os.homedir(), "SPlayer Atom");
 };
 
-/** Node Core 的最小运行时环境。 */
 export const runtimeEnvironment = {
   get appName(): string {
     return envText("ATOM_APP_NAME") ?? "SPlayer Atom";

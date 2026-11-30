@@ -8,7 +8,6 @@ struct Allocation<T> {
     data: UnsafeCell<T>,
 }
 
-// 只有解码线程能修改载荷，外部引用归零后才能复用。
 unsafe impl<T: Send> Sync for Allocation<T> {}
 
 pub(crate) struct DirectStorage<T> {
@@ -49,7 +48,6 @@ impl<T> DirectStorage<T> {
                 Some(index) => self.retired.swap_remove(index),
                 None => Self::allocate(allocate()?),
             };
-            // SDK 仍可能读旧载荷，解码线程只复用没有外部引用的分配。
             self.retired
                 .push(std::mem::replace(&mut self.current, next));
         }

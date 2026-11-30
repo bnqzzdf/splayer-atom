@@ -1,7 +1,6 @@
 <script setup lang="ts">
 withDefaults(
   defineProps<{
-    /** 方向 */
     vertical?: boolean;
   }>(),
   { vertical: false },

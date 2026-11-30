@@ -20,7 +20,6 @@ const { isMobile } = useResponsiveLayout();
 
 const toggleMobileNav = inject<() => void>("toggleMobileNav", () => {});
 
-/** 界面缩放弹窗开关 */
 const uiZoomOpen = ref(false);
 
 const themeIcon = computed(() => {
@@ -55,7 +54,7 @@ const onMenuSelect = (key: string): void => {
 
 <template>
   <div class="flex items-center justify-between flex-1 h-full min-w-0">
-    <!-- 手机窄屏顶栏：菜单、返回、前进、搜索、账户、更多 -->
+
     <template v-if="isMobile">
       <div class="flex items-center gap-1.5 min-w-0 shrink-0">
         <SButton
@@ -108,9 +107,9 @@ const onMenuSelect = (key: string): void => {
       </div>
     </template>
 
-    <!-- 桌面与平板顶栏 -->
+
     <template v-else>
-      <!-- 左侧 -->
+
       <div class="flex items-center gap-2 sm:gap-3 min-w-0 shrink-0">
         <SButton
           class="shrink-0"
@@ -134,9 +133,9 @@ const onMenuSelect = (key: string): void => {
         </SButton>
         <NavSearch />
       </div>
-      <!-- 中间 -->
+
       <div class="flex-1 h-full min-w-4" />
-      <!-- 右侧 -->
+
       <div class="flex items-center gap-2 sm:gap-3 shrink-0">
         <NavUser />
         <SDropdownMenu :items="menuItems" @select="onMenuSelect">

@@ -1,12 +1,3 @@
-/**
- * 更新歌单描述
- *
- * params:
- * - id    歌单 id
- * - desc  新描述（空字符串清空）
- *
- * 响应：`{ code }`
- */
 
 import { createOption } from "../core/option";
 import type { NeteaseModule } from "../core/types";

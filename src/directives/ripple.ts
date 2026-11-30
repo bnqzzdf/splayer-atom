@@ -1,12 +1,5 @@
 import type { Directive } from "vue";
 
-/**
- * v-ripple 涟漪指令
- *
- * 用法：
- *   v-ripple          — 启用涟漪
- *   v-ripple="false"  — 禁用
- */
 
 const RIPPLE_HANDLER = Symbol("rippleHandler");
 

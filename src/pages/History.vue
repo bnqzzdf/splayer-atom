@@ -26,7 +26,6 @@ const handlePlayAll = (): void => {
 
 const clearConfirmOpen = ref(false);
 
-/** 更多菜单 */
 const moreMenuItems = computed<DropdownMenuItem[]>(() => [
   {
     key: "clear",
@@ -51,7 +50,7 @@ onMounted(() => {
 
 <template>
   <div class="flex flex-col h-full">
-    <!-- 顶栏 -->
+
     <div class="shrink-0 px-5 pb-2">
       <div class="flex items-center justify-between mt-2 mb-4">
         <div class="flex items-baseline gap-4">
@@ -105,7 +104,7 @@ onMounted(() => {
         </div>
       </div>
     </div>
-    <!-- 列表 -->
+
     <Transition name="fade" mode="out-in" :duration="150">
       <div v-if="history.tracks.length > 0" key="list" class="flex-1 min-h-0">
         <SongList
@@ -124,7 +123,7 @@ onMounted(() => {
         </div>
       </div>
     </Transition>
-    <!-- 清空确认 -->
+
     <SDialog v-model:open="clearConfirmOpen" :title="t('history.clearConfirmTitle')">
       {{ t("history.clearConfirmContent") }}
       <template #footer="{ close }">

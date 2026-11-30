@@ -3,10 +3,6 @@ import { useThemeStore } from "@/stores/theme";
 import { getByPath, setByPath } from "@shared/utils/path";
 import { computed, type WritableComputedRef } from "vue";
 
-/**
- * 根据 binding 配置创建与 store 双向绑定的 computed
- * 仅在 SettingsItem 组件内按需调用
- */
 export const useSettingModel = (binding: {
   store: "settings" | "theme";
   path: string;
@@ -20,7 +16,6 @@ export const useSettingModel = (binding: {
   }
   const store = useSettingsStore();
 
-  // system.* 路径需要走 IPC 持久化
   if (binding.path.startsWith("system.")) {
     const ipcPath = binding.path.slice(7);
     return computed({

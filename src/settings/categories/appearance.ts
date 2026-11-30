@@ -36,7 +36,6 @@ const appearanceCategory: SettingCategory = {
             { value: "system", labelKey: "settings.themeMode.system" },
           ],
           defaultValue: "system",
-          // 图片背景下强制暗色，禁用此开关
           disabled: () => useThemeStore().appearanceStyle === "image",
         },
         {
@@ -68,7 +67,6 @@ const appearanceCategory: SettingCategory = {
           type: "switch",
           binding: { store: "theme", path: "globalTint" },
           defaultValue: false,
-          // 图片背景下强制开启全局着色，禁用切换
           disabled: () => useThemeStore().appearanceStyle === "image",
         },
       ],

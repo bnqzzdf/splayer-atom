@@ -17,7 +17,7 @@ test("Core exposes a loaded-track projection event without persisting resolved U
   assert.match(session, /publishTrackLoaded\(item, resolved\.source/);
   const snapshot = sharedPlayer
     .split("export interface PlaybackSessionSnapshot {")[1]
-    ?.split("/** 播放器状态快照 */")[0];
+    ?.split("export interface PlayerStatus")[0];
   assert.ok(snapshot, "PlaybackSessionSnapshot should exist");
   assert.doesNotMatch(snapshot, /source:/);
 });

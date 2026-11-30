@@ -44,35 +44,19 @@ const type = route.params.type as CollectionType;
 const id = route.params.id as string;
 
 const collection = shallowRef<Collection | null>(null);
-/** 正在加载 */
 const loading = ref(false);
-/** 错误信息 */
 const error = ref("");
-/** 取消当次加载 */
 let loadAbort: AbortController | null = null;
 
-/** 折叠状态 */
 const collapsed = ref(false);
-/** 简介弹窗 */
 const descriptionOpen = ref(false);
-/** 多目录专辑的目录选择弹窗 */
 const folderChoiceOpen = ref(false);
-/** 正在解析本地专辑所在目录 */
 const folderOpening = ref(false);
-/** 多目录专辑可跳转的目录 */
 const folderChoices = shallowRef<string[]>([]);
-/** 多碟专辑当前浏览范围；"all" 表示整张专辑。 */
 const selectedDisc = ref("all");
 
-/**
- * 简介正文。
- *
- * 各平台（Qobuz/TIDAL/网易云）的 description 可能带 HTML 标签，
- * 渲染侧统一转成纯文本——既保留段落结构，又不引入 v-html 的注入面。
- */
 const descriptionText = computed(() => htmlToText(collection.value?.description));
 
-/** 滚动超过阈值折叠 */
 const handleListScroll = (event: Event) => {
   const scrollTop = (event.target as HTMLElement).scrollTop;
   if (!collapsed.value && scrollTop > 10) {
@@ -82,7 +66,6 @@ const handleListScroll = (event: Event) => {
   }
 };
 
-/** 加载数据 */
 const loadCollection = async (): Promise<void> => {
   collapsed.value = false;
   loadAbort?.abort();
@@ -108,10 +91,6 @@ const loadCollection = async (): Promise<void> => {
   }
 };
 
-/**
- * 乐观过滤本地 tracks
- * @param removedIds 已成功删除的曲目 id 列表
- */
 const handleTracksRemoved = (removedIds: string[]): void => {
   if (!collection.value || removedIds.length === 0) return;
   const removed = new Set(removedIds);
@@ -134,25 +113,21 @@ const typeLabel = computed(() => {
   return map[type] ?? "";
 });
 
-/** 总时长 */
 const totalDuration = computed(() => {
   if (!collection.value) return "";
   const total = collection.value.tracks.reduce((sum, t) => sum + t.duration, 0);
   return total > 0 ? formatTime(total) : "";
 });
 
-/** 歌手文本 */
 const artistText = computed(() => {
   if (!collection.value?.artists?.length) return "";
   return collection.value.artists.map((a) => a.name).join(" / ");
 });
 
-/** 歌手或创建者 */
 const creatorText = computed(() => {
   return artistText.value || collection.value?.creator || "";
 });
 
-/** 专辑发行年份：只有整张专辑能得到单一年份时才展示，避免给混杂标签一个错误结论。 */
 const albumYear = computed(() => {
   if (type !== "album" || !collection.value) return "";
   const years = new Set(
@@ -165,7 +140,6 @@ const albumYear = computed(() => {
   return years.size === 1 ? String([...years][0]) : "";
 });
 
-/** 专辑碟数；未写 disc 标签的曲目按第一碟处理。 */
 const trackDiscNumber = (track: Track): number =>
   Number.isInteger(track.disc) && (track.disc ?? 0) > 0 ? track.disc! : 1;
 
@@ -174,7 +148,6 @@ const discCount = computed(() => {
   return new Set(collection.value.tracks.map(trackDiscNumber)).size;
 });
 
-/** 多碟专辑浏览筛选；按真实 disc 编号排序，不重新编号。 */
 const discOptions = computed(() => {
   if (type !== "album" || !collection.value?.tracks.length) return [];
   const counts = new Map<number, number>();
@@ -211,7 +184,6 @@ const formatSampleRate = (sampleRate: number): string => {
   return `${Number.isInteger(khz) ? khz.toFixed(0) : khz.toFixed(1)} kHz`;
 };
 
-/** 把单曲已有的 AudioQuality 压缩成适合专辑头部的一行事实文本。 */
 const formatAudioQuality = (quality: AudioQuality | undefined): string => {
   if (!quality) return "";
   const display = getQualityLabel(quality);
@@ -228,7 +200,6 @@ const formatAudioQuality = (quality: AudioQuality | undefined): string => {
     .join(" · ");
 };
 
-/** 专辑统一音频规格；出现多种规格时不选一个“代表值”。 */
 const qualitySummary = computed(() => {
   if (type !== "album" || !collection.value?.tracks.length) return "";
   const values = new Set(
@@ -239,7 +210,6 @@ const qualitySummary = computed(() => {
   return t("collection.multipleAudioFormats");
 });
 
-/** 来源名称用于事实信息，不再用右上角图标重复表达“这是专辑”。 */
 const sourceText = computed(() => {
   switch (source) {
     case "local":
@@ -261,13 +231,11 @@ const sourceText = computed(() => {
   }
 });
 
-/** 更新时间文本 */
 const updateTimeText = computed(() => {
   if (!collection.value?.updateTime) return "";
   return new Date(collection.value.updateTime).toLocaleDateString();
 });
 
-/** 第一行事实：专辑优先展示发行信息，其余合集保留原有数量/时长信息。 */
 const primaryFacts = computed(() => {
   if (!collection.value) return [];
   const facts: string[] = [];
@@ -281,7 +249,6 @@ const primaryFacts = computed(() => {
   return facts;
 });
 
-/** 第二行事实：音频规格与来源。 */
 const secondaryFacts = computed(() =>
   [type === "album" ? qualitySummary.value : "", sourceText.value].filter(Boolean),
 );
@@ -321,10 +288,6 @@ const handleAddToQueue = (): void => {
   else toast.warning(t("collection.queueAllPresent"));
 };
 
-/**
- * 取一个只用于减少 location 请求的目录提示。
- * Core 仍通过 folderBrowserClient.location 决定真实可导航目录；这里不复制 CUE/SACD 规则。
- */
 const folderHint = (track: Track): string => {
   const candidate = track.cuePath ?? track.path ?? track.cueAudioPath ?? track.id;
   const slash = Math.max(candidate.lastIndexOf("/"), candidate.lastIndexOf("\\"));
@@ -342,7 +305,6 @@ const openFolderPath = (path: string): void => {
   void router.push({ name: "folders", query: { path } });
 };
 
-/** 专辑级“打开所在文件夹”：单目录直接进入，多目录才让用户选择。 */
 const handleOpenAlbumFolder = async (): Promise<void> => {
   const current = collection.value;
   if (!current || source !== "local" || type !== "album" || folderOpening.value) return;
@@ -409,13 +371,10 @@ const downloadAlbumAction = computed(() =>
 
 const searchQuery = ref("");
 
-/** 歌曲列表引用 */
 const songListRef = shallowRef<InstanceType<typeof SongList> | null>(null);
 
-/** 收藏 / 取消收藏 */
 const subscribe = useCollectionSubscribe(collection);
 
-/** 歌单管理：编辑 + 删除 */
 const manage = usePlaylistManage(collection, {
   onEdited: () => loadCollection(),
   onDeleted: () => {
@@ -424,7 +383,6 @@ const manage = usePlaylistManage(collection, {
   },
 });
 
-/** Collection 主动作与 header `...` 共用同一语义模型。 */
 const editLabel = computed(() => t("collection.edit", { type: typeLabel.value }));
 
 const collectionActions = computed<ControlAction[]>(() => {
@@ -584,20 +542,20 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="flex flex-col h-full">
-    <!-- 头部信息 -->
+
     <div v-if="collection" class="shrink-0 px-5 pb-2">
       <div
         class="flex flex-col sm:flex-row mt-2 transition-[gap,margin] duration-300"
         :class="collapsed ? 'gap-3' : 'gap-6'"
       >
-        <!-- 封面 -->
+
         <SImg
           :src="collection.cover"
           :alt="collection.title"
           class="rounded-xl shrink-0 transition-[width,height] duration-300"
           :class="collapsed ? 'size-16 sm:size-20' : 'size-36 sm:size-60'"
         />
-        <!-- 信息 -->
+
         <div class="flex-1 flex flex-col min-w-0 py-1">
           <div
             class="flex flex-col transition-[gap] duration-300"
@@ -614,7 +572,7 @@ onBeforeUnmount(() => {
               :class="collapsed ? 'grid-rows-[0fr] opacity-0' : 'grid-rows-[1fr] opacity-100'"
             >
               <div class="overflow-hidden flex flex-col gap-2.5">
-                <!-- 专辑艺术家优先作为可导航关系展示；其余合集保留创建者文本。 -->
+
                 <div
                   v-if="type === 'album' && collection.artists?.length"
                   class="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-base sm:text-lg text-on-surface-variant/80"
@@ -651,7 +609,7 @@ onBeforeUnmount(() => {
                   {{ creatorText }}
                 </p>
 
-                <!-- 专辑事实：只展示现有 Track 可以可靠派生的信息。 -->
+
                 <div
                   v-if="primaryFacts.length"
                   class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm text-on-surface-variant/55"
@@ -678,7 +636,7 @@ onBeforeUnmount(() => {
                   </template>
                 </div>
 
-                <!-- 有简介才占空间；点击可查看全文。 -->
+
                 <SButton
                   v-if="descriptionText"
                   variant="text"
@@ -698,10 +656,10 @@ onBeforeUnmount(() => {
               </div>
             </div>
           </div>
-          <!--
-            碟片筛选与主操作共用一个底部操作区。
-            mt-auto 只作用于外层，内部用 gap 保证简介变高时两行也始终有固定间距。
-          -->
+
+
+
+
           <div class="mt-4 sm:mt-auto flex flex-col items-start gap-3">
             <div
               v-if="discOptions.length > 1 && !collapsed"
@@ -734,7 +692,7 @@ onBeforeUnmount(() => {
                 {{ t("songList.disc", { number: option.disc }) }} · {{ option.count }}
               </button>
             </div>
-            <!-- 操作栏 -->
+
             <div class="flex flex-wrap items-center gap-2 sm:gap-3">
               <SButton
                 type="primary"
@@ -873,14 +831,14 @@ onBeforeUnmount(() => {
           </template>
         </SongList>
       </div>
-      <!-- 加载中 -->
+
       <div v-else-if="loading" key="loading" class="flex-1 flex items-center justify-center">
         <div class="text-center text-on-surface-variant/60">
           <SLoading class="text-4xl text-primary/70 mb-4 mx-auto block" />
           <div class="text-sm">{{ t("common.loading") }}</div>
         </div>
       </div>
-      <!-- 错误态 -->
+
       <div v-else-if="error" key="error" class="flex-1 flex items-center justify-center px-6">
         <div class="text-center text-red-500/85">
           <IconLucideTriangleAlert class="size-14 mx-auto mb-4 opacity-50" />
@@ -892,7 +850,7 @@ onBeforeUnmount(() => {
           </SButton>
         </div>
       </div>
-      <!-- 空状态 -->
+
       <div v-else key="empty" class="flex-1 flex items-center justify-center">
         <div class="text-center text-on-surface-variant/50">
           <IconLucideMusic class="size-12 mx-auto mb-3 opacity-30" />
@@ -900,7 +858,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </Transition>
-    <!-- 简介全文 -->
+
     <SDialog
       v-model:open="descriptionOpen"
       :title="t('collection.introduction', { type: typeLabel })"
@@ -910,7 +868,7 @@ onBeforeUnmount(() => {
         {{ descriptionText }}
       </p>
     </SDialog>
-    <!-- 一个专辑来自多个目录时才出现，让用户明确选择目标目录。 -->
+
     <SDialog
       v-model:open="folderChoiceOpen"
       :title="t('collection.chooseFolder')"
@@ -936,7 +894,7 @@ onBeforeUnmount(() => {
         </button>
       </div>
     </SDialog>
-    <!-- 编辑弹窗 -->
+
     <SDialog v-model:open="manage.editOpen.value" :title="editLabel" width="400px">
       <div class="flex flex-col gap-4">
         <SFormItem :label="t('collection.name', { type: typeLabel })">
@@ -960,7 +918,7 @@ onBeforeUnmount(() => {
         </SButton>
       </template>
     </SDialog>
-    <!-- 删除确认 -->
+
     <SDialog
       v-model:open="manage.deleteOpen.value"
       :title="t('collection.delete', { type: typeLabel })"

@@ -1,13 +1,3 @@
-/**
- * Kugou 歌词匹配
- *
- * 两个入口：
- *  - getByPlatformId(hash) 按 hash 直取（kugou 的主键是 hash，不是数字 id；
- *                          单 hash 无 name/duration，服务端命中率低，建议走 getByQuery）
- *  - getByQuery(track)     search → pickBestCandidate → 单次请求拿歌词
- *
- * 返回只带原生格式文本（krc / lrc + 翻译 / 罗马音），不做解析，交给渲染端。
- */
 
 import { callKugou } from "@main/apis/kugou";
 import type { KGSong } from "@main/apis/kugou/core/types";
@@ -33,7 +23,6 @@ interface SearchResponse {
   songs?: KGSong[];
 }
 
-/** krc 优先，其次 lrc */
 const pickFormatted = (
   krc?: string,
   lrc?: string,
@@ -45,14 +34,9 @@ const pickFormatted = (
   return undefined;
 };
 
-/**
- * Kugou lyric 接口强依赖 hash + name + duration 三者：
- * 只有 hash 时服务端 candidates 基本为空，必须把 name/duration 一并传过去。
- */
 const fetchLyric = async (args: {
   hash: string;
   name?: string;
-  /** 毫秒 */
   durationMs?: number;
 }): Promise<LyricMatchResult | null> => {
   const cached = getCachedLyric("kugou", args.hash);
@@ -93,11 +77,9 @@ const fetchLyric = async (args: {
   }
 };
 
-/** 按 Kugou hash 直取（只有 hash 时用；精度受限） */
 export const getByPlatformId = (hash: string): Promise<LyricMatchResult | null> =>
   fetchLyric({ hash });
 
-/** 按 Track 元数据模糊搜索：search → 挑最佳 → 单次请求歌词 */
 export const getByQuery = async (track: Track): Promise<LyricMatchResult | null> => {
   const fingerprint = buildFingerprint(track);
   const cached = getMatchedId(fingerprint, "kugou");

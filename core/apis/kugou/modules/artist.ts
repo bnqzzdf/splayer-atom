@@ -1,11 +1,3 @@
-/**
- * KG 歌手详情、热门歌曲与专辑
- *
- * 接口：
- * - 歌手详情：POST /kmr/v3/author (openapi.kugou.com)
- * - 歌手单曲：POST /kmr/v1/audio_group/author (openapi.kugou.com)
- * - 歌手专辑：POST /kmr/v1/author/albums (openapi.kugou.com)
- */
 
 import { decodeName, fillCover } from "../core/config";
 import { signParamsKey } from "../core/crypto";
@@ -179,8 +171,6 @@ const artist: KGModule = async (params) => {
 
   const id = await resolveAuthorId(rawId);
   const clienttime = Math.floor(Date.now() / 1000);
-  // 触底分页：page/pagesize 由调用方给出；includeAlbums=false 时只取歌曲页，
-  // 避免每翻一页都重复拉一次歌手详情与专辑列表。
   const page = Math.max(1, Number(params.page ?? 1) || 1);
   const pagesize = Math.max(1, Number(params.pagesize ?? params.limit ?? 50) || 50);
   const includeAlbums = params.includeAlbums !== false;

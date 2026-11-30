@@ -1,19 +1,13 @@
 <script setup lang="ts">
 import { colord } from "colord";
 
-/** 输出颜色格式 */
 export type SColorFormat = "rgb" | "hex";
 
 export interface SColorProps {
-  /** 当前颜色 */
   modelValue?: string;
-  /** 禁用 */
   disabled?: boolean;
-  /** 是否支持透明度 */
   showAlpha?: boolean;
-  /** 输出格式 */
   format?: SColorFormat;
-  /** 预设色板 */
   swatches?: string[];
 }
 
@@ -29,16 +23,13 @@ const emit = defineEmits<{
   "update:modelValue": [value: string];
 }>();
 
-/** 限制值在 [min, max] 区间 */
 const clamp = (value: number, min: number, max: number): number =>
   Math.max(min, Math.min(max, value));
 
-/** 棋盘格多层 gradient 定义，用于模拟透明背景 */
 const CHECKER_IMAGE =
   "linear-gradient(45deg, #ccc 25%, transparent 25%), linear-gradient(-45deg, #ccc 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #ccc 75%), linear-gradient(-45deg, transparent 75%, #ccc 75%)";
 const CHECKER_POSITION = "0 0, 0 4px, 4px -4px, -4px 0";
 
-/** 纯棋盘格背景样式 */
 const checkerStyle = {
   backgroundColor: "#fff",
   backgroundImage: CHECKER_IMAGE,
@@ -46,7 +37,6 @@ const checkerStyle = {
   backgroundPosition: CHECKER_POSITION,
 };
 
-/** 在棋盘格之上叠一层纯色，alpha<1 时棋盘透出 */
 const buildChipStyle = (color: string): Record<string, string> => ({
   backgroundColor: "#fff",
   backgroundImage: `linear-gradient(${color}, ${color}), ${CHECKER_IMAGE}`,
@@ -54,16 +44,11 @@ const buildChipStyle = (color: string): Record<string, string> => ({
   backgroundPosition: `0 0, ${CHECKER_POSITION}`,
 });
 
-/** 色相 0-360 */
 const h = ref(0);
-/** 饱和度 0-100 */
 const s = ref(0);
-/** 明度 0-100 */
 const v = ref(0);
-/** 不透明度 0-1 */
 const a = ref(1);
 
-/** 将外部颜色字符串解析为 HSV + alpha，s=0 时保持原 hue 避免漂移 */
 const syncFromModel = (input: string): void => {
   const c = colord(input.trim());
   if (!c.isValid()) return;
@@ -88,47 +73,38 @@ watch(
   },
 );
 
-/** colord 单一真值源：内部 HSV 状态（拾色器 UI 需要）+ alpha → colord 实例，所有输出都派生它 */
 const currentColord = computed(() => colord({ h: h.value, s: s.value, v: v.value, a: a.value }));
 
-/** 当前颜色的字符串表示 */
 const currentValue = computed(() => {
   const c = props.showAlpha ? currentColord.value : currentColord.value.alpha(1);
   return props.format === "hex" ? c.toHex() : c.toRgbString();
 });
 
-/** alpha 滑条渐变终点色 */
 const currentRgb = computed(() => currentColord.value.alpha(1).toRgbString());
 
-/** chip / thumb 实际显示 */
 const currentBg = computed(() => {
   const color = props.showAlpha ? currentColord.value : currentColord.value.alpha(1);
   return color.toRgbString();
 });
 
-/** SV 面板背景 */
 const svBackground = computed(
   () =>
     `linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, hsl(${h.value}, 100%, 50%))`,
 );
 
-/** 触发器色块样式 */
 const chipStyle = computed(() => buildChipStyle(currentBg.value));
 
-/** 把当前状态格式化后通知父组件 */
 const emitUpdate = (): void => {
   const next = currentValue.value;
   if (next === props.modelValue) return;
   emit("update:modelValue", next);
 };
 
-/** 颜色输入框本地值 */
 const textInput = ref(currentValue.value);
 watch(currentValue, (val) => {
   textInput.value = val;
 });
 
-/** 输入框 blur/enter 提交 */
 const commitInput = (): void => {
   const raw = textInput.value.trim();
   if (colord(raw).isValid()) {
@@ -138,7 +114,6 @@ const commitInput = (): void => {
   textInput.value = currentValue.value;
 };
 
-/** 生成一组 pointer 事件处理器 */
 const useTrackPointer = (
   targetRef: Ref<HTMLElement | undefined>,
   apply: (ratioX: number, ratioY: number) => void,
@@ -179,17 +154,14 @@ const hue = useTrackPointer(hueRef, (x) => {
   h.value = x * 360;
 });
 const alpha = useTrackPointer(alphaRef, (x) => {
-  // 透明度滑块按 1%（0.01）步进，避免 0.7234567 这种浮点尾巴
   a.value = Math.round(x * 100) / 100;
 });
 
-/** 点击预设色块，同步到状态并上报 */
 const selectSwatch = (swatch: string): void => {
   syncFromModel(swatch);
   emitUpdate();
 };
 
-/** 判断预设色是否等于当前值（基于 colord 标准化对比） */
 const isSwatchActive = (swatch: string): boolean => {
   const x = colord(swatch);
   const y = colord(currentValue.value);

@@ -18,7 +18,6 @@ const library = useLibraryStore();
 const user = useUserStore();
 const status = useStatusStore();
 
-/** 当前 tab */
 const tab = computed({
   get: () => status.likedPageTab,
   set: (v: ContentScope) => (status.likedPageTab = v),
@@ -31,7 +30,6 @@ const tabs = computed(() => [
 
 const searchQuery = ref("");
 
-/** 本地喜欢列表 */
 const localTracks = computed<Track[]>(() => {
   const byId = new Map<string, Track>(library.tracks.map((track) => [track.id, track]));
   const list: Track[] = [];
@@ -51,7 +49,6 @@ watch(
   { immediate: true },
 );
 
-/** 当前 tab 的曲目 */
 const currentTracks = computed<Track[]>(() =>
   tab.value === "local" ? localTracks.value : user.likedPlaylistTracks,
 );
@@ -82,7 +79,6 @@ useLibraryTracks(() => tab.value === "local");
 
 const songListRef = shallowRef<InstanceType<typeof SongList> | null>(null);
 
-/** 更多菜单 */
 const moreMenuItems = computed<DropdownMenuItem[]>(() => {
   const items: DropdownMenuItem[] = [];
   if (tab.value === "online") {
@@ -111,7 +107,7 @@ const handleMoreMenu = (key: string): void => {
 
 <template>
   <div class="flex flex-col h-full">
-    <!-- 顶栏 -->
+
     <div class="shrink-0 px-5 pb-2">
       <div class="flex items-center justify-between mt-2 mb-4">
         <div class="flex items-baseline gap-4">
@@ -168,9 +164,9 @@ const handleMoreMenu = (key: string): void => {
         </div>
       </div>
     </div>
-    <!-- 列表 -->
+
     <Transition name="fade" mode="out-in" :duration="150">
-      <!-- 本地 tab -->
+
       <div v-if="tab === 'local' && localTracks.length > 0" key="local-list" class="flex-1 min-h-0">
         <SongList
           ref="songListRef"
@@ -193,7 +189,7 @@ const handleMoreMenu = (key: string): void => {
           <div class="text-sm">{{ t("liked.empty.local") }}</div>
         </div>
       </div>
-      <!-- 在线 tab -->
+
       <div
         v-else-if="tab === 'online' && !user.isLoggedIn"
         key="online-login"

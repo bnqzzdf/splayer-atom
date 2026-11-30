@@ -2,9 +2,7 @@
 import IconLucideSearch from "~icons/lucide/search";
 
 defineProps<{
-  /** 输入值 */
   modelValue: string;
-  /** 占位文案 */
   placeholder: string;
 }>();
 

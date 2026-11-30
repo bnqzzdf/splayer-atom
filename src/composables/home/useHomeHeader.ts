@@ -3,40 +3,28 @@ import { useUserStore } from "@/stores/user";
 import { useHistoryStore } from "@/stores/history";
 import { statsClient } from "@/core/statsClient";
 
-/** 单个统计卡片 */
 export interface HeaderStat {
   value: string;
   unit: string;
   label: string;
 }
 
-/** 一条副标题 */
 interface SubtitlePick {
   key: string;
   days?: number;
   count?: number;
-  /** 需按当前语言格式化的时长（毫秒） */
   durationMs?: number;
 }
 
-/** 始终可用的纯问候语 */
 const PLAIN_KEYS = ["home.subtitle.plain1", "home.subtitle.plain2", "home.subtitle.plain3"];
 
-/** 随机取数组一项 */
 const pickRandom = <T>(list: T[]): T => list[Math.floor(Math.random() * list.length)];
 
-/**
- * 首页头部数据：按时段问候语、随机副标题、右侧统计
- *
- * 副标题每次进入随机挑一条（连续天数 / 本周时长 / 环比 / 新增收藏 / 最近播放），
- * 数据不足的条目自动不入池，纯问候恒在
- */
 export const useHomeHeader = () => {
   const { t } = useI18n();
   const user = useUserStore();
   const history = useHistoryStore();
 
-  /** 时长格式化：X 小时 Y 分钟 */
   const formatHm = (ms: number): string => {
     const totalMin = Math.round(ms / 60000);
     const hours = Math.floor(totalMin / 60);
@@ -46,7 +34,6 @@ export const useHomeHeader = () => {
     return t("home.duration.minutes", { minutes });
   };
 
-  /** 按时段问候 key */
   const greetingKey = computed(() => {
     const hour = new Date().getHours();
     if (hour < 6) return "home.greeting.dawn";
@@ -56,7 +43,6 @@ export const useHomeHeader = () => {
     return "home.greeting.evening";
   });
 
-  /** 问候标题：登录时附用户名，未登录仅问候语 */
   const greetingTitle = computed(() => {
     const greeting = t(greetingKey.value);
     const name = user.profile?.nickname;
@@ -65,7 +51,6 @@ export const useHomeHeader = () => {
 
   const stats = ref<PlayStatsSummary | null>(null);
 
-  /** 右侧三项统计 */
   const headerStats = computed<HeaderStat[]>(() => {
     const data = stats.value;
     return [
@@ -87,7 +72,6 @@ export const useHomeHeader = () => {
     ];
   });
 
-  /** 副标题候选池 */
   const buildSubtitles = (): SubtitlePick[] => {
     const pool: SubtitlePick[] = PLAIN_KEYS.map((key) => ({ key }));
     const data = stats.value;
@@ -116,10 +100,8 @@ export const useHomeHeader = () => {
     return pool;
   };
 
-  /** 随机挑中的副标题 */
   const subtitlePick = ref<SubtitlePick>({ key: pickRandom(PLAIN_KEYS) });
 
-  /** 副标题文案 */
   const greetingSub = computed(() => {
     const pick = subtitlePick.value;
     const params: Record<string, string | number> = {};
@@ -129,7 +111,6 @@ export const useHomeHeader = () => {
     return t(pick.key, params);
   });
 
-  /** 拉取统计并重挑副标题 */
   const load = async (): Promise<void> => {
     await history.load();
     try {

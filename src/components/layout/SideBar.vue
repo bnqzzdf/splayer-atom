@@ -61,7 +61,6 @@ const downloadStore = useDownloadStore();
 const { enterHeartMode } = useHeartMode();
 const settingsDialog = useSettingsDialog();
 
-/** 心动模式 */
 const toggleHeartMode = useThrottleFn((): void => {
   if (status.heartMode) player.exitHeartMode();
   else void enterHeartMode();
@@ -80,13 +79,11 @@ const handleCreate = (): void => {
   createDialogOpen.value = true;
 };
 
-/** 新建成功后跳转到该歌单 */
 const handleCreated = (playlistId: string, scope: ContentScope): void => {
   status.myPlaylistSource = scope;
   router.push(`/collection/${scope === "local" ? "local" : "netease"}/playlist/${playlistId}`);
 };
 
-/** 我的歌单分组头部 */
 const renderMyHeader = () =>
   h("div", { class: "flex items-center justify-between gap-2 pl-3 pr-1 min-h-10" }, [
     h(
@@ -120,7 +117,6 @@ const renderMyHeader = () =>
     ),
   ]);
 
-/** 「收藏的歌单」分组头部 */
 const renderSubscribedHeader = () =>
   h("div", { class: "flex items-center px-3 min-h-10" }, [
     h(
@@ -132,7 +128,6 @@ const renderSubscribedHeader = () =>
 
 const hiddenKeys = computed(() => new Set(appearance.sidebarHiddenKeys));
 
-/** 我的歌单 */
 const myPlaylistItems = computed<SMenuItem[]>(() => {
   const showCover = appearance.sidebarPlaylistCover;
   const hidden = hiddenKeys.value;
@@ -158,7 +153,6 @@ const myPlaylistItems = computed<SMenuItem[]>(() => {
   return applySavedOrder(items, order).filter((item) => !hidden.has(item.key));
 });
 
-/** 收藏的歌单 */
 const subscribedItems = computed<SMenuItem[]>(() => {
   const showCover = appearance.sidebarPlaylistCover;
   const hidden = hiddenKeys.value;
@@ -174,7 +168,6 @@ const subscribedItems = computed<SMenuItem[]>(() => {
   );
 });
 
-/** 「我喜欢」行尾的心动模式按钮 */
 const renderHeartModeTrailing = () =>
   h(
     SButton,
@@ -189,7 +182,6 @@ const renderHeartModeTrailing = () =>
     { icon: () => h(IconSpHeartMode) },
   );
 
-/** 下载任务角标 */
 const renderDownloadTrailing = () =>
   h(
     "span",
@@ -201,7 +193,6 @@ const renderDownloadTrailing = () =>
     String(downloadStore.activeCount),
   );
 
-/** 固定导航区：按分组生成，组间以分隔线或分组名标题区分 */
 const navItems = computed<SMenuItem[]>(() => {
   const hidden = hiddenKeys.value;
   const segments: { title: string; items: SMenuItem[] }[] = [];
@@ -266,7 +257,6 @@ const menuItems = computed<SMenuItem[]>(() => {
   return items;
 });
 
-/** 右键目标菜单项 key，在菜单弹出前由 contextmenu 捕获阶段记录 */
 const contextTargetKey = ref("");
 
 const onMenuContextMenu = (event: MouseEvent): void => {
@@ -277,7 +267,6 @@ const onMenuContextMenu = (event: MouseEvent): void => {
 const contextMenuItems = computed<DropdownMenuItem[]>(() => {
   const target = contextTargetKey.value;
   const entry = SIDEBAR_NAV_META[target];
-  // 歌单项（/collection/ 前缀）与可隐藏导航项均支持右键隐藏
   const hideable = entry ? entry.hideable : target.startsWith("/collection/");
   return [
     {
@@ -306,15 +295,11 @@ const onContextMenuSelect = (key: string): void => {
 };
 
 const activeKey = computed(() => {
-  // 媒体源
   if (route.path.startsWith("/streaming")) return "/streaming";
   if (route.path.startsWith("/collection/streaming/")) return "/streaming";
   if (route.path.startsWith("/artist/streaming/")) return "/streaming";
-  // 专辑详情页归属专辑列表
   if (route.path.startsWith("/collection/local/album/")) return "/albums/local";
-  // 本地歌曲相关子页面
   if (route.path.startsWith("/collection/") && !route.path.includes("/playlist/")) return "/songs";
-  // 歌手详情页归属歌手列表
   if (route.path.startsWith("/artist/local/")) return "/artists/local";
   const items = menuItems.value.filter((item) => !item.type || item.type === "item");
   return (
@@ -329,11 +314,6 @@ const onSelect = (key: string) => {
   emit("close");
 };
 
-/**
- * 歌单存档收敛：删除歌单或在线列表刷新后，剔除不再存在的歌单键，
- * 防止隐藏/顺序存档随时间无限累积残留
- * @param existing - 当前存在的歌单路由键集合
- */
 const prunePlaylistArchive = (existing: ReadonlySet<string>): void => {
   const isStale = (key: string): boolean => key.startsWith("/collection/") && !existing.has(key);
   const hiddenKeysNext = appearance.sidebarHiddenKeys.filter((key) => !isStale(key));
@@ -353,8 +333,6 @@ const prunePlaylistArchive = (existing: ReadonlySet<string>): void => {
   }
 };
 
-// 本地歌单加载完成后即可收敛
-// 在线部分仅在已登录且列表非空时清理
 watch(
   () => [playlistStore.playlists, userStore.isLoggedIn ? userStore.playlists : null] as const,
   ([localLists, onlineLists]) => {
@@ -394,7 +372,7 @@ onMounted(() => {
         />
       </div>
     </SContextMenu>
-    <!-- 新建歌单 -->
+
     <PlaylistCreateDialog
       v-model:open="createDialogOpen"
       :mode="createMode"

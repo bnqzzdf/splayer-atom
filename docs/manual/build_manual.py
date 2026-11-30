@@ -316,14 +316,12 @@ def draw_cover(c: canvas.Canvas, doc):
     if doc.page != 1:
         return
     c.saveState()
-    # Dark field and accent rule
     c.setFillColor(TEAL_DARK)
     c.rect(0, 240, PAGE_W, PAGE_H - 240, fill=1, stroke=0)
     c.setFillColor(ORANGE)
     c.rect(0, 237, PAGE_W, 3, fill=1, stroke=0)
     c.setFillColor(WHITE)
 
-    # Top label
     c.setFillColor(HexColor("#C6D8DA"))
     c.setFont(FONT_REG, 8)
     c.drawString(54, PAGE_H - 58, "SPLAYER ATOM  /  LINUX CORE · WEB CONTROL")
@@ -334,7 +332,6 @@ def draw_cover(c: canvas.Canvas, doc):
     c.setFont(FONT_REG, 7)
     c.drawCentredString(PAGE_W - 90, PAGE_H - 59.5, "DOC v1.3.1")
 
-    # Hero
     c.setFillColor(WHITE)
     c.setFont(FONT_BOLD, 30)
     c.drawString(54, 638, "SPlayer Atom")
@@ -347,7 +344,6 @@ def draw_cover(c: canvas.Canvas, doc):
     c.setFont(FONT_REG, 9.5)
     c.drawString(54, 496, "本地曲库、播放队列、音频输出与在线音乐")
 
-    # Bottom package table
     c.setFillColor(INK)
     c.setFont(FONT_BOLD, 8.5)
     c.drawString(54, 210, "本手册覆盖的发布包")
@@ -376,7 +372,6 @@ def draw_cover(c: canvas.Canvas, doc):
         c.setLineWidth(0.4)
         c.line(54, row_y - 8, PAGE_W - 54, row_y - 8)
         row_y -= 30
-    # Bottom notes
     c.setFillColor(MUTED)
     c.setFont(FONT_REG, 7)
     c.drawString(54, 42, "内部技术文档 · 可打印分发 · 请与发布包一并转交")
@@ -1238,7 +1233,6 @@ def main():
         build(n2, preview)
         n = count_pages(preview)
     preview.replace(OUT)
-    # Cleanup preview-only file if replacement left one behind
     if TMP.exists():
         TMP.unlink()
     print(f"PASS {OUT} pages={n} size={OUT.stat().st_size}")

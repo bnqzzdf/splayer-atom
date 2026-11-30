@@ -1,8 +1,3 @@
-/**
- * 每日推荐歌曲（每日 30 首，需登录）
- *
- * 响应：`{ code, data: { dailySongs: NeteaseSong[], recommendReasons } }`
- */
 
 import { createOption } from "../core/option";
 import type { NeteaseModule } from "../core/types";

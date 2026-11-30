@@ -15,9 +15,7 @@ import * as player from "@/core/player";
 const { t } = useI18n();
 const { isFloatingBar } = useFloatingPlayerBar();
 
-/** 头部 */
 const { greetingTitle, greetingSub, headerStats, load: loadHeader } = useHomeHeader();
-/** 重点推荐 */
 const {
   hero,
   loading: heroLoading,
@@ -26,9 +24,7 @@ const {
   addToQueue: addHeroToQueue,
   load: loadHero,
 } = useDailyRecommend();
-/** 快捷入口 */
 const { quickActions } = useQuickActions();
-/** 继续聆听 / 反复聆听 */
 const {
   items: continueItems,
   title: continueTitle,
@@ -36,7 +32,6 @@ const {
   load: loadContinue,
 } = useContinueListening();
 
-/** 推荐内容：推荐歌单 / 雷达 / 歌手 / 新碟 */
 const {
   recommendPlaylists,
   recommendTitle,
@@ -54,23 +49,18 @@ onMounted(() => {
   void loadDiscover();
 });
 
-/** 拼接歌手名 */
 const artistName = (track: Track): string => track.artists.map((artist) => artist.name).join(" / ");
 
-/** 序号补零为两位 */
 const trackNo = (index: number): string => String(index + 1).padStart(2, "0");
 
-/** 打开歌单详情 */
 const openPlaylist = (item: CoverItem): void => {
   navigateToPlaylist(item.id, { source: "netease", name: item.title });
 };
 
-/** 打开歌手页 */
 const openArtist = (item: CoverItem): void => {
   navigateToArtist(item.title, { source: "netease", artistId: item.id });
 };
 
-/** 打开专辑页 */
 const openAlbum = (item: CoverItem): void => {
   navigateToAlbum(item.title, { source: "netease", albumId: item.id });
 };
@@ -82,7 +72,7 @@ const openAlbum = (item: CoverItem): void => {
       class="mx-auto flex max-w-[1400px] flex-col gap-6 px-4 sm:px-6 pt-4 sm:pt-6"
       :class="isFloatingBar ? 'pb-28' : 'pb-6 sm:pb-10'"
     >
-      <!-- 问候 -->
+
       <header class="flex flex-col sm:flex-row items-start justify-between gap-4 sm:gap-6">
         <div class="min-w-0">
           <h1 class="text-3xl font-bold text-on-surface text-balance">{{ greetingTitle }}</h1>
@@ -98,14 +88,14 @@ const openAlbum = (item: CoverItem): void => {
           </div>
         </div>
       </header>
-      <!-- Hero -->
+
       <SCard v-if="heroLoading || hero" radius="xl" flush class="min-h-40 -mb-3">
         <div class="flex flex-col sm:flex-row items-stretch gap-4 p-4">
-          <!-- 封面 -->
+
           <div class="size-24 sm:size-32 shrink-0 self-center overflow-hidden rounded-lg">
             <SImg :src="hero?.cover" :alt="hero?.title" class="size-full" />
           </div>
-          <!-- 信息 -->
+
           <div class="flex min-w-0 flex-1 flex-col justify-center gap-1.5">
             <STag v-if="hero" type="default" round size="small" class="self-start">
               {{ hero.tag }}
@@ -123,7 +113,7 @@ const openAlbum = (item: CoverItem): void => {
               </SButton>
             </div>
           </div>
-          <!-- 队列预览 -->
+
           <ul
             v-if="heroPreview.length > 0"
             class="w-100 shrink-0 flex-col border-l border-on-surface/8 pl-4 hidden lg:flex"
@@ -144,7 +134,7 @@ const openAlbum = (item: CoverItem): void => {
           </ul>
         </div>
       </SCard>
-      <!-- 快捷入口 -->
+
       <section class="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <SCard
           v-for="action in quickActions"
@@ -165,7 +155,7 @@ const openAlbum = (item: CoverItem): void => {
           </div>
         </SCard>
       </section>
-      <!-- 继续聆听 / 反复聆听 -->
+
       <section class="flex flex-col gap-3">
         <div>
           <h3 class="text-lg font-semibold text-on-surface">{{ continueTitle }}</h3>
@@ -218,7 +208,7 @@ const openAlbum = (item: CoverItem): void => {
           <span class="text-sm">{{ t("home.continue.empty") }}</span>
         </div>
       </section>
-      <!-- 推荐歌单 / 专属歌单 -->
+
       <section v-if="recommendPlaylists.length > 0" class="flex flex-col gap-3">
         <div>
           <h3 class="text-lg font-semibold text-on-surface">{{ recommendTitle }}</h3>
@@ -226,7 +216,7 @@ const openAlbum = (item: CoverItem): void => {
         </div>
         <CoverList :items="recommendPlaylists" :virtual="false" :gap="16" @click="openPlaylist" />
       </section>
-      <!-- 雷达歌单 -->
+
       <section v-if="radarPlaylists.length > 0" class="flex flex-col gap-3">
         <div>
           <h3 class="text-lg font-semibold text-on-surface">{{ t("home.radar.title") }}</h3>
@@ -234,7 +224,7 @@ const openAlbum = (item: CoverItem): void => {
         </div>
         <CoverList :items="radarPlaylists" :virtual="false" :gap="16" @click="openPlaylist" />
       </section>
-      <!-- 歌手推荐 -->
+
       <section v-if="artists.length > 0" class="flex flex-col gap-3">
         <div>
           <h3 class="text-lg font-semibold text-on-surface">{{ t("home.artists.title") }}</h3>
@@ -249,7 +239,7 @@ const openAlbum = (item: CoverItem): void => {
           @click="openArtist"
         />
       </section>
-      <!-- 新碟上架 -->
+
       <section v-if="newAlbums.length > 0" class="flex flex-col gap-3">
         <div>
           <h3 class="text-lg font-semibold text-on-surface">{{ t("home.albums.title") }}</h3>

@@ -11,7 +11,6 @@ let proxyAgentUrl = "";
 const isManualProxyProtocol = (value: string): value is "http" | "https" | "socks5" =>
   value === "http" || value === "https" || value === "socks5";
 
-/** 当前手动代理地址；off 或配置无效时返回 null，保持原生直连行为 */
 export const getNetworkProxyUrl = (): string | null => {
   const config = store.get("system.networkProxy");
   if (!isManualProxyProtocol(config.protocol)) return null;
@@ -33,7 +32,6 @@ const getProxyDispatcher = (): Dispatcher | undefined => {
   return proxyAgent;
 };
 
-/** Node fetch 包装：关闭代理时完全等价于原生 fetch，开启代理时才注入 dispatcher */
 export const fetchWithProxy = (input: string | URL, init?: RequestInit): Promise<Response> => {
   const dispatcher = getProxyDispatcher();
   if (!dispatcher) return fetch(input, init);
@@ -42,7 +40,6 @@ export const fetchWithProxy = (input: string | URL, init?: RequestInit): Promise
   >[1]) as unknown as Promise<Response>;
 };
 
-/** 测试当前代理是否可用 */
 export const testNetworkProxy = async (): Promise<boolean> => {
   if (!getNetworkProxyUrl()) return false;
   try {

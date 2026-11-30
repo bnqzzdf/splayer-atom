@@ -41,7 +41,6 @@ export const getPersonalFmPool = (): Track[] => pool.map((track) => ({ ...track 
 export const getPersonalFmOptions = (): PersonalFmOptions | undefined =>
   currentOptions ? { ...currentOptions } : undefined;
 
-/** Core 跳过/选择 FM 预取项后，把 provider pool 对齐到实际成功播放的 canonical Track。 */
 export const alignPersonalFmPool = (currentIndex: number): Track[] => {
   if (currentIndex > 0) pool = pool.slice(currentIndex);
   return getPersonalFmPool();

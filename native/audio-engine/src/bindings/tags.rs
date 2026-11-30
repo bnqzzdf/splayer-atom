@@ -7,7 +7,6 @@ use crate::{metadata, scanner};
 use super::scanner::JsScannedTrack;
 use super::IntoNapiResult;
 
-/// 可编辑标签（读取结果）
 #[napi(object)]
 pub struct JsTrackTags {
     pub title: Option<String>,
@@ -18,14 +17,10 @@ pub struct JsTrackTags {
     pub genre: Option<String>,
     pub track_number: Option<u32>,
     pub disc_number: Option<u32>,
-    /// 内嵌歌词纯文本
     pub lyrics: Option<String>,
-    /// 是否有内嵌封面
     pub has_cover: bool,
 }
 
-/// 单文件标签写入请求。字段为 undefined/null 表示不修改；
-/// 文本传空串、数字传 0 表示清除该标签项
 #[napi(object)]
 pub struct JsTagWriteRequest {
     pub path: String,
@@ -38,22 +33,17 @@ pub struct JsTagWriteRequest {
     pub track_number: Option<u32>,
     pub disc_number: Option<u32>,
     pub lyrics: Option<String>,
-    /// 新封面图片数据（jpg/png），undefined 表示保留现有封面
     pub cover: Option<Buffer>,
 }
 
-/// 单文件写入结果
 #[napi(object)]
 pub struct JsTagWriteResult {
     pub path: String,
     pub success: bool,
     pub error: Option<String>,
-    /// 写入成功后重新探测的元数据
     pub track: Option<JsScannedTrack>,
 }
 
-/// 把任意图片字节缩成 JPEG 缩略图（用于选图预览）
-/// 渲染层只拿小缩略图，避免整图解码成位图占用大量内存
 #[napi]
 pub async fn make_image_thumbnail(data: Buffer, max_size: u32) -> Result<Buffer> {
     let bytes = data.to_vec();
@@ -65,7 +55,6 @@ pub async fn make_image_thumbnail(data: Buffer, max_size: u32) -> Result<Buffer>
     Ok(thumb.into())
 }
 
-/// 读取文件的可编辑标签（异步，阻塞 IO 在 tokio 阻塞线程执行）
 #[napi]
 pub async fn read_track_tags(path: String) -> Result<JsTrackTags> {
     let tags = tokio::task::spawn_blocking(move || metadata::read_tags(&path))
@@ -86,7 +75,6 @@ pub async fn read_track_tags(path: String) -> Result<JsTrackTags> {
     })
 }
 
-/// 写入后重新探测单文件元数据，补全文件时间与大小
 fn probe_after_write(path: &str, cover_cache_dir: Option<&str>) -> Option<JsScannedTrack> {
     let mut track = scanner::probe_fast(path, cover_cache_dir)?;
     if let Some((mtime, ctime, size)) = scanner::file_stat(std::path::Path::new(path)) {
@@ -97,14 +85,11 @@ fn probe_after_write(path: &str, cover_cache_dir: Option<&str>) -> Option<JsScan
     Some(JsScannedTrack::from(track))
 }
 
-/// 批量写入标签（异步），逐项返回结果，单项失败不中断整批。
-/// 替换封面时会作废旧缩略图缓存，写后按扫描同等规则重新生成
 #[napi]
 pub async fn write_track_tags(
     requests: Vec<JsTagWriteRequest>,
     cover_cache_dir: Option<String>,
 ) -> Result<Vec<JsTagWriteResult>> {
-    // Buffer 数据在进入阻塞线程前拷出
     let internal: Vec<metadata::TagWriteRequest> = requests
         .into_iter()
         .map(|request| metadata::TagWriteRequest {
@@ -135,7 +120,6 @@ pub async fn write_track_tags(
                         track: None,
                     };
                 }
-                // 封面已替换：删除旧缩略图，probe 时按新封面重新生成
                 if request.cover.is_some() {
                     if let Some(ref dir) = cover_cache_dir {
                         let _ =

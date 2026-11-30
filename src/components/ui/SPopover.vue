@@ -1,26 +1,15 @@
 <script setup lang="ts">
 export interface SPopoverProps {
-  /** 弹出位置 */
   side?: "top" | "right" | "bottom" | "left";
-  /** 对齐方式 */
   align?: "start" | "center" | "end";
-  /** 与触发元素的距离（px） */
   sideOffset?: number;
-  /** 触发方式 */
   trigger?: "click" | "hover" | "focus" | "manual";
-  /** 手动控制 open（trigger="manual" 时使用） */
   open?: boolean;
-  /** hover 触发时的延迟（ms） */
   openDelay?: number;
-  /** hover 离开时的关闭延迟（ms） */
   closeDelay?: number;
-  /** 是否显示箭头 */
   arrow?: boolean;
-  /** 封面主题模式 */
   cover?: boolean;
-  /** 触发器是否撑满父容器宽度 */
   block?: boolean;
-  /** 内容区附加 class */
   contentClass?: string;
 }
 
@@ -43,7 +32,6 @@ const emit = defineEmits<{
 
 const isOpen = ref(props.open ?? false);
 
-// 同步外部 open prop
 watch(
   () => props.open,
   (val) => {
@@ -56,7 +44,6 @@ const setOpen = (val: boolean): void => {
   emit("update:open", val);
 };
 
-// hover 触发的延时器
 let openTimer: ReturnType<typeof setTimeout> | null = null;
 let closeTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -95,19 +82,13 @@ const handleBlur = (): void => {
 
 onUnmounted(clearTimers);
 
-// hover 桥：用伪元素把弹层命中区延伸到「朝向触发器」的那一侧，覆盖 sideOffset 间隙
-// data-side 由 reka-ui 在 PopoverContent 上自动设置，表示弹层相对触发器的位置
 const bridgeClasses = computed(() =>
   props.trigger === "hover"
     ? [
         `before:content-[''] before:absolute`,
-        // 弹层在触发器上方 → 桥铺在弹层底部
         "data-[side=top]:before:inset-x-0 data-[side=top]:before:top-full data-[side=top]:before:h-3",
-        // 弹层在触发器下方 → 桥铺在弹层顶部
         "data-[side=bottom]:before:inset-x-0 data-[side=bottom]:before:bottom-full data-[side=bottom]:before:h-3",
-        // 弹层在触发器左侧 → 桥铺在弹层右侧
         "data-[side=left]:before:inset-y-0 data-[side=left]:before:left-full data-[side=left]:before:w-3",
-        // 弹层在触发器右侧 → 桥铺在弹层左侧
         "data-[side=right]:before:inset-y-0 data-[side=right]:before:right-full data-[side=right]:before:w-3",
       ]
     : null,

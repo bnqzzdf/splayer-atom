@@ -1,10 +1,3 @@
-/**
- * KG 专辑详情与歌曲列表
- *
- * 接口：
- * - 专辑详情：POST /kmr/v2/albums (openapi.kugou.com) / 兜底 GET http://mobilecdn.kugou.com/api/v3/album/info
- * - 专辑歌曲：POST /v1/album_audio/lite (openapi.kugou.com) / 兜底 GET http://mobilecdn.kugou.com/api/v3/album/song
- */
 
 import { decodeName, fillCover } from "../core/config";
 import { kgGatewayRequest, kgRequest } from "../core/request";
@@ -228,7 +221,6 @@ const album: KGModule = async (params) => {
 
   const id = await resolveAlbumId(rawId);
 
-  // 优先通过网关请求
   try {
     const [detailRes, songsRes] = await Promise.all([
       kgGatewayRequest<{ data?: RawAlbumDetail[] }>("/kmr/v2/albums", {
@@ -285,7 +277,6 @@ const album: KGModule = async (params) => {
       songs,
     };
   } catch {
-    // 降级回退到 mobilecdn
     return await loadAlbumFromMobile(id);
   }
 };

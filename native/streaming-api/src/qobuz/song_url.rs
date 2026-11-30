@@ -16,7 +16,6 @@ fn format_id_for_level(level: &str) -> &'static [u32] {
 }
 
 impl QobuzClient {
-    /// 获取 Qobuz 音轨播放直链 (track/getFileUrl，自动多 Secret 探测与格式降级)
     pub async fn track_get_file_url(
         &self,
         params: &HashMap<String, Value>,
@@ -52,7 +51,6 @@ impl QobuzClient {
         };
         let creds = get_credentials(&self.http, false).await?;
 
-        // 收集所有候选 secrets
         let mut try_secrets = Vec::new();
         if !creds.secret.is_empty() {
             try_secrets.push(creds.secret.clone());

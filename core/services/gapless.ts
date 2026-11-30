@@ -41,7 +41,6 @@ const completeGaplessBoundary = (
   listenbrainz.onTrackLoaded(track, durationMs, true);
 };
 
-/** 使用现有 native Direct runtime 预备同 wire-format 下一首。 */
 export const stageDirectPlaybackNext = async (
   source: string,
   durationMs: number,
@@ -77,7 +76,6 @@ export const cancelDirectPlaybackNext = (): void => {
   getPlayer().cancelDirectNext();
 };
 
-/** 只准备 decoder/resampler；不会切换当前 Track，也不会创建第二个 ALSA runtime。 */
 export const stageProcessedPlaybackNext = async (
   source: string,
   generation: number,
@@ -90,7 +88,6 @@ export const cancelProcessedPlaybackNext = (): void => {
   getPlayer().cancelProcessedNext();
 };
 
-// 边界已经由 Direct runtime 完成，重复 load 会中断连续输出。
 export const commitDirectPlaybackBoundary = (
   source: string,
   durationMs: number,
@@ -107,7 +104,6 @@ export const commitDirectPlaybackBoundary = (
   completeGaplessBoundary(source, durationMs, track, context, segment != null);
 };
 
-/** DAC-side boundary 后提交 native 当前 source，并启动下一首的统计/上报会话。 */
 export const commitProcessedPlaybackBoundary = (
   source: string,
   durationMs: number,

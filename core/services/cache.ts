@@ -21,11 +21,6 @@ import type { CacheCategory, CacheKind, CacheStat, CacheSwitchResult } from "@sh
 
 export type { CacheCategory, CacheKind, CacheStat } from "@shared/types/cache";
 
-/**
- * 递归累计目录占用。
- * @param dir - 目录路径
- * @returns 占用字节数
- */
 const dirSize = async (dir: string): Promise<number> => {
   let entries: Dirent[];
   try {
@@ -46,7 +41,6 @@ const dirSize = async (dir: string): Promise<number> => {
   return sizes.reduce((sum, item) => sum + item, 0);
 };
 
-/** 清空目录但保留目录本身。 */
 const clearDir = async (dir: string): Promise<void> => {
   if (!existsSync(dir)) return;
   const entries = await fs.readdir(dir);
@@ -55,13 +49,11 @@ const clearDir = async (dir: string): Promise<void> => {
   );
 };
 
-/** 目录是否为空；不存在视为空。 */
 const isDirEmpty = async (dir: string): Promise<boolean> => {
   if (!existsSync(dir)) return true;
   return (await fs.readdir(dir)).length === 0;
 };
 
-/** sqlite 单表占用：取指定 TEXT/BLOB 字段 length 之和。 */
 const tableSize = (table: string, columns: string[]): number => {
   try {
     const expr = columns.map((column) => `COALESCE(length(${column}), 0)`).join(" + ");
@@ -131,7 +123,6 @@ const idsByKind = (kind: CacheKind): CacheCategory[] =>
     (id) => categoryHandlers[id].kind === kind,
   );
 
-/** 返回全部 Core cache 占用快照。 */
 export const getCacheStats = async (): Promise<CacheStat[]> => {
   const ids = Object.keys(categoryHandlers) as CacheCategory[];
   return Promise.all(
@@ -144,7 +135,6 @@ export const getCacheStats = async (): Promise<CacheStat[]> => {
   );
 };
 
-/** 清理一个已知 cache 类别。 */
 export const clearCacheCategory = async (id: CacheCategory): Promise<void> => {
   const handler = categoryHandlers[id];
   if (!handler) return;
@@ -157,19 +147,13 @@ export const clearCacheCategory = async (id: CacheCategory): Promise<void> => {
   }
 };
 
-/** 按 file/db 介质清理全部对应 cache。 */
 export const clearCacheByKind = async (kind: CacheKind): Promise<void> => {
   await Promise.all(idsByKind(kind).map((id) => categoryHandlers[id].clear()));
   systemLog.info(`[cache] cleared all (${kind})`);
 };
 
-/** 返回 Core 当前 cache 根目录。 */
 export const getCacheDir = (): string => getAppCacheDir();
 
-/**
- * 切换 Core cache 根目录；调用方负责取得 Core 主机上的真实目录路径。
- * @param next - Core 主机上的目标目录
- */
 export const switchCacheDir = async (next: string): Promise<CacheSwitchResult> => {
   const current = getAppCacheDir();
   if (!(await isDirEmpty(next))) return { ok: false, dir: current, reason: "notEmpty" };
@@ -181,7 +165,6 @@ export const switchCacheDir = async (next: string): Promise<CacheSwitchResult> =
   return { ok: true, dir: next };
 };
 
-/** 还原 Core 默认 cache 根目录。 */
 export const resetCacheDir = async (): Promise<string> => {
   await Promise.all(idsByKind("file").map((id) => categoryHandlers[id].clear()));
   store.set("cache.dir", null);

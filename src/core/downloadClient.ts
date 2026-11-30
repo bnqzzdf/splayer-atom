@@ -18,7 +18,6 @@ const toServerRequest = (value: DownloadRequest): DownloadRequest => ({
   coverUrl: serverAssetUrl(value.coverUrl),
 });
 
-/** Web Control 的 Core Download request client。 */
 export const downloadClient: DownloadApi = {
   start: (value) =>
     request<EnqueueResult>("/download/start", {

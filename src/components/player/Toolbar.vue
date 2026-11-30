@@ -22,9 +22,7 @@ import { useMediaStore } from "@/stores/media";
 
 const props = withDefaults(
   defineProps<{
-    /** 是否使用封面主题 */
     cover?: boolean;
-    /** 是否用于窄屏底栏单行紧凑布局 */
     compact?: boolean;
   }>(),
   { cover: false, compact: false },
@@ -46,12 +44,6 @@ let initialOutputPromptHandled = false;
 
 const buttonType = computed<"default" | "cover">(() => (props.cover ? "cover" : "default"));
 const mutedClass = computed(() => (props.cover ? "text-cover/50" : "text-on-surface-variant"));
-/**
- * 弹层内次要文字（提示语、来源说明）。
- *
- * 与 `mutedClass` 分开是因为用途不同：那个给触发按钮的图标（/50 够用），
- * 这里是要读的小字，封面玻璃弹层是暗底，/50 只有约 4.2:1，提到 /70 才有约 7:1。
- */
 const popoverMutedClass = computed(() =>
   props.cover ? "text-cover/70" : "text-on-surface-variant",
 );
@@ -93,7 +85,6 @@ watch(
   },
 );
 
-/** 静音前的音量，用于解除静音时恢复 */
 const lastVolume = ref(status.volume || 0.7);
 
 const onVolumeWheel = (e: WheelEvent): void => {
@@ -145,9 +136,9 @@ const onMoreMenuSelect = (key: string): void => {
 </script>
 
 <template>
-  <!-- 手机单行精简工具栏 -->
+
   <div v-if="compact" class="flex items-center gap-1 shrink-0">
-    <!-- 主机输出选择 -->
+
     <SPopover
       v-model:open="outputPopoverOpen"
       trigger="click"
@@ -201,7 +192,7 @@ const onMoreMenuSelect = (key: string): void => {
       </div>
     </SPopover>
 
-    <!-- 播放 / 暂停 -->
+
     <SButton
       type="primary"
       variant="secondary"
@@ -220,7 +211,7 @@ const onMoreMenuSelect = (key: string): void => {
       </template>
     </SButton>
 
-    <!-- 下一首 -->
+
     <SButton
       type="primary"
       variant="ghost"
@@ -233,7 +224,7 @@ const onMoreMenuSelect = (key: string): void => {
       <template #icon><IconLucideSkipForward class="size-4" /></template>
     </SButton>
 
-    <!-- 播放列表 / 歌单气泡 -->
+
     <SPopover
       v-model:open="status.outerQueueOpen"
       trigger="click"
@@ -257,12 +248,12 @@ const onMoreMenuSelect = (key: string): void => {
     </SPopover>
   </div>
 
-  <!-- 默认 / 宽屏工具栏 -->
+
   <div v-else class="flex items-center gap-1">
-    <!-- 在线音质 -->
+
     <QualityControl v-if="settings.appearance.showQualitySwitch" :cover="cover" />
 
-    <!-- 主机输出选择 -->
+
     <SPopover
       v-model:open="outputPopoverOpen"
       trigger="click"
@@ -316,7 +307,7 @@ const onMoreMenuSelect = (key: string): void => {
       </div>
     </SPopover>
 
-    <!-- 触摸音量面板（移动端采用点击打开） -->
+
     <SPopover
       v-if="isMobile"
       v-model:open="touchVolumeOpen"
@@ -372,7 +363,7 @@ const onMoreMenuSelect = (key: string): void => {
       </div>
     </SPopover>
 
-    <!-- 桌面悬停音量面板（hover 展开，点击静音） -->
+
     <SPopover v-else trigger="hover" side="top" :cover="cover" content-class="px-3 pb-2 pt-3">
       <template #trigger>
         <SButton
@@ -412,7 +403,7 @@ const onMoreMenuSelect = (key: string): void => {
       </div>
     </SPopover>
 
-    <!-- 私人 FM 模式调整 -->
+
     <SButton
       v-if="status.fmMode"
       :type="buttonType"
@@ -426,7 +417,7 @@ const onMoreMenuSelect = (key: string): void => {
       <template #icon><IconLucideRadio /></template>
     </SButton>
 
-    <!-- 全屏播放器内播放列表 -->
+
     <SButton
       v-else-if="cover"
       :type="buttonType"
@@ -439,7 +430,7 @@ const onMoreMenuSelect = (key: string): void => {
       <template #icon><IconLucideListMusic /></template>
     </SButton>
 
-    <!-- 常规播放列表气泡 -->
+
     <SPopover
       v-else
       v-model:open="status.outerQueueOpen"
@@ -477,7 +468,7 @@ const onMoreMenuSelect = (key: string): void => {
     </SDropdownMenu>
   </div>
 
-  <!-- 弹窗组件（两种模式均需渲染） -->
+
   <EqualizerDialog v-model:open="equalizerOpen" />
   <SpeedDialog v-model:open="speedOpen" />
   <AbLoopDialog v-model:open="abLoopOpen" />

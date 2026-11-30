@@ -1,12 +1,3 @@
-/**
- * Netease API 渲染端
- *
- * 用 Proxy 把所有接口代理到 Core Provider Protocol：`netease.search({keywords})` 实际等于
- * `providerClient.call("netease", "search", {keywords})`
- *
- * 调用约定：成功 → 返回 body；失败 → 抛 Error
- * 想取原始响应（含 HTTP status）用 `neteaseRaw`
- */
 
 import type { ApiCallResponse } from "@shared/types/apis";
 import { isExplicitNeteaseAuthFailure } from "@/apis/neteaseAuth";
@@ -32,13 +23,6 @@ export class NeteaseApiError extends Error {
   }
 }
 
-/**
- * 调用 Netease API，返回原始响应
- * @param name 接口名
- * @param params 接口参数
- * @param options 调用行为
- * @returns 原始响应（含 status + body）
- */
 export const neteaseRaw = async (
   name: string,
   params?: Record<string, unknown>,
@@ -59,12 +43,6 @@ export const neteaseRaw = async (
   return { status: res.status ?? 200, body: res.body };
 };
 
-/**
- * 调用 Netease API，只返回 body
- * @param name 接口名
- * @param params 接口参数
- * @param options 调用行为
- */
 export const neteaseCall = async <T = any>(
   name: string,
   params?: Record<string, unknown>,
@@ -76,9 +54,6 @@ export const neteaseCall = async <T = any>(
 
 type NeteaseProxy = Record<string, <T = any>(params?: Record<string, unknown>) => Promise<T>>;
 
-/**
- * 任意方法调用：`netease.search(...)` / `netease.song_url(...)`
- */
 export const netease: NeteaseProxy = new Proxy({} as NeteaseProxy, {
   get:
     (_t, name: string) =>
@@ -86,14 +61,8 @@ export const netease: NeteaseProxy = new Proxy({} as NeteaseProxy, {
       neteaseCall<T>(name, params),
 });
 
-/** 清空登录态 cookie */
 export const clearNeteaseSession = (): Promise<void> => providerClient.clearSession("netease");
 
-/**
- * 订阅服务端明确返回的登录失效
- * @param listener - 登录失效回调
- * @returns 取消订阅函数
- */
 export const onNeteaseAuthFailure = (listener: AuthFailureListener): (() => void) => {
   authFailureListener = listener;
   return () => {

@@ -21,13 +21,11 @@ const knownLibraryPaths = (): Set<string> =>
 const assertKnownLibraryPath = (filePath: string): void => {
   if (!knownLibraryPaths().has(filePath)) throw new Error("LIBRARY_FILE_NOT_FOUND");
 };
-/** 读取 Core library 已知本地文件的标签。 */
 export const readLibraryTags = async (filePath: string): Promise<TrackTags> => {
   assertKnownLibraryPath(filePath);
   return getEngine().readTrackTags(filePath);
 };
 
-/** 写入 Core library 已知文件标签并刷新数据库投影。 */
 export const writeLibraryTags = async (edits: TagEditRequest[]): Promise<TagWriteOutcome[]> => {
   const known = knownLibraryPaths();
   if (edits.some((edit) => !known.has(edit.path))) throw new Error("LIBRARY_FILE_NOT_FOUND");

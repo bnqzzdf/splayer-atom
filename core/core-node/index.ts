@@ -17,7 +17,6 @@ process.env.ATOM_PLUGIN_HOST_ENTRY ??= fileURLToPath(new URL("./plugin-host.js",
 process.env.ATOM_LISTENBRAINZ_CHILD_ENTRY ??= fileURLToPath(
   new URL("./listenbrainz-child.js", import.meta.url),
 );
-// bundled `ws` 不加载可选原生加速模块，避免 Rollup 的 CommonJS 包装破坏其导出形状。
 process.env.WS_NO_BUFFER_UTIL ??= "1";
 process.env.WS_NO_UTF_8_VALIDATE ??= "1";
 
@@ -83,8 +82,6 @@ const start = async (): Promise<void> => {
     coreLog.info(`Atom Core 收到 ${signal}，保存用户配置后退出`);
     let exitCode = 0;
     try {
-      // SIGTERM 表示整个进程即将消失；只保证仍在内存中的用户配置落盘，
-      // 播放、下载、网络连接和 native runtime 都交给操作系统直接回收。
       store.flushImmediate();
     } catch (error) {
       exitCode = 1;

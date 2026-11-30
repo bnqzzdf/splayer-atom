@@ -7,12 +7,10 @@ import { playlistClient } from "@/core/playlistClient";
 const legacyDb = localforage.createInstance({ name: "splayer", storeName: "playlists" });
 
 export const usePlaylistStore = defineStore("playlist", () => {
-  /** 本地歌单列表 */
   const playlists = shallowRef<PlaylistSummary[]>([]);
   const initialized = ref(false);
   let loadPromise: Promise<void> | null = null;
 
-  /** 将旧版 IndexedDB 本地歌单一次性导入主进程 */
   const migrateLegacy = async (): Promise<void> => {
     const records: LegacyPlaylistRecord[] = [];
     await legacyDb.iterate<LegacyPlaylistRecord, void>((record) => {
@@ -31,7 +29,6 @@ export const usePlaylistStore = defineStore("playlist", () => {
     await legacyDb.clear();
   };
 
-  /** 加载全部类型的歌单列表 */
   const load = async (): Promise<void> => {
     if (loadPromise) return loadPromise;
     loadPromise = (async () => {
@@ -46,7 +43,6 @@ export const usePlaylistStore = defineStore("playlist", () => {
     return loadPromise;
   };
 
-  /** 获取本地歌单完整数据 */
   const get = async (id: string): Promise<Collection | null> => {
     const detail = await playlistClient.get(id);
     if (!detail || detail.type !== "local") return null;
@@ -64,7 +60,6 @@ export const usePlaylistStore = defineStore("playlist", () => {
     };
   };
 
-  /** 创建本地歌单 */
   const create = async (title: string, description?: string): Promise<Collection> => {
     const created = await playlistClient.create({
       type: "local",
@@ -86,7 +81,6 @@ export const usePlaylistStore = defineStore("playlist", () => {
     };
   };
 
-  /** 更新歌单信息 */
   const update = async (
     id: string,
     data: Partial<Pick<PlaylistSummary, "title" | "description">>,
@@ -96,13 +90,11 @@ export const usePlaylistStore = defineStore("playlist", () => {
     playlists.value = playlists.value.map((playlist) => (playlist.id === id ? updated : playlist));
   };
 
-  /** 删除歌单 */
   const remove = async (id: string): Promise<void> => {
     await playlistClient.remove(id);
     playlists.value = playlists.value.filter((playlist) => playlist.id !== id);
   };
 
-  /** 添加歌曲到本地歌单 */
   const addTracks = async (id: string, tracks: Track[]): Promise<number> => {
     const count = await playlistClient.addTracks(
       id,
@@ -124,7 +116,6 @@ export const usePlaylistStore = defineStore("playlist", () => {
     return count;
   };
 
-  /** 从本地歌单移除歌曲 */
   const removeTracks = async (id: string, trackIds: string[]): Promise<void> => {
     const count = await playlistClient.removeTracks(id, trackIds);
     if (count === 0) return;
@@ -140,7 +131,6 @@ export const usePlaylistStore = defineStore("playlist", () => {
     });
   };
 
-  /** 清空全部歌单 */
   const clear = async (): Promise<void> => {
     await playlistClient.clear();
     await legacyDb.clear();

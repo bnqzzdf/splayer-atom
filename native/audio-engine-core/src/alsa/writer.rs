@@ -16,8 +16,6 @@ trait FrameSink {
     fn recover(&mut self, errno: i32) -> Result<()>;
 }
 
-/// ALSA `writei` 短写只推进实际接受的 frame；EAGAIN/EINTR 等待后重试。
-/// XRUN 等其它错误直接失败，不在 writer 内恢复。
 fn write_all_frames(
     sink: &mut impl FrameSink,
     frame_bytes: usize,
@@ -53,8 +51,6 @@ fn write_all_frames(
                     "ALSA stream 发生不可透明恢复的中断: errno={errno}"
                 );
                 sink.recover(errno)?;
-                // snd_pcm_recover(EPIPE/ESTRPIPE) 可能重置 HW queue；当前块从头重送，
-                // 避免把 recover 前的短写误当成仍在设备中而永久丢样本。
                 submitted_frames = 0;
                 recovered = true;
             }
@@ -129,7 +125,6 @@ impl AlsaFrameWriter {
         Ok(write_all_frames(self, self.frame_bytes, data, false, cancelled)?.0)
     }
 
-    /// Processed PCM 允许一次 alsa-lib recover；返回 bool 表示本次 write 是否发生过 discontinuity。
     pub fn write_all_recovering(
         &mut self,
         data: &[u8],

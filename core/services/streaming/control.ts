@@ -55,7 +55,6 @@ const connect = async (serverId: string): Promise<StreamingConnectResult> => {
   return result;
 };
 
-/** Streaming Core Control 服务；最终播放 URL 不属于本接口。 */
 export const streamingControl = {
   loadServers,
   addServer: (input: StreamingServerInput): StreamingServerConfig => {
@@ -100,7 +99,6 @@ export const streamingControl = {
       publishConfig();
     }
   },
-  /** Core 启动后自行恢复 active server，不依赖任何 Web Control 打开页面。 */
   restoreActiveConnection: async (): Promise<void> => {
     const serverId = getStreamingConfig().activeServerId;
     if (serverId) await connect(serverId);

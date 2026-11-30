@@ -19,12 +19,10 @@ const emit = defineEmits<{ "update:open": [value: boolean] }>();
 
 const { t } = useI18n();
 
-/** 文件名 */
 const fileName = computed(
   () => (props.track?.cueAudioPath ?? props.track?.path)?.split(/[/\\]/).pop() ?? "",
 );
 
-/** 格式 · 大小 摘要行 */
 const fileMeta = computed(() => {
   const parts: string[] = [];
   const codec = props.track?.quality?.codec;
@@ -34,12 +32,10 @@ const fileMeta = computed(() => {
   return parts.join(" · ");
 });
 
-/** 文件读出的原始标签快照 */
 const original = shallowRef<TrackTags | null>(null);
 const loading = ref(false);
 const saving = ref(false);
 
-/** 表单状态 */
 const form = reactive({
   title: "",
   artist: "",
@@ -52,13 +48,8 @@ const form = reactive({
   lyrics: "",
 });
 
-/** 新封面 */
 const newCoverPreview = ref<string | null>(null);
 
-/**
- * 重置表单为指定标签的值
- * @param tags 要回填的标签，null 表示重置为初始状态（全空）
- */
 const resetForm = (tags: TrackTags | null): void => {
   form.title = tags?.title ?? "";
   form.artist = tags?.artist ?? "";
@@ -75,7 +66,6 @@ const resetForm = (tags: TrackTags | null): void => {
   candidatesVisible.value = false;
 };
 
-/** 打开时读取文件标签回填 */
 watch(
   () => props.open,
   async (open) => {
@@ -95,10 +85,8 @@ watch(
   },
 );
 
-/** 在线封面 URL */
 const newCoverUrl = ref<string | null>(null);
 
-/** 在线匹配平台，初始值跟随搜索页偏好，命名与搜索页同源 */
 const matchPlatform = ref<Platform>(useStatusStore().searchPlatform);
 const platformOptions = ALL_PLATFORMS.map((key) => ({
   value: key,
@@ -109,7 +97,6 @@ const matching = ref(false);
 const candidates = shallowRef<RankedTagCandidate[]>([]);
 const candidatesVisible = ref(false);
 
-/** 用表单当前的标题 + 艺术家联网搜索候选 */
 const handleOnlineMatch = async (): Promise<void> => {
   const keyword = `${form.title.trim()} ${form.artist.trim()}`.trim();
   if (!keyword || matching.value) return;
@@ -132,19 +119,15 @@ const handleOnlineMatch = async (): Promise<void> => {
   }
 };
 
-/** 选中候选后拉取该平台歌词 */
 const fillLyricFromCandidate = async (track: Track): Promise<void> => {
-  // 特殊 ID 处理
   const lookupId = matchPlatform.value === "qqmusic" ? (track.extId ?? track.id) : track.id;
   try {
     const resp = await lyricsClient.matchById(matchPlatform.value, lookupId);
     if (resp.ok && resp.data?.content) form.lyrics = resp.data.content;
   } catch {
-    // 拉取失败保留现有歌词，不打断匹配流程
   }
 };
 
-/** 回填候选到表单 */
 const applyCandidate = (candidate: RankedTagCandidate): void => {
   const online = candidate.track;
   form.title = online.title;
@@ -159,23 +142,19 @@ const applyCandidate = (candidate: RankedTagCandidate): void => {
   void fillLyricFromCandidate(online);
 };
 
-/** 文本字段 diff */
 const diffText = (origValue: string | undefined, current: string): string | undefined => {
   return (origValue ?? "") === current ? undefined : current;
 };
 
-/** 数字字段 diff */
 const diffNumber = (origValue: number | undefined, current: number | null): number | undefined => {
   const next = current ?? 0;
   return (origValue ?? 0) === next ? undefined : next;
 };
 
-/** 保存标签 */
 const handleSave = async (): Promise<void> => {
   const track = props.track;
   const tags = original.value;
   if (!track?.path || !tags || saving.value) return;
-  // 构造编辑请求，仅包含变更的字段
   const edit: TagEditRequest = {
     path: track.path,
     title: diffText(tags.title, form.title.trim()),
@@ -189,7 +168,6 @@ const handleSave = async (): Promise<void> => {
     lyrics: diffText(tags.lyrics, form.lyrics),
     coverUrl: newCoverUrl.value ?? undefined,
   };
-  // 如果没有任何变更，直接关闭对话框
   const changed = Object.entries(edit).some(
     ([key, value]) => key !== "path" && value !== undefined,
   );
@@ -197,7 +175,6 @@ const handleSave = async (): Promise<void> => {
     emit("update:open", false);
     return;
   }
-  // 批量写入标签
   saving.value = true;
   const outcomes = await player.saveTrackTags([edit]);
   saving.value = false;
@@ -219,7 +196,7 @@ const handleSave = async (): Promise<void> => {
     @update:open="emit('update:open', $event)"
   >
     <div class="flex flex-col gap-4">
-      <!-- 封面 -->
+
       <div class="flex items-stretch gap-4">
         <SImg
           :src="newCoverPreview ?? track?.cover"
@@ -235,7 +212,7 @@ const handleSave = async (): Promise<void> => {
           </div>
         </div>
       </div>
-      <!-- 在线匹配 -->
+
       <SCard size="small" variant="primary">
         <div class="flex flex-wrap items-center gap-2">
           <span class="w-full sm:flex-1 text-sm text-on-surface">
@@ -256,7 +233,7 @@ const handleSave = async (): Promise<void> => {
             {{ t("tagEditor.onlineMatch") }}
           </SButton>
         </div>
-        <!-- 候选列表在同一卡片内展开 -->
+
         <div v-if="candidatesVisible" class="mt-2.5 flex flex-col gap-0.5 max-h-56 overflow-y-auto">
           <div
             v-for="candidate in candidates"
@@ -289,7 +266,7 @@ const handleSave = async (): Promise<void> => {
           </div>
         </div>
       </SCard>
-      <!-- 文本标签 -->
+
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <label class="flex flex-col gap-1 sm:col-span-2">
           <span class="text-xs text-on-surface-variant">{{ t("tagEditor.fields.title") }}</span>
@@ -332,7 +309,7 @@ const handleSave = async (): Promise<void> => {
           </label>
         </div>
       </div>
-      <!-- 内嵌歌词 -->
+
       <label class="flex flex-col gap-1">
         <span class="text-xs text-on-surface-variant">{{ t("tagEditor.fields.lyrics") }}</span>
         <SInput

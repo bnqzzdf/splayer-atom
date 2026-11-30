@@ -1,10 +1,3 @@
-/**
- * 逐字上浮与强调动画
- *
- * 基于 Web Animations API，为激活行的单词添加：
- * 1. 基础上浮（所有单词）：播放期间缓慢上移 0.05em
- * 2. 强调效果（长音节单词）：缩放 + 辉光 + 正弦浮动 + 逐字符延迟
- */
 
 import type { LyricWord } from "@shared/types/lyrics";
 import { isCJK } from "../utils/split-words";
@@ -12,28 +5,19 @@ import { isCJK } from "../utils/split-words";
 const FRAME_COUNT = 32;
 const EMP_MID = 0.5;
 
-/** smoothstep 曲线 */
 const smoothstep = (x: number): number => x * x * (3 - 2 * x);
 
 const normalize = (min: number, max: number, x: number) =>
   Math.min(1, Math.max(0, (x - min) / (max - min)));
 
-/** 0→峰→0 的对称强调曲线 */
 const empEasing = (x: number): number =>
   x < EMP_MID ? smoothstep(normalize(0, EMP_MID, x)) : 1 - smoothstep(normalize(EMP_MID, 1, x));
 
-// ---- matrix3d 工具 ----
 
 const scaleMatrix3dCSS = (s: number): string =>
   `matrix3d(${s},0,0,0,0,${s},0,0,0,0,${s},0,0,0,0,1)`;
 
-// ---- 公共 API ----
 
-/**
- * 判断单词是否应该启用强调效果
- * - CJK：持续时间 ≥ 1000ms
- * - 非 CJK：持续时间 ≥ 1000ms 且长度 2~7
- */
 export const shouldEmphasize = (word: LyricWord): boolean => {
   const duration = word.endTime - word.startTime;
   if (duration < 1000) return false;
@@ -42,12 +26,8 @@ export const shouldEmphasize = (word: LyricWord): boolean => {
   return len > 1 && len <= 7;
 };
 
-/**
- * 判断一组 chunk 是否应该启用强调效果
- */
 export const shouldChunkEmphasize = (chunk: LyricWord[]): boolean => {
   if (chunk.some(shouldEmphasize)) return true;
-  // 合并后再检查
   if (chunk.length > 1) {
     const merged: LyricWord = {
       word: chunk.map((w) => w.word).join(""),
@@ -59,14 +39,6 @@ export const shouldChunkEmphasize = (chunk: LyricWord[]): boolean => {
   return false;
 };
 
-/**
- * 为单个单词 span 创建基础上浮动画（所有单词通用）
- *
- * @param wordEl - 单词 span 元素
- * @param delay - 相对行起始的延迟（ms）
- * @param duration - 动画持续时间（ms）
- * @param isBG - 是否为背景行
- */
 export const createFloatAnimation = (
   wordEl: HTMLElement,
   delay: number,
@@ -93,15 +65,6 @@ export const createFloatAnimation = (
   return anim;
 };
 
-/**
- * 为强调单词的每个字符创建 glow + 正弦浮动动画
- *
- * @param charElements - 字符级 span 元素数组
- * @param duration - 合并后单词的总持续时间（ms）
- * @param delay - 相对行起始的延迟（ms）
- * @param isLastWord - 是否为行末单词（增强效果）
- * @param isBG - 是否为背景行
- */
 export const createEmphasizeAnimations = (
   charElements: HTMLElement[],
   duration: number,
@@ -114,7 +77,6 @@ export const createEmphasizeAnimations = (
   const charCount = Math.max(1, charElements.length);
   const result: Animation[] = [];
 
-  // 计算效果强度
   let amount = du / 2000;
   amount = amount > 1 ? Math.sqrt(amount) : amount ** 3;
   let blur = du / 3000;
@@ -136,7 +98,6 @@ export const createEmphasizeAnimations = (
     const el = charElements[i];
     const wordDe = de + (du / 2.5 / charCount) * i;
 
-    // 1. Glow + Scale + Translate 动画
     const glowFrames: Keyframe[] = new Array(FRAME_COUNT).fill(0).map((_, j) => {
       const x = (j + 1) / FRAME_COUNT;
       const transX = empEasing(x);
@@ -165,7 +126,6 @@ export const createEmphasizeAnimations = (
     glow.pause();
     result.push(glow);
 
-    // 2. 正弦浮动动画
     const floatFrames: Keyframe[] = new Array(FRAME_COUNT).fill(0).map((_, j) => {
       const x = (j + 1) / FRAME_COUNT;
       let y = Math.sin(x * Math.PI);

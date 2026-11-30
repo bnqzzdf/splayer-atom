@@ -2,7 +2,6 @@
 export interface SSwitchProps {
   modelValue?: boolean;
   disabled?: boolean;
-  /** 是否为圆形（默认圆形，false 为圆角矩形） */
   round?: boolean;
 }
 

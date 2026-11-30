@@ -22,7 +22,6 @@ import IconLucideTrash2 from "~icons/lucide/trash-2";
 import IconLucideTriangleAlert from "~icons/lucide/triangle-alert";
 
 const props = defineProps<{
-  /** 当前 tab 已过滤好的下载任务 */
   tasks: DownloadTask[];
 }>();
 
@@ -34,7 +33,6 @@ const { retry } = useDownload();
 const { isDesktop } = useResponsiveLayout();
 const { isFloatingBar, PLAYER_BAR_GAP } = useFloatingPlayerBar();
 
-/** 窄屏下底栏位于普通流，不需要 80px 留白 */
 const listPaddingBottom = computed(() =>
   isDesktop.value ? (isFloatingBar.value ? PLAYER_BAR_GAP : 80) : 16,
 );
@@ -51,7 +49,6 @@ const STATUS_KEY: Record<DownloadStatus, string> = {
 const isError = (taskStatus: DownloadStatus): boolean =>
   taskStatus === "failed" || taskStatus === "canceled" || taskStatus === "interrupted";
 
-/** 已完成且文件就绪（可播放） */
 const isDone = (task: DownloadTask): boolean => task.status === "done" && !!task.filePath;
 
 const percent = (task: DownloadTask): number =>
@@ -60,13 +57,11 @@ const percent = (task: DownloadTask): number =>
 const artistText = (task: DownloadTask): string =>
   task.track.artists.map((artist) => artist.name).join(" / ");
 
-/** 文件大小文本（已知字节才显示） */
 const sizeText = (task: DownloadTask): string => {
   const bytes = task.total || task.received;
   return bytes > 0 ? formatFileSize(bytes) : "";
 };
 
-/** 已完成任务 → 可播本地 Track（播放下载下来的文件而非重新联网） */
 const toLocalTrack = (task: DownloadTask): Track => ({
   ...task.track,
   source: "local",
@@ -74,20 +69,16 @@ const toLocalTrack = (task: DownloadTask): Track => ({
   id: task.filePath!,
 });
 
-/** 可播放队列（已完成且有文件） */
 const playableTasks = computed(() => props.tasks.filter(isDone));
 
-/** 当前播放的是否为该任务 */
 const isPlaying = (task: DownloadTask): boolean =>
   isDone(task) && media.track?.id === task.filePath;
 
-/** 在可播放队列中定位并播放 */
 const playTask = (task: DownloadTask): void => {
   const index = playableTasks.value.findIndex((item) => item.taskId === task.taskId);
   if (index >= 0) void player.playFrom(playableTasks.value.map(toLocalTrack), index);
 };
 
-/** 序号位点击：正在播放则切换，否则播放 */
 const onIndexClick = (task: DownloadTask): void => {
   if (!isDone(task)) return;
   if (isPlaying(task)) player.togglePlay();
@@ -103,7 +94,6 @@ const rowClass = (task: DownloadTask): string => {
   return base;
 };
 
-/** 播放全部已完成（供下载页顶栏调用） */
 const playAll = (): void => {
   if (playableTasks.value.length > 0) {
     void player.playFrom(playableTasks.value.map(toLocalTrack), 0);
@@ -122,7 +112,7 @@ defineExpose({ playAll });
     height="100%"
     :padding-bottom="listPaddingBottom"
   >
-    <!-- 固定表头 -->
+
     <template #header>
       <div class="pr-1.5">
         <div class="flex items-center gap-3 pl-3 pr-6 mx-3 h-10 text-sm text-on-surface-variant/60">
@@ -135,7 +125,7 @@ defineExpose({ playAll });
         </div>
       </div>
     </template>
-    <!-- 列表项 -->
+
     <template #default="{ item, index }: { item: DownloadTask; index: number }">
       <div class="px-3 pb-3">
         <div
@@ -143,7 +133,7 @@ defineExpose({ playAll });
           :class="rowClass(item)"
           @click="isDone(item) ? playTask(item) : undefined"
         >
-          <!-- 序号 / 状态图标 -->
+
           <div
             class="w-8 shrink-0 flex items-center justify-center relative"
             :class="isPlaying(item) ? 'text-primary' : 'text-on-surface-variant'"
@@ -175,7 +165,7 @@ defineExpose({ playAll });
               <IconLucideDownload v-else class="size-4" />
             </template>
           </div>
-          <!-- 信息 -->
+
           <div class="flex-1 min-w-0 flex items-center gap-3">
             <SImg :src="item.track.cover" class="size-12 rounded-lg shrink-0" />
             <div class="flex-1 min-w-0">
@@ -211,7 +201,7 @@ defineExpose({ playAll });
               </div>
             </div>
           </div>
-          <!-- 进度 / 状态 -->
+
           <div class="w-24 sm:w-32 shrink-0">
             <div v-if="item.status === 'downloading'" class="flex flex-col gap-1.5">
               <div class="h-1.5 w-full rounded-full bg-on-surface/10 overflow-hidden">
@@ -228,20 +218,20 @@ defineExpose({ playAll });
               {{ t(STATUS_KEY[item.status]) }}
             </span>
           </div>
-          <!-- 大小 -->
+
           <div
             class="hidden sm:block w-20 shrink-0 text-center text-sm tabular-nums text-on-surface-variant"
           >
             {{ sizeText(item) || "—" }}
           </div>
-          <!-- 时长 -->
+
           <div
             class="hidden md:block w-16 shrink-0 text-center text-sm tabular-nums"
             :class="isPlaying(item) ? 'text-primary/60' : 'text-on-surface-variant'"
           >
             {{ item.track.duration ? formatTime(item.track.duration) : "—" }}
           </div>
-          <!-- 操作 -->
+
           <div class="w-16 sm:w-20 shrink-0 flex items-center justify-center gap-1" @click.stop>
             <SButton
               v-if="item.status === 'queued' || item.status === 'downloading'"

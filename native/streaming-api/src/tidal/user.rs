@@ -5,7 +5,6 @@ use super::{page_params, TidalClient};
 use crate::error::StreamingError;
 
 impl TidalClient {
-    /// 获取 TIDAL 用户收藏内容 (tracks / albums / artists / playlists)
     pub async fn user_get_favorites(
         &self,
         params: &HashMap<String, Value>,

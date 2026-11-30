@@ -1,18 +1,3 @@
-/**
- * 源码交付包：把某个**已发布提交**的纯导出打成一个可独立构建的 tar.gz。
- *
- * 为什么需要它：`SOURCE_COMMIT` 的写入方原先在仓库外，没有任何东西保证它写进去的
- * 提交真实存在——历史上就出现过交付包自证 `42e380a1`、Core 产物自证 `5ae8d992`，
- * 这两个提交在共享仓库里都查不到，拿到包的人根本无法复现源码。
- * 把导出与自证搬进仓库后，写入端和构建端的校验共用 `sourceIdentity.ts` 的同一份格式，
- * 规则不会再两头漂。
- *
- * 产物名与历史交付保持一致：
- *   out/splayer-atom-dev-<version>-<短提交号>-src-<YYYYMMDD>-<HHMMSS>.tar.gz
- *   out/<同名>.sha256（旁挂校验值）
- *
- * 用法：`pnpm package:source`
- */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -50,7 +35,6 @@ const run = (
   return result.stdout ?? "";
 };
 
-// 交付包必须自证一个真实且已发布的提交；这两个前提不满足就没有打包的意义。
 const identity = resolveSourceIdentity(root);
 if (!identity) throw new Error("[SourcePkg] 无法确定源码身份，请在仓库工作树内执行");
 if (identity.published !== true) throw new Error(unpublishedIdentityMessage(identity));
@@ -68,8 +52,6 @@ const outDir = path.join(root, "out");
 const archiveFile = path.join(outDir, fileName);
 mkdirSync(outDir, { recursive: true });
 
-// 与 Core 产物同一套约定：归档内文件时间戳锚定到打包日零点（本地时区），
-// 于是同一个提交 + 同一个 ATOM_BUILD_DATE 能导出相同字节的包。
 const archiveEpochSeconds = Math.floor(
   new Date(
     Number(buildDate.slice(0, 4)),
@@ -78,8 +60,6 @@ const archiveEpochSeconds = Math.floor(
   ).getTime() / 1000,
 );
 
-// 内容取自**提交本身**而不是工作树：工作树可能带未跟踪产物，
-// 那样导出的就不等于 SOURCE_COMMIT 自证的那个提交了。
 const staging = mkdtempSync(path.join(tmpdir(), "atom-src-"));
 try {
   const exportedTar = path.join(staging, "src.tar");
@@ -90,7 +70,6 @@ try {
     { cwd: root },
   );
   run("解包导出树", "tar", ["-xf", exportedTar, "-C", staging]);
-  // 写入端与解析端共用同一个渲染函数，格式不会两边漂
   writeFileSync(
     path.join(staging, topDir, SOURCE_COMMIT_FILE),
     renderSourceCommitFile(identity),
@@ -115,7 +94,6 @@ try {
   rmSync(staging, { recursive: true, force: true });
 }
 
-// 旁挂 sha256，格式与既有交付一致：`<hash>  <文件名>`
 const digest = run("计算 sha256", "sha256sum", [fileName], { cwd: outDir }).split(/\s+/)[0];
 writeFileSync(`${archiveFile}.sha256`, `${digest}  ${fileName}\n`, "utf8");
 

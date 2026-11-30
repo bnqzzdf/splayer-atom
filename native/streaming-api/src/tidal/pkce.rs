@@ -4,14 +4,12 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use base64::Engine;
 
-/// 生成随机字节
 fn get_random_bytes(buf: &mut [u8]) {
     if let Ok(mut f) = File::open("/dev/urandom") {
         if f.read_exact(buf).is_ok() {
             return;
         }
     }
-    // 降级伪随机生成
     let mut seed = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos())
@@ -22,14 +20,12 @@ fn get_random_bytes(buf: &mut [u8]) {
     }
 }
 
-/// 生成 PKCE code_verifier（base64url 无填充）
 pub fn generate_code_verifier() -> String {
     let mut random_bytes = [0u8; 32];
     get_random_bytes(&mut random_bytes);
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(random_bytes)
 }
 
-/// 标准 SHA-256 实现（零外部依赖）
 pub fn sha256(data: &[u8]) -> [u8; 32] {
     const K: [u32; 64] = [
         0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
@@ -124,13 +120,11 @@ pub fn sha256(data: &[u8]) -> [u8; 32] {
     out
 }
 
-/// 计算 SHA256 code_challenge
 pub fn generate_code_challenge(verifier: &str) -> String {
     let hash = sha256(verifier.as_bytes());
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(hash)
 }
 
-/// 生成随机 state 字符串
 pub fn generate_state() -> String {
     let mut random_bytes = [0u8; 16];
     get_random_bytes(&mut random_bytes);

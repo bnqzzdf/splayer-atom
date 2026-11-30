@@ -36,7 +36,6 @@ fn napi_error(error: impl std::fmt::Display) -> Error {
     Error::from_reason(error.to_string())
 }
 
-/// Atom 曲库把一个 SACD ISO 展开为稳定虚拟分轨；解析工作在阻塞线程完成。
 #[napi]
 pub async fn probe_sacd_tracks(iso_path: String) -> Result<Vec<crate::bindings::JsScannedTrack>> {
     let tracks = tokio::task::spawn_blocking(move || {
@@ -47,7 +46,6 @@ pub async fn probe_sacd_tracks(iso_path: String) -> Result<Vec<crate::bindings::
     Ok(tracks.into_iter().map(Into::into).collect())
 }
 
-/// Atom 对单个普通音频做与批量 scanner 相同的完整探测，用于 Folder 定向 canonicalize。
 #[napi]
 pub async fn probe_scanned_track(
     path: String,
@@ -63,7 +61,6 @@ pub async fn probe_scanned_track(
     Ok(track.into())
 }
 
-/// Atom UPnP 对已经落到本地的媒体文件读取真实编码参数；不创建 AudioPlayer。
 #[napi]
 pub async fn probe_media_quality(path: String) -> Result<JsMediaQuality> {
     let probe_path = path.clone();
@@ -82,7 +79,6 @@ pub async fn probe_media_quality(path: String) -> Result<JsMediaQuality> {
     })
 }
 
-/// Atom UPnP 使用的离线 CUE WAV 提取；不创建 AudioPlayer 或音频设备。
 #[napi]
 pub async fn extract_cue_wav(
     cue_path: String,
@@ -135,7 +131,6 @@ async fn extract_dsd(
     })
 }
 
-/// Atom UPnP 使用的离线 DSD CUE -> DSF 提取。
 #[napi]
 pub async fn extract_cue_dsf(
     cue_path: String,
@@ -151,7 +146,6 @@ pub async fn extract_cue_dsf(
     .await
 }
 
-/// Atom UPnP 使用的离线 SACD stereo track -> DSF 提取。
 #[napi]
 pub async fn extract_sacd_dsf(
     iso_path: String,
@@ -167,7 +161,6 @@ pub async fn extract_sacd_dsf(
     .await
 }
 
-/// Atom UPnP 透传 SACD DST 压缩帧时保留原始编码。
 #[napi]
 pub async fn extract_sacd_dff(
     iso_path: String,

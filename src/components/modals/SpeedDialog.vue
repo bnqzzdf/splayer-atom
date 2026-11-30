@@ -19,10 +19,8 @@ const PITCH_MIN = -12;
 const PITCH_MAX = 12;
 const PITCH_STEP = 1;
 
-/** 速度快捷值 */
 const SPEED_PRESETS = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
 
-/** 拖拽中的临时值（松手才下发到引擎） */
 const localSpeed = ref(status.speed);
 const localPitch = ref(status.pitch);
 
@@ -88,13 +86,13 @@ const handleReset = (): void => {
   >
     <div class="flex flex-col gap-5">
       <DirectModeNotice />
-      <!-- 速度 -->
+
       <div class="flex flex-col gap-2.5">
         <div class="flex items-baseline justify-between">
           <span class="text-sm text-on-surface">{{ t("speed.speed") }}</span>
           <span class="text-sm text-primary tabular-nums">{{ formatSpeed(localSpeed) }}</span>
         </div>
-        <!-- 快捷预设 -->
+
         <div class="flex flex-wrap gap-1.5">
           <SButton
             v-for="preset in SPEED_PRESETS"
@@ -122,7 +120,7 @@ const handleReset = (): void => {
         </SSlider>
       </div>
 
-      <!-- 音调同步 -->
+
       <div class="flex items-center justify-between">
         <div class="flex flex-col">
           <span class="text-sm text-on-surface">{{ t("speed.pitchSync") }}</span>
@@ -135,7 +133,7 @@ const handleReset = (): void => {
         />
       </div>
 
-      <!-- 音调（同步关闭时禁用，不隐藏） -->
+
       <div
         class="flex flex-col gap-2 transition-opacity"
         :class="!status.pitchSync && 'opacity-50'"

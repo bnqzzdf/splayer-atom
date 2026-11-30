@@ -1,16 +1,10 @@
 <script setup lang="ts">
 export interface SMarqueeProps {
-  /** 滚动速度（px/s） */
   speed?: number;
-  /** 开始滚动前的延迟（ms） */
   delay?: number;
-  /** 两段文本之间的间距（px） */
   gap?: number;
-  /** 收缩适应内容 */
   fit?: boolean;
-  /** 是否在超出滚动时启用边缘渐变遮罩 */
   mask?: boolean;
-  /** 渐变遮罩宽度（px） */
   maskWidth?: number;
 }
 
@@ -34,7 +28,6 @@ const check = () => {
   const container = containerRef.value;
   const text = textRef.value;
   if (!container || !text) return;
-  // DOM 尺寸会被取整，留出 1px 避免刚好放得下时误触发滚动。
   const overflow = text.scrollWidth > container.clientWidth + 1;
   isOverflowing.value = overflow;
   if (overflow) {

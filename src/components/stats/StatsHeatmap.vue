@@ -5,19 +5,14 @@ import StatsDonutChart from "./StatsDonutChart.vue";
 import IconLucideMusic from "~icons/lucide/music";
 
 const props = defineProps<{
-  /** 每日播放统计（近 90 天） */
   daily: DailyPlayStats[];
-  /** 各小时累计播放统计 */
   hourly: HourlyPlayStats[];
-  /** 曲库统计概览（取格式分布） */
   stats: LibraryStats | null;
-  /** 数据是否仍在加载 */
   loading: boolean;
 }>();
 
 const { t, locale } = useI18n();
 
-/** 热力图覆盖天数（含今天） */
 const HEATMAP_DAYS = 90;
 
 interface HeatCell {
@@ -39,16 +34,10 @@ interface CodecVisual {
   opacity: number;
 }
 
-/**
- * 日期格式化为 YYYY-MM-DD
- * @param value - 月或日数字
- * @returns 两位数补零字符串
- */
 const pad2 = (value: number): string => String(value).padStart(2, "0");
 const dayKey = (d: Date): string =>
   `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 
-/** 按周排列的近 90 天网格 */
 const heatWeeks = computed<(HeatCell | null)[][]>(() => {
   const map = new Map(props.daily.map((item) => [item.day, item.playCount]));
   const today = new Date();
@@ -78,11 +67,6 @@ const heatWeeks = computed<(HeatCell | null)[][]>(() => {
 
 const maxDayPlays = computed(() => Math.max(0, ...props.daily.map((item) => item.playCount)));
 
-/**
- * 按播放次数占峰值比例映射格子背景色
- * @param playCount - 播放次数
- * @returns 背景色样式
- */
 const cellStyle = (playCount: number): Record<string, string> => {
   if (playCount === 0) return { backgroundColor: "rgb(var(--s-primary) / 0.06)" };
   const ratio = playCount / maxDayPlays.value;
@@ -90,7 +74,6 @@ const cellStyle = (playCount: number): Record<string, string> => {
   return { backgroundColor: `rgb(var(--s-primary) / ${alpha})` };
 };
 
-/** 每列顶部月份标签，月份变化处显示 */
 const weekMonthLabels = computed<(string | null)[]>(() => {
   const fmt = new Intl.DateTimeFormat(locale.value, { month: "short" });
   let previous: string | null = null;
@@ -103,9 +86,8 @@ const weekMonthLabels = computed<(string | null)[]>(() => {
   });
 });
 
-/** 左侧星期标签 */
 const rowLabels = computed<string[]>(() => {
-  const sunday = new Date(2024, 0, 7); // 2024-01-07 是周日
+  const sunday = new Date(2024, 0, 7);
   const fmt = new Intl.DateTimeFormat(locale.value, { weekday: "short" });
   return Array.from({ length: 7 }, (_, dow) => {
     const date = new Date(sunday);
@@ -114,20 +96,9 @@ const rowLabels = computed<string[]>(() => {
   });
 });
 
-/**
- * 生成格子提示文本
- * @param cell - 格子数据，空占位为 null
- * @returns 日期 + 播放次数
- */
 const dayTooltip = (cell: HeatCell | null): string =>
   `${cell?.day ?? ""} · ${t("stats.plays", { count: cell?.playCount ?? 0 }, cell?.playCount ?? 0)}`;
 
-/**
- * 取某列某行的播放次数
- * @param week - 周列数据
- * @param dow - 行号（1-7）
- * @returns 播放次数，空格子为 0
- */
 const cellPlayCount = (week: (HeatCell | null)[], dow: number): number =>
   week[dow - 1]?.playCount ?? 0;
 
@@ -139,7 +110,6 @@ const peakHour = computed(() =>
     null,
   ),
 );
-/** 播放时段折线坐标 */
 const hourlyPoints = computed<ChartPoint[]>(() =>
   Array.from({ length: 24 }, (_, hour) => {
     const count = props.hourly.find((item) => item.hour === hour)?.playCount ?? 0;
@@ -154,7 +124,6 @@ const peakPoint = computed(() => (peakHour.value ? hourlyPoints.value[peakHour.v
 const peakLabelX = computed(() => Math.min(212, Math.max(28, peakPoint.value?.x ?? 0)));
 const peakLabelY = computed(() => Math.max(20, (peakPoint.value?.y ?? 0) - 20));
 
-/** 使用 Catmull-Rom 转贝塞尔曲线平滑连接相邻时段 */
 const hourlyLinePath = computed(() => {
   const points = hourlyPoints.value;
   if (points.length === 0) return "";
@@ -179,7 +148,6 @@ const totalCodecCount = computed(() =>
   chartCodecs.value.reduce((sum, item) => sum + item.count, 0),
 );
 
-/** 圆环分段数据 */
 const codecVisuals = computed<CodecVisual[]>(() => {
   return chartCodecs.value.map((item, index) => ({
     ...item,
@@ -209,7 +177,7 @@ const codecLabel = (codec: string): string => {
 
 <template>
   <div class="grid grid-cols-1 md:grid-cols-2 gap-5 xl:grid-cols-[300px_minmax(0,1fr)_400px]">
-    <!-- 近 90 天热力图 -->
+
     <SCard radius="xl" class="flex h-52 min-w-0 flex-col gap-3">
       <div class="flex items-baseline justify-between gap-3">
         <h3 class="text-base font-semibold text-on-surface">
@@ -279,7 +247,7 @@ const codecLabel = (codec: string): string => {
       </div>
     </SCard>
 
-    <!-- 播放时段分布 -->
+
     <SCard radius="xl" class="flex h-52 min-w-0 flex-col gap-2">
       <div class="flex items-baseline justify-between gap-3">
         <h3 class="text-base font-semibold text-on-surface">
@@ -302,7 +270,7 @@ const codecLabel = (codec: string): string => {
             />
           </template>
         </svg>
-        <!-- 最高点指示点 -->
+
         <div
           v-if="!loading && hourlyTotal > 0 && peakHour"
           class="pointer-events-none absolute size-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary ring-2 ring-surface-panel shadow-sm"
@@ -311,7 +279,7 @@ const codecLabel = (codec: string): string => {
             top: `${(hourlyPoints[peakHour.hour].y / 128) * 100}%`,
           }"
         />
-        <!-- 最高峰时段提示气泡 -->
+
         <div
           v-if="!loading && hourlyTotal > 0 && peakHour"
           class="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-md bg-primary px-2 py-1 text-center text-[10px] font-semibold text-on-primary tabular-nums shadow-md"
@@ -354,7 +322,7 @@ const codecLabel = (codec: string): string => {
       </p>
     </SCard>
 
-    <!-- 音质构成 -->
+
     <SCard
       radius="xl"
       class="col-span-1 md:col-span-2 flex h-52 min-w-0 flex-col gap-3 xl:col-span-1"

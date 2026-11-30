@@ -1,6 +1,3 @@
-/**
- * 用户歌单列表
- */
 
 import { createOption } from "../core/option";
 import type { NeteaseModule } from "../core/types";

@@ -6,11 +6,8 @@ use std::fs::File;
 
 #[test]
 fn test_timestamp_parser() {
-    // 00:00:00 -> 0
     assert_eq!(parse_timestamp_frames("00:00:00"), Some(0));
-    // 01:23:45 -> (1*60 + 23)*75 + 45 = 83*75 + 45 = 6225 + 45 = 6270
     assert_eq!(parse_timestamp_frames("01:23:45"), Some(6270));
-    // Invalid
     assert_eq!(parse_timestamp_frames("invalid"), None);
 }
 
@@ -19,14 +16,12 @@ fn test_fuzzy_matching() {
     let temp_dir = tempfile::tempdir().unwrap();
     let dir = temp_dir.path();
 
-    // 1. 测试大小写不敏感
     let audio_file = dir.join("Album_Track_01.flac");
     File::create(&audio_file).unwrap();
 
     let resolved = resolve_audio_path(dir, "album_track_01.flac");
     assert_eq!(resolved, audio_file);
 
-    // 2. 测试忽略空格与标点
     let resolved_fuzzy = resolve_audio_path(dir, "Album - Track 01.flac");
     assert_eq!(resolved_fuzzy, audio_file);
 
@@ -76,31 +71,26 @@ FILE "album.flac" WAVE
     assert_eq!(cue.global_performer.as_deref(), Some("Pink Floyd"));
     assert_eq!(cue.tracks.len(), 3);
 
-    // Track 1
     assert_eq!(cue.tracks[0].track_num, 1);
     assert_eq!(cue.tracks[0].title.as_deref(), Some("Speak to Me"));
     assert_eq!(cue.tracks[0].cue_start_frames, 0);
     assert_eq!(cue.tracks[0].start_time, 0.0);
-    assert_eq!(cue.tracks[0].cue_duration_frames, Some(5025)); // 01:07:00 = 67*75 = 5025
+    assert_eq!(cue.tracks[0].cue_duration_frames, Some(5025));
     assert_eq!(cue.tracks[0].duration, Some(67.0));
 
-    // Track 2
     assert_eq!(cue.tracks[1].track_num, 2);
     assert_eq!(cue.tracks[1].title.as_deref(), Some("Breathe"));
-    assert_eq!(cue.tracks[1].index0_frames, Some(4875)); // 01:05:00 = 65*75 = 4875
+    assert_eq!(cue.tracks[1].index0_frames, Some(4875));
     assert_eq!(cue.tracks[1].cue_start_frames, 5025);
     assert_eq!(cue.tracks[1].start_time, 67.0);
-    // 03:50:00 = 230*75 = 17250 -> duration = 17250 - 5025 = 12225 (163s)
     assert_eq!(cue.tracks[1].cue_duration_frames, Some(12225));
     assert_eq!(cue.tracks[1].duration, Some(163.0));
 
-    // Track 3
     assert_eq!(cue.tracks[2].track_num, 3);
     assert_eq!(cue.tracks[2].title.as_deref(), Some("On the Run"));
     assert_eq!(cue.tracks[2].start_time, 230.0);
-    assert_eq!(cue.tracks[2].duration, None); // 最后一轨
+    assert_eq!(cue.tracks[2].duration, None);
 
-    // 测试虚拟路径解析
     let virt = &cue.tracks[0].virtual_path;
     let parsed_virt = parse_cue_virtual_path(virt).unwrap();
     assert_eq!(parsed_virt.physical_path, flac_file.to_string_lossy());

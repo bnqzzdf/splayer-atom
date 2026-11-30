@@ -15,7 +15,6 @@ import { playerLog } from "@main/utils/logger";
 type AudioEngineModule = typeof import("@splayer/audio-engine");
 type PlayerInstance = InstanceType<AudioEngineModule["AudioPlayer"]>;
 
-/** Node Core 原生事件入口。 */
 const attachCorePlayerEvents = (player: PlayerInstance): void => {
   player.onEvent((event: JsPlayerEvent) => {
     switch (event.type) {
@@ -105,7 +104,6 @@ const attachCorePlayerEvents = (player: PlayerInstance): void => {
   });
 };
 
-/** 必须在首次 getPlayer() 之前调用，确保 Core 能消费全部 native 事件。 */
 export const registerCorePlayerEvents = (): void => {
   onPlayerCreated(attachCorePlayerEvents);
 };

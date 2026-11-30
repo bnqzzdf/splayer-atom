@@ -15,7 +15,6 @@ interface ChartPoint {
 }
 
 const props = defineProps<{
-  /** 按真实数据计算的圆环分段 */
   segments: DonutSegment[];
 }>();
 
@@ -26,23 +25,11 @@ const RING_MIN_SEGMENT_PERCENT = 2.5;
 const RING_CORNER_RADIUS = 2.5;
 const RING_CENTER = 64;
 
-/**
- * 将极坐标转换为圆环坐标
- * @param radius - 到圆心的距离
- * @param angle - 弧度角
- * @returns SVG 坐标
- */
 const ringPoint = (radius: number, angle: number): ChartPoint => ({
   x: RING_CENTER + radius * Math.cos(angle),
   y: RING_CENTER + radius * Math.sin(angle),
 });
 
-/**
- * 生成带轻微圆角的圆环扇区路径
- * @param offsetPercent - 分段起点占比
- * @param segmentPercent - 分段视觉占比
- * @returns SVG 路径
- */
 const roundedSegmentPath = (offsetPercent: number, segmentPercent: number): string => {
   const outerRadius = RING_RADIUS + RING_WIDTH / 2;
   const innerRadius = RING_RADIUS - RING_WIDTH / 2;
@@ -87,7 +74,6 @@ const roundedSegmentPath = (offsetPercent: number, segmentPercent: number): stri
   ].join(" ");
 };
 
-/** 为极小分段分配可见宽度，并等比例压缩其余分段 */
 const visuals = computed<DonutVisual[]>(() => {
   const smallSegmentCount = props.segments.filter(
     (segment) => segment.percent < RING_MIN_SEGMENT_PERCENT,

@@ -21,7 +21,6 @@ const { t } = useI18n();
 
 type TagType = "default" | "success" | "info" | "warning" | "error";
 
-/** 当前状态 → 徽章颜色 + 文案 key */
 const statusTag = computed<{ type: TagType; key: string }>(() => {
   const { enabled, status } = props.info;
   if (!enabled) return { type: "default", key: "disabled" };
@@ -74,7 +73,7 @@ const onMenuSelect = (key: string): void => {
     clickable
     @click="emit('detail', info.manifest.id)"
   >
-    <!-- 待更新：紧贴名字 -->
+
     <template #name-suffix>
       <SButton
         v-if="info.updateInfo"
@@ -90,7 +89,7 @@ const onMenuSelect = (key: string): void => {
       </SButton>
     </template>
 
-    <!-- 外链 + 版本 + 状态 -->
+
     <template #title-end>
       <SButton
         v-if="isExternalUrl(info.manifest.homepage)"
@@ -108,14 +107,14 @@ const onMenuSelect = (key: string): void => {
       </STag>
     </template>
 
-    <!-- 错误信息 -->
+
     <template v-if="info.status.state === 'error'" #extra>
       <div class="rounded-md bg-red-500/10 px-2 py-1 text-xs text-red-500 break-all line-clamp-2">
         {{ info.status.error.message }}
       </div>
     </template>
 
-    <!-- 操作 -->
+
     <template #actions>
       <div class="flex items-center justify-between gap-2" @click.stop>
         <div class="flex items-center gap-1.5 min-w-0">

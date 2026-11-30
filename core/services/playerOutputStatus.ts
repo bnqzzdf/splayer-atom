@@ -16,7 +16,6 @@ const nativeOutputPath = (value: string | null | undefined): PlayerOutputPath =>
   }
 };
 
-/** 从已提交 runtime 与唯一 ALSA 偏好纯派生输出能力，不保存第二份模式状态。 */
 export const projectNativeOutputStatus = (player: PlayerInstance): PlayerOutputStatus => {
   const deviceId = player.getSelectedDeviceName() ?? null;
   const native = player.getStatus();
@@ -34,7 +33,6 @@ export const projectNativeOutputStatus = (player: PlayerInstance): PlayerOutputS
   };
 };
 
-/** Direct 路径只投影实际生效的本地控制值；保存的 processed 参数仍只存在 settings。 */
 export const projectNativeEffectiveControls = (player: PlayerInstance) => {
   const output = projectNativeOutputStatus(player);
   return {

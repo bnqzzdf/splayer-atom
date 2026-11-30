@@ -1,8 +1,3 @@
-/**
- * 听歌打卡
- *
- * 更新网易云听歌排行数据，需要登录态。
- */
 
 import { createOption } from "../core/option";
 import { CLIENT_LOG_DOMAIN } from "../core/config";

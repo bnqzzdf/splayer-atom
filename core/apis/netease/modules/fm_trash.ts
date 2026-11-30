@@ -1,11 +1,3 @@
-/**
- * 私人 FM 减少推荐（不喜欢，影响后续推荐）
- *
- * params:
- * - id    歌曲 id
- * - time  已播放秒数，默认 25
- * - alg   推荐算法标识，默认 "RT"
- */
 
 import { createOption } from "../core/option";
 import type { NeteaseModule } from "../core/types";

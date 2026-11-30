@@ -1,12 +1,3 @@
-/**
- * 收藏 / 取消收藏歌手
- *
- * params:
- * - id 歌手 id
- * - t  1 收藏 / 2 取消，默认 1
- *
- * 响应：`{ code }`
- */
 
 import { createOption } from "../core/option";
 import type { NeteaseModule } from "../core/types";

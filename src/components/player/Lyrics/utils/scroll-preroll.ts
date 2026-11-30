@@ -1,22 +1,9 @@
 import type { LyricLine } from "@shared/types/lyrics";
 
-/** 与前一行无重叠时的提前量（毫秒），与 AMLL tryAdvanceStartTime 的调校值一致 */
 const ADVANCE_NO_OVERLAP = 600;
-/** 与前一行有重叠时的提前量（毫秒） */
 const ADVANCE_OVERLAP = 400;
-/** 有重叠时的提前边界：前一行时长的比例位置 */
 const OVERLAP_BOUNDARY_RATIO = 0.3;
 
-/**
- * 滚动预滚：提前行开始时间，让滚动渲染器在开唱前先把视野滚到位
- *
- * 判定一律基于各行的原始时间（修改不影响后续行的判定）。
- * 相互重叠的连续主行（对唱段）合并为组，无重叠行的提前边界取组的最晚结束时间，
- * 避免把行提前进还在演唱中的对唱组。
- *
- * @param sourceLines - 规范化后的歌词行数组
- * @returns 应用预滚后的克隆行数组
- */
 export const applyScrollPreroll = (sourceLines: readonly LyricLine[]): LyricLine[] => {
   const lines = sourceLines.map((line) => ({ ...line }));
 
@@ -54,11 +41,9 @@ export const applyScrollPreroll = (sourceLines: readonly LyricLine[]): LyricLine
     const newStart = Math.max(boundary, originalStartTime - advance);
     if (newStart < line.startTime) line.startTime = newStart;
 
-    // 配对背景行随主行一起提前
     const bg = lines[lineIdx + 1];
     if (bg?.isBG) bg.startTime = line.startTime;
 
-    // 更新重叠组：与上一组时间相交则并入，否则另起一组
     if (
       hasPrevLine &&
       originalStartTime < prevGroupEndTime &&

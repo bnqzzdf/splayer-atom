@@ -2,11 +2,8 @@
 import defaultFallback from "@/assets/images/song.jpg";
 
 export interface SImgProps {
-  /** 图片地址 */
   src?: string;
-  /** 占位图地址 */
   fallback?: string;
-  /** alt 文字 */
   alt?: string;
 }
 
@@ -38,7 +35,7 @@ watch(
 
 <template>
   <div class="relative isolate overflow-hidden">
-    <!-- 占位图：封面加载完后淡出移除 -->
+
     <Transition name="fade">
       <img
         v-if="!isLoaded"
@@ -47,7 +44,7 @@ watch(
         class="absolute w-full h-full object-cover z-0"
       />
     </Transition>
-    <!-- 封面：Transition 控制外层 div 的交叉淡入淡出，img 的 opacity 由 @load 单独控制 -->
+
     <Transition
       enter-active-class="transition-opacity duration-200"
       leave-active-class="transition-opacity duration-200"

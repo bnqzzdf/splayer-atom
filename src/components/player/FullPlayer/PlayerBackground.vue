@@ -11,10 +11,6 @@ const status = useStatusStore();
 
 const bgType = computed(() => settings.player.playerBgType as string);
 
-/**
- * 背景是否就绪
- * 展开后延迟 500ms 再挂载，收起后延迟 500ms 卸载以释放 WebGL 上下文 / 模糊位图
- */
 const bgReady = ref(false);
 let bgReadyTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -23,14 +19,12 @@ watch(
   (expanded) => {
     clearTimeout(bgReadyTimer);
     if (expanded) {
-      // 已就绪（快速收起后又展开）则保留，避免无谓地卸载重建
       if (!bgReady.value) {
         bgReadyTimer = setTimeout(() => {
           bgReady.value = true;
         }, 500);
       }
     } else {
-      // 等收起动画结束后再卸载
       bgReadyTimer = setTimeout(() => {
         bgReady.value = false;
       }, 500);
@@ -41,14 +35,12 @@ watch(
 
 onBeforeUnmount(() => clearTimeout(bgReadyTimer));
 
-// 流体背景播放态
 const bgPlaying = computed(() => {
   if (!status.isPlayerExpanded) return false;
   if (!status.isPlaying && settings.player.playerBgFreezeOnPause) return false;
   return true;
 });
 
-// 模糊模式：双缓冲层，切歌时交叉淡入淡出
 const initialCover = media.track?.cover || media.track?.coverOriginal || DEFAULT_COVER;
 const blurLayers = reactive([
   { src: initialCover, active: true },
@@ -69,7 +61,6 @@ watch(
       preloadImg = null;
     }
     const targetCover = newCover || DEFAULT_COVER;
-    // 相同不切换
     if (blurLayers[currentLayerIndex].src === targetCover) return;
     const nextIndex = currentLayerIndex === 0 ? 1 : 0;
     const switchLayer = (src: string) => {
@@ -109,11 +100,11 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <!-- 纯色背景 -->
+
   <div class="absolute inset-0 overflow-hidden -z-1 bg-solid-wrap">
     <div class="color bg-cover-base" />
   </div>
-  <!-- 模糊背景 -->
+
   <Transition v-if="bgType === 'blur'" name="bg-fade">
     <div v-if="bgReady" class="absolute inset-0 overflow-hidden -z-1 bg-blur-wrap">
       <img
@@ -126,7 +117,7 @@ onBeforeUnmount(() => {
       />
     </div>
   </Transition>
-  <!-- 流体背景 -->
+
   <Transition v-else-if="bgType === 'animation'" name="bg-fade">
     <div v-if="bgReady" class="absolute inset-0 overflow-hidden -z-1">
       <BackgroundRender
@@ -142,7 +133,6 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-/* 纯色模式 */
 .bg-solid-wrap {
   background-color: rgb(20, 20, 28);
 }
@@ -160,7 +150,6 @@ onBeforeUnmount(() => {
   background-color: rgba(0, 0, 0, 0.5);
 }
 
-/* 模糊模式 */
 .bg-blur-wrap {
   display: flex;
   align-items: center;
@@ -190,7 +179,6 @@ onBeforeUnmount(() => {
   opacity: 1;
 }
 
-/* 流体背景渐入 */
 .bg-fade-enter-active {
   transition: opacity 0.8s ease-in-out;
 }

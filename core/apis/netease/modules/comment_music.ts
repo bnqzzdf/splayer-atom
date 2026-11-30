@@ -1,11 +1,3 @@
-/**
- * 歌曲评论
- * params:
- * - id 歌曲 id
- * - limit 每页数量
- * - offset 偏移量
- * - before 超过 5000 条后的时间游标
- */
 
 import { createOption } from "../core/option";
 import type { NeteaseModule } from "../core/types";

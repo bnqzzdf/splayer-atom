@@ -1,6 +1,3 @@
-/**
- * 登录态刷新（延长 MUSIC_U 有效期）
- */
 
 import { createOption } from "../core/option";
 import type { NeteaseModule } from "../core/types";

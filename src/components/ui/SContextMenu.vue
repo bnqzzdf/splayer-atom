@@ -3,9 +3,7 @@ import type { DropdownMenuItem } from "./SDropdownMenu.vue";
 
 const props = withDefaults(
   defineProps<{
-    /** 菜单项列表 */
     items: DropdownMenuItem[];
-    /** 对齐方式 */
     alignOffset?: number;
   }>(),
   {
@@ -13,12 +11,10 @@ const props = withDefaults(
   },
 );
 
-/** 选择菜单项事件 */
 const emit = defineEmits<{
   select: [key: string];
 }>();
 
-/** 显示的项 */
 const visibleItems = computed(() =>
   props.items
     .map((item) => {
@@ -30,17 +26,14 @@ const visibleItems = computed(() =>
     .filter((item) => item.show !== false && (item.children?.length ?? 1) > 0),
 );
 
-/** 选择菜单项 */
 const handleSelect = (item: DropdownMenuItem): void => {
   if (item.disabled) return;
   emit("select", item.key);
 };
 
-/** 内容区域样式 */
 const contentClass =
   "z-300 min-w-32 max-w-52 rounded-lg bg-surface-bright shadow-lg p-1 text-sm data-[state=open]:animate-popover-in data-[state=closed]:animate-popover-out";
 
-/** 菜单项样式 */
 const menuItemClass =
   "flex items-center gap-2 px-2 py-1.5 rounded-md text-on-surface outline-none select-none cursor-pointer data-[highlighted]:bg-on-surface/12 data-[disabled]:opacity-40 data-[disabled]:pointer-events-none";
 </script>
@@ -62,7 +55,7 @@ const menuItemClass =
         <SDivider v-if="$slots.header" class="mx-1.5 my-0.5" />
         <template v-for="(item, index) in visibleItems" :key="item.key">
           <SDivider v-if="item.separator && index > 0" class="mx-1.5 my-0.5" />
-          <!-- 子菜单 -->
+
           <ContextMenuSub v-if="item.children">
             <ContextMenuSubTrigger :disabled="item.disabled" :class="menuItemClass">
               <component :is="item.icon" v-if="item.icon" class="size-3.5 opacity-60 shrink-0" />
@@ -94,7 +87,7 @@ const menuItemClass =
               </ContextMenuSubContent>
             </ContextMenuPortal>
           </ContextMenuSub>
-          <!-- 普通菜单项 -->
+
           <ContextMenuItem
             v-else
             :disabled="item.disabled"

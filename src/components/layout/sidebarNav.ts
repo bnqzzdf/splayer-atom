@@ -13,14 +13,10 @@ import IconLucideDownload from "~icons/lucide/download";
 import IconLucideCloud from "~icons/lucide/cloud";
 import IconLucideGlobe from "~icons/lucide/globe";
 
-/** 侧边栏固定导航项元数据 */
 export interface SidebarNavEntry {
-  /** 路由路径，同时作为菜单 key */
   key: string;
-  /** i18n key */
   labelKey: string;
   icon: Component;
-  /** 是否允许隐藏 */
   hideable: boolean;
 }
 
@@ -45,18 +41,10 @@ const SIDEBAR_NAV_ENTRIES: SidebarNavEntry[] = [
   { key: "/history", labelKey: "nav.history", icon: IconLucideHistory, hideable: true },
 ];
 
-/** key → 导航项元数据 */
 export const SIDEBAR_NAV_META: Record<string, SidebarNavEntry> = Object.fromEntries(
   SIDEBAR_NAV_ENTRIES.map((entry) => [entry.key, entry]),
 );
 
-/**
- * 按存档顺序重排列表：存档中不存在的项排在最前
- * 其余项按存档顺序跟随；空存档返回原列表
- * @param items - 自然顺序列表
- * @param order - 存档的 key 顺序
- * @returns 重排后的列表
- */
 export const applySavedOrder = <T extends { key: string }>(items: T[], order: string[]): T[] => {
   if (order.length === 0) return items;
   const map = new Map(items.map((item) => [item.key, item]));

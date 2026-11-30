@@ -1,10 +1,3 @@
-/**
- * 注册匿名态（获取 MUSIC_A）
- *
- * - 生成 52 位 hex deviceId
- * - 用 `${deviceId} ${md5(deviceId ^ ID_XOR_KEY_1)}` 做 Base64 作为 username
- * - 调用 xeapi 注册，将返回的 MUSIC_A 缓存到设备态
- */
 
 import { createHash } from "node:crypto";
 import { createOption } from "../core/option";

@@ -2,12 +2,6 @@ import type { Album, Artist, Track } from "@shared/types/player";
 import { netease as neteaseApi } from "@/apis/netease";
 import { ensureOk, songsToTracks, toAlbum, toArtist } from "@/utils/format/netease";
 
-/**
- * 拉取歌手：基本资料 + 热门 50 首 + 全部专辑
- * 两次并行请求（artists + artist_album），专辑用 200 的 limit 覆盖绝大多数情况
- * 更多歌曲通过 fetchArtistSongs 触底分页拉
- * @param artistId 歌手 id
- */
 export const fetchArtist = async (
   artistId: string,
 ): Promise<{ artist: Artist; tracks: Track[]; albums: Album[] } | null> => {
@@ -24,12 +18,6 @@ export const fetchArtist = async (
   };
 };
 
-/**
- * 触底加载更多歌手歌曲
- * @param artistId 歌手 id
- * @param offset 偏移（首屏 50 首之后从 50 起）
- * @param limit 单页数量，默认 50
- */
 export const fetchArtistSongs = async (
   artistId: string,
   offset: number,
@@ -42,11 +30,6 @@ export const fetchArtistSongs = async (
   };
 };
 
-/**
- * 收藏 / 取消收藏歌手
- * @param id 歌手 id
- * @param subscribe true 收藏，false 取消
- */
 export const subscribeArtist = async (id: string, subscribe: boolean): Promise<void> => {
   ensureOk(await neteaseApi.artist_sub({ id, t: subscribe ? 1 : 2 }));
 };

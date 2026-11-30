@@ -1,7 +1,4 @@
 <script setup lang="ts">
-/**
- * 私人 FM 模式与场景选择对话框
- */
 
 import type { PersonalFmMode, PersonalFmSubMode } from "@/types/netease";
 import * as player from "@/core/player";
@@ -9,17 +6,14 @@ import { sessionClient } from "@/core/sessionClient";
 import { toast } from "@/composables/useToast";
 
 const props = defineProps<{
-  /** 是否打开对话框 */
   open: boolean;
 }>();
 
 const emit = defineEmits<{
-  /** 更新打开状态 */
   "update:open": [value: boolean];
 }>();
 
 const { t } = useI18n();
-/** 主模式定义 */
 interface ModeItem {
   key: PersonalFmMode;
   title: string;
@@ -49,7 +43,6 @@ const MODES: ModeItem[] = [
   },
 ];
 
-/** 场景子模式分类与标签 */
 interface SubModeCategory {
   category: string;
   items: Array<{ key: PersonalFmSubMode; label: string }>;
@@ -115,14 +108,10 @@ const SUBMODE_CATEGORIES: SubModeCategory[] = [
   },
 ];
 
-/** 当前选中的模式 */
 const activeMode = ref<PersonalFmMode>("DEFAULT");
-/** 当前选中的子场景 */
 const activeSubMode = ref<PersonalFmSubMode>("EXERCISE");
-/** 是否处于切换中 */
 const switching = ref(false);
 
-/** 打开对话框时同步当前正在生效的配置 */
 watch(
   () => props.open,
   (isOpen) => {
@@ -136,10 +125,6 @@ watch(
   { immediate: true },
 );
 
-/**
- * 切换模式
- * @param mode - 目标模式
- */
 const selectMode = async (mode: PersonalFmMode): Promise<void> => {
   if (switching.value) return;
   activeMode.value = mode;
@@ -163,11 +148,6 @@ const selectMode = async (mode: PersonalFmMode): Promise<void> => {
   }
 };
 
-/**
- * 选中并切换场景
- * @param submode - 目标场景
- * @param label - 场景中文名
- */
 const selectSubMode = async (submode: PersonalFmSubMode, label: string): Promise<void> => {
   if (switching.value) return;
   activeMode.value = "SCENE_RCMD";
@@ -227,7 +207,7 @@ const selectSubMode = async (submode: PersonalFmSubMode, label: string): Promise
         </div>
       </div>
 
-      <!-- 场景分类与标签 -->
+
       <div class="flex flex-col gap-3">
         <span class="text-xs font-medium text-on-surface-variant">场景与风格</span>
 

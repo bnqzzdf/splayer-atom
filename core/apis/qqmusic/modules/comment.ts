@@ -1,4 +1,3 @@
-/** QM 歌曲评论 */
 
 import { qmRequest } from "../core/request";
 import type { QMModule } from "../core/types";

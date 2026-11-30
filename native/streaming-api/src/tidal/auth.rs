@@ -31,19 +31,6 @@ fn now_secs() -> u64 {
         .unwrap_or(0)
 }
 
-/// 构造 refresh_token 授权的表单字段。
-///
-/// **刻意不包含 `scope`**：按 RFC 6749 §6，省略 scope 表示「沿用原授权范围」。
-/// 之前的实现固定发 `TIDAL_SCOPE`（含 `w_sub`），而 authorize 阶段并不发 scope
-/// （服务端按默认集合授予，实测为 `[READ_USR_DATA, WRITE_USR]`），两边不一致导致刷新被拒：
-///
-/// ```text
-/// 400 One or more of the requested scopes are not allowed.
-/// Requested scopes: [READ_USR_DATA, WRITE_USR, WRITE_SUBSCRIPTION]
-/// allowed scopes:   [READ_USR_DATA, WRITE_USR]
-/// ```
-///
-/// 后果是 access token（约 4 小时）一过期就再也刷不回来，用户必须重新登录。
 fn refresh_token_form<'a>(
     client_id: &'a str,
     refresh_token: &'a str,
@@ -123,7 +110,6 @@ impl TidalClient {
         Ok((status, body))
     }
 
-    /// 第一步（官方移动端 PKCE 流程）：生成高音质授权 URL
     pub async fn auth_authorize(
         &self,
         params: &HashMap<String, Value>,
@@ -148,7 +134,6 @@ impl TidalClient {
 
         let mut lock = PENDING_PKCE.write().await;
         let map = lock.get_or_insert_with(HashMap::new);
-        // 清理超过 15 分钟的过期 pending
         map.retain(|_, v| now_secs().saturating_sub(v.created_at) < 900);
         let pending = PendingPkce {
             code_verifier: verifier.clone(),
@@ -185,7 +170,6 @@ impl TidalClient {
         }))
     }
 
-    /// 第二步（官方移动端 PKCE 流程）：用回贴的 code 换取 Access Token 与 Refresh Token
     pub async fn auth_exchange(
         &self,
         params: &HashMap<String, Value>,
@@ -260,7 +244,6 @@ impl TidalClient {
         Ok(login_token_response(body, client_id))
     }
 
-    /// 设备码授权第一步：获取 device_code 与 user_code
     pub async fn auth_device_authorization(
         &self,
         params: &HashMap<String, Value>,
@@ -308,7 +291,6 @@ impl TidalClient {
         Ok(body)
     }
 
-    /// 设备码授权第二步：轮询 Token 端点
     pub async fn auth_token_poll(
         &self,
         params: &HashMap<String, Value>,
@@ -367,7 +349,6 @@ impl TidalClient {
         Ok(login_token_response(body, client_id))
     }
 
-    /// 刷新 Access Token
     pub async fn auth_token_refresh(
         &self,
         params: &HashMap<String, Value>,
@@ -393,8 +374,6 @@ impl TidalClient {
             .or(self.client_secret.as_deref())
             .unwrap_or("");
 
-        // 刷新时**不发送 scope**：按 RFC 6749 §6，省略 scope 即表示「沿用原授权范围」。
-        // 细节与实测报错见 refresh_token_form 的文档注释。
         let form_params = refresh_token_form(client_id, refresh_token, client_secret);
 
         let (status, body) = self.post_auth_form("token", &form_params).await?;
@@ -455,11 +434,6 @@ impl TidalClient {
 mod tests {
     use super::*;
 
-    /// 回归：刷新请求绝不能带 scope。
-    ///
-    /// 曾经固定发 TIDAL_SCOPE（含 w_sub），而 authorize 阶段未申请该范围，
-    /// 服务端在 refresh 阶段严格校验后返回
-    /// `400 requested scopes are not allowed`，导致 access token 一过期就无法续期。
     #[test]
     fn refresh_form_never_sends_scope() {
         let form = refresh_token_form("client-id", "refresh-token", "");
@@ -472,7 +446,6 @@ mod tests {
         assert!(form.contains(&("client_id", "client-id")));
     }
 
-    /// 有 secret 时追加 client_secret，且仍然不带 scope。
     #[test]
     fn refresh_form_appends_client_secret_without_scope() {
         let form = refresh_token_form("cid", "rt", "secret");
@@ -480,7 +453,6 @@ mod tests {
         assert!(!form.iter().any(|(k, _)| *k == "scope"));
     }
 
-    /// 授权范围必须与 TIDAL 实际授予的集合一致，不含未使用的 w_sub。
     #[test]
     fn tidal_scope_excludes_unused_subscription_write() {
         assert!(

@@ -1,9 +1,3 @@
-/**
- * 宿主网络代理
- *
- * 插件通过 splayer.request(url, opts) 调用本模块，
- * Core 插件网络请求统一复用 Node runtime fetch。
- */
 
 import { runtimeFetch } from "@main/atom/runtime/fetch";
 import type { HostRequestOptions, HostRequestResult } from "@shared/types/plugin";
@@ -15,13 +9,6 @@ import {
   PluginErrorCodes,
 } from "@shared/defaults/plugin-api";
 
-/**
- * 拉取远端脚本源码，带协议白名单、大小与超时限制
- *
- * 供在线导入、一键更新、更新检查复用；仅允许 https（loopback 放行 http 便于本地调试）。
- * @param url - 脚本地址（应指向 raw .js）
- * @returns 脚本源码文本
- */
 export const fetchScript = async (url: string): Promise<string> => {
   const parsed = new URL(url);
   const isLoopback = parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1";
@@ -34,7 +21,6 @@ export const fetchScript = async (url: string): Promise<string> => {
     signal: AbortSignal.timeout(INSTALL_URL_TIMEOUT),
   });
   if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-  // Content-Length 预检（仅提示，不强信任）
   const lenHeader = resp.headers.get("content-length");
   if (lenHeader && Number(lenHeader) > INSTALL_URL_MAX_SIZE) {
     throw new Error("PLUGIN_INSTALL_URL_TOO_LARGE");
@@ -46,12 +32,10 @@ export const fetchScript = async (url: string): Promise<string> => {
   return new TextDecoder("utf-8").decode(buf);
 };
 
-/** 校验并发起请求；抛出的错误携带 code 字段 */
 export const hostRequest = async (
   url: string,
   opts: HostRequestOptions = {},
 ): Promise<HostRequestResult> => {
-  // URL 白名单：仅 http/https
   let parsed: URL;
   try {
     parsed = new URL(url);
@@ -73,9 +57,6 @@ export const hostRequest = async (
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
 
-  // 构造 body
-  // 注意：Uint8Array 要按 byteOffset/byteLength 切片，避免 subarray 场景下
-  // `.buffer` 把多余的底层字节一起发出去
   let body: BodyInit | undefined;
   if (opts.body != null) {
     if (typeof opts.body === "string") body = opts.body;

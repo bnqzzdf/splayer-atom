@@ -6,7 +6,6 @@ use crate::catalog_params::{catalog_id, required_id, unsigned_param};
 use crate::error::StreamingError;
 
 impl QobuzClient {
-    /// 获取 Qobuz 歌手详情
     pub async fn artist_get(
         &self,
         params: &HashMap<String, Value>,
@@ -21,7 +20,6 @@ impl QobuzClient {
             .await
     }
 
-    /// 获取 Qobuz 歌手全部发行列表
     pub async fn artist_get_releases_list(
         &self,
         params: &HashMap<String, Value>,

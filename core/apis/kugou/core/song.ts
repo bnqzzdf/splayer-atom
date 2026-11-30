@@ -1,7 +1,6 @@
 import { decodeName, fillCover } from "./config";
 import type { KGSong, Quality } from "./types";
 
-/** `authors[]` 家族的原始歌曲结构（rank/song、newsong/index、m.kugou.com 首页通用） */
 export interface KGRawAuthorSong {
   hash?: string;
   audio_id?: number;
@@ -28,24 +27,16 @@ export interface KGRawAuthorSong {
   };
 }
 
-/** 从 `歌手A - 歌名` 形式的 filename 中拆出歌手 */
 export const artistFromFilename = (filename: string): string => {
   const parts = filename.split(" - ");
   return parts.length > 1 ? decodeName(parts[0].trim()) : "";
 };
 
-/** 从 `歌手A - 歌名` 形式的 filename 中拆出歌名 */
 export const songNameFromFilename = (filename: string): string => {
   const parts = filename.split(" - ");
   return parts.length > 1 ? decodeName(parts.slice(1).join(" - ").trim()) : decodeName(filename);
 };
 
-/**
- * `authors[]` 家族歌曲 → 应用层 KGSong
- * @param raw - 酷狗原始歌曲
- * @param fallbackCover - 兜底封面（如所在歌单/榜单的封面）
- * @returns 归一化后的 KGSong
- */
 export const normalizeKgAuthorSong = (raw: KGRawAuthorSong, fallbackCover?: string): KGSong => {
   const filename = raw.filename ?? "";
   const authorNames = (raw.authors ?? [])
@@ -64,7 +55,6 @@ export const normalizeKgAuthorSong = (raw: KGRawAuthorSong, fallbackCover?: stri
     sizes["128k"] = raw.filesize;
     hashes["128k"] = raw.hash;
   }
-  // 320k：优先 320 专用字段，回退到 _high 系列
   const hash320 = raw["320hash"] || raw.hash_high;
   const size320 = raw["320filesize"] || raw.filesize_high;
   if (size320 && hash320) {

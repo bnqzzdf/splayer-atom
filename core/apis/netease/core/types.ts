@@ -1,7 +1,3 @@
-/**
- * Netease API 模块函数签名
- * 每个 module 都是 `(query, request) => Promise<RequestResponse>`
- */
 
 import type { createRequest, RequestResponse } from "./request";
 import type { Query } from "./option";

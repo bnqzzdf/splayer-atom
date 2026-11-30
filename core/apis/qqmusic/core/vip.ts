@@ -19,11 +19,6 @@ export interface QQMusicVipData {
   };
 }
 
-/**
- * 将 QM 会员响应归一为播放权限状态
- * @param data - vip_login_base 响应
- * @returns 是否具有会员播放权限及会员等级
- */
 export const normalizeQQMusicVip = (
   data: QQMusicVipData | null,
 ): { isVip: boolean; vipLevel: number } => {

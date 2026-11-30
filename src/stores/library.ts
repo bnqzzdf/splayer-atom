@@ -8,58 +8,42 @@ import { subscribeCoreControlEvent } from "@/core/controlEventClient";
 
 const trackDb = localforage.createInstance({ name: "splayer", storeName: "library" });
 
-/** 本地喜欢 id 在 trackDb 内的持久化 key */
 const LIKED_IDS_KEY = "liked-ids";
 
 export type LibraryLoadState = "idle" | "loading" | "success" | "error";
 
 export const useLibraryStore = defineStore("library", () => {
-  /** 曲目列表 */
   const tracks = shallowRef<Track[]>([]);
-  /** 曲目请求结果独立于缓存和其它初始化任务，避免把尚未取得数据当作空库。 */
   const tracksLoadState = ref<LibraryLoadState>("idle");
   const tracksLoadError = ref<string | null>(null);
-  /** 扫描目录列表 */
   const scanDirs = ref<string[]>([]);
   const scanDirsLoadState = ref<LibraryLoadState>("idle");
   let scanDirsRequest: Promise<void> | null = null;
   let scanDirsEventVersion = 0;
-  /** 是否正在扫描 */
   const scanning = ref(false);
-  /** 扫描进度 */
   const scanProgress = ref<ScanProgress | null>(null);
   let scanProgressVersion = 0;
-  /** 是否已初始化 */
   const initialized = ref(false);
   const revision = ref(0);
   let tracksStale = true;
   let trackConsumers = 0;
   let tracksRequest: Promise<void> | null = null;
-  /** 歌手头像缓存 */
   const artistAvatars = shallowRef<Record<string, string>>({});
-  /** 本地红心 id */
   const likedOrderedIds = shallowRef<string[]>([]);
-  /** 本地红心 id 集合 */
   const likedIdSet = shallowRef<Set<string>>(new Set());
   let likesLoaded = false;
   let likesRequest: Promise<void> | null = null;
 
-  /** 应用 Core 权威本地红心快照。 */
   const applyLikedIds = (ids: string[]): void => {
     likedOrderedIds.value = [...ids];
     likedIdSet.value = new Set(ids);
   };
 
-  /** 是否已收藏 */
   const isLiked = (trackId: string): boolean => {
     if (!likesLoaded && !likesRequest) void loadLikes();
     return likedIdSet.value.has(trackId);
   };
 
-  /**
-   * 切换收藏
-   * @param trackId 歌曲 id
-   */
   const toggleLike = async (trackId: string): Promise<boolean> => {
     if (!trackId) return false;
     await loadLikes();
@@ -72,24 +56,14 @@ export const useLibraryStore = defineStore("library", () => {
     return liked;
   };
 
-  /** 标准化歌手名 */
   const normalizeArtistName = (name: string): string => name.trim().toLowerCase();
 
-  /**
-   * 获取歌手头像
-   * @param artistName 歌手名
-   */
   const getArtistAvatar = (artistName: string): string | undefined => {
     const key = normalizeArtistName(artistName);
     if (!key) return;
     return artistAvatars.value[key];
   };
 
-  /**
-   * 设置歌手头像
-   * @param artistName 歌手名
-   * @param avatar 歌手头像
-   */
   const setArtistAvatar = (artistName: string, avatar: string): void => {
     const key = normalizeArtistName(artistName);
     if (!key || !avatar) return;
@@ -97,7 +71,6 @@ export const useLibraryStore = defineStore("library", () => {
     artistAvatars.value = { ...artistAvatars.value, [key]: avatar };
   };
 
-  /** 批量预取头像 */
   const loadArtistAvatars = async (artistNames: string[]): Promise<void> => {
     const names = artistNames.filter((name) => !artistAvatars.value[normalizeArtistName(name)]);
     if (!names.length) return;
@@ -112,7 +85,6 @@ export const useLibraryStore = defineStore("library", () => {
     }
   };
 
-  /** 将曲目写入 IndexedDB 缓存 */
   const cacheTracks = (items: Track[]): void => {
     trackDb.setItem("tracks", toRaw(items)).catch(() => {});
   };
@@ -166,7 +138,6 @@ export const useLibraryStore = defineStore("library", () => {
     scanProgress.value = scanning.value ? result.data : null;
   };
 
-  /** 开始扫描 */
   const startScan = async (incremental = true): Promise<void> => {
     if (scanning.value) return;
     const version = ++scanProgressVersion;
@@ -180,7 +151,6 @@ export const useLibraryStore = defineStore("library", () => {
     }
   };
 
-  /** 取消扫描 */
   const cancelScan = async (): Promise<void> => {
     const result = await libraryClient.cancelScan();
     if (result.success && scanning.value) {
@@ -189,7 +159,6 @@ export const useLibraryStore = defineStore("library", () => {
     }
   };
 
-  /** 添加一个已经由 Core 目录浏览器选定的扫描目录。 */
   const addScanDir = async (
     requestedDir: string,
   ): Promise<{ success: boolean; error?: string }> => {
@@ -205,12 +174,10 @@ export const useLibraryStore = defineStore("library", () => {
     return res;
   };
 
-  /** 移除扫描目录 */
   const removeScanDir = async (dir: string): Promise<void> => {
     const result = await libraryClient.removeScanDir(dir);
     if (!result.success) return;
     scanDirs.value = scanDirs.value.filter((d) => d !== dir);
-    // 移除目录取消正在进行的扫描
     if (scanning.value) {
       scanProgressVersion++;
       scanning.value = false;
@@ -274,7 +241,6 @@ export const useLibraryStore = defineStore("library", () => {
     };
   };
 
-  /** 监听扫描进度 */
   const subscribeScanProgress = (): void => {
     if (unsubscribe) return;
     unsubscribe = subscribeCoreControlEvent("libraryScanProgress", (data) => {
@@ -317,10 +283,6 @@ export const useLibraryStore = defineStore("library", () => {
     unsubscribeLibraryLikesChanged = null;
   };
 
-  /**
-   * 按 id 替换曲目数据并回写缓存（标签编辑后调用）
-   * @param updates 更新后的 Track 列表
-   */
   const applyTrackUpdates = (updates: Track[]): void => {
     if (updates.length === 0) return;
     const byId = new Map(updates.map((item) => [item.id, item]));
@@ -329,13 +291,10 @@ export const useLibraryStore = defineStore("library", () => {
     cacheTracks(tracks.value);
   };
 
-  /** 专辑聚合列表 */
   const getAlbumList = (): Promise<IpcResponse<AlbumSummary[]>> => libraryClient.getAlbums();
 
-  /** 歌手聚合列表 */
   const getArtistList = (): Promise<IpcResponse<ArtistSummary[]>> => libraryClient.getArtists();
 
-  /** 专辑详情 */
   const getAlbumCollection = async (
     albumId: string,
     albumName?: string,
@@ -363,7 +322,6 @@ export const useLibraryStore = defineStore("library", () => {
     };
   };
 
-  /** 歌手详情 */
   const getArtistProfile = async (artistName: string): Promise<ArtistProfile | null> => {
     const name = artistName.trim();
     if (!name) return null;

@@ -12,10 +12,6 @@ use tracing_subscriber::{
 
 static LOG_GUARD: OnceLock<WorkerGuard> = OnceLock::new();
 
-/// 初始化 tracing 日志系统
-///
-/// Core 进程中的 native audio 模块共享全局 tracing subscriber。
-/// 首次调用负责初始化，后续 `try_init` 会无害失败。
 pub fn init_logger(log_dir: &str, is_dev: bool) {
     let log_path = PathBuf::from(log_dir);
 
@@ -46,7 +42,6 @@ pub fn init_logger(log_dir: &str, is_dev: bool) {
 
     let crate_name = env!("CARGO_PKG_NAME").replace('-', "_");
 
-    // 文件层：TRACE，带完整信息
     let file_filter = Targets::new()
         .with_target(&crate_name, LevelFilter::TRACE)
         .with_target("audio_engine", LevelFilter::TRACE);
@@ -57,7 +52,6 @@ pub fn init_logger(log_dir: &str, is_dev: bool) {
         .with_timer(local_timer.clone())
         .with_filter(file_filter);
 
-    // 控制台层：紧凑单行，便于直接汇入 Core stdout 日志。
     let stdout_level = if is_dev {
         LevelFilter::DEBUG
     } else {

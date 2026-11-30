@@ -23,7 +23,6 @@ const playbackContext = computed<PlaybackContext>(() => ({
 
 const searchQuery = ref("");
 
-/** 已用容量百分比 */
 const usagePercent = computed(() => {
   if (user.cloudMaxSize <= 0) return 0;
   return Math.min(100, Math.round((user.cloudSize / user.cloudMaxSize) * 100));
@@ -34,7 +33,6 @@ const usageText = computed(() => {
   return `${formatFileSize(user.cloudSize)} / ${formatFileSize(user.cloudMaxSize)}`;
 });
 
-/** 当前曲目数 */
 const trackCount = computed(() => user.cloudCount || user.cloudTracks.length);
 
 const handlePlayAll = (): void => {
@@ -65,7 +63,7 @@ watch(
 
 <template>
   <div class="flex flex-col h-full">
-    <!-- 顶栏 -->
+
     <div class="shrink-0 px-5 pb-2">
       <div class="flex flex-col sm:flex-row sm:items-center justify-between mt-2 mb-4 gap-2">
         <div class="flex items-baseline gap-4 min-w-0">
@@ -133,16 +131,16 @@ watch(
         </SInput>
       </div>
     </div>
-    <!-- 列表 -->
+
     <Transition name="fade" mode="out-in" :duration="150">
-      <!-- 未登录 -->
+
       <div v-if="!user.isLoggedIn" key="login" class="flex-1 flex items-center justify-center">
         <div class="text-center text-on-surface-variant/50">
           <IconLucideCloud class="size-12 mx-auto mb-3 opacity-30" />
           <div class="text-sm">{{ t("cloud.needLogin") }}</div>
         </div>
       </div>
-      <!-- 列表 -->
+
       <div v-else-if="user.cloudTracks.length > 0" key="list" class="flex-1 min-h-0">
         <SongList
           ref="songListRef"
@@ -155,7 +153,7 @@ watch(
           sort-scope="cloud"
         />
       </div>
-      <!-- 加载中 -->
+
       <div
         v-else-if="user.cloudLoading"
         key="loading"
@@ -166,7 +164,7 @@ watch(
           <div class="text-sm">{{ t("common.loading") }}</div>
         </div>
       </div>
-      <!-- 空 -->
+
       <div v-else key="empty" class="flex-1 flex items-center justify-center">
         <div class="text-center text-on-surface-variant/50">
           <IconLucideCloud class="size-12 mx-auto mb-3 opacity-30" />

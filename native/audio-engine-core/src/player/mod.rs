@@ -48,60 +48,34 @@ impl AlsaPlaybackMode {
     }
 }
 
-/// 内部播放器，管理音频输出、解码和状态
 pub struct InnerPlayer {
-    /// 输出设备与配置句柄（不持有流），保证 InnerPlayer 整体是 Send 的
     output: Option<AudioOutput>,
     runtime: Option<PlaybackRuntime>,
-    /// 当前音频的时长（秒）
     audio_duration: f64,
-    /// 原始封面数据缓存（load 时提取，getCoverRaw 时返回，避免重复打开文件）
     cover_raw: Option<Vec<u8>>,
     state: PlayerState,
-    /// seek 偏移基准（秒），采样计数在此基础上累加
     seek_base: f64,
-    /// 当前音频源路径/地址
     current_source: Option<String>,
-    /// 用户设置的目标音量（fade 期间 sink 音量会变化，需要记住目标值）
     target_volume: f32,
-    /// 渐变时长（毫秒），0 表示禁用
     fade_duration_ms: u64,
-    /// 封面缓存目录
     cover_cache_dir: Option<String>,
-    /// 事件回调（由 NAPI 绑定层设置，内部转发到 JS ThreadsafeFunction）
     event_callback: Option<EventEmitter>,
-    /// 位置推送定时器的停止信号和线程句柄
     position_timer_stop: Option<Arc<AtomicBool>>,
     position_timer_handle: Option<JoinHandle<()>>,
-    /// 渐变取消信号和线程句柄
     fade_cancel: Option<Arc<AtomicBool>>,
     fade_handle: Option<JoinHandle<()>>,
-    /// 用户选择的输出设备（设备 ID，None = 跟随系统默认）
     selected_device: Option<String>,
-    /// ALSA 输出的显式播放模式偏好；Diretta/UPnP 不读取此字段。
     alsa_playback_mode: AlsaPlaybackMode,
-    /// 音量归一化开关
     normalization_enabled: bool,
-    /// Processed PCM 最终削波保护；Direct runtime 不读取此字段。
     clipping_protection_enabled: bool,
-    /// 跨曲目共享的均衡器（load/seek 时交给 DSP 线程）
     equalizer: Arc<Mutex<Equalizer>>,
-    /// 跨曲目共享的变速变调处理器（load/seek 时交给 DSP 线程，
-    /// set_speed/set_pitch/set_pitch_sync 直接锁此字段更新参数）
     tempo: Arc<Mutex<StretchProcessor>>,
-    /// load 单调递增 token：每次 take_for_async_load 自增一次
-    /// commit_loaded 比对 token 与最新值，不一致则该次加载已被新加载取代，需丢弃
-    /// 用于防止快速切歌时旧 IO 完成后覆盖新音频的竞态
     load_token: Arc<AtomicU64>,
-    /// 当前输出流代次。错误回调仅允许上报与此值一致的输出，避免旧流销毁后的迟到事件重建新流。
     output_generation: Arc<AtomicU64>,
-    /// 当前音频源的原始采样率
     original_sample_rate: u32,
-    /// 正在打开的网络音源中断句柄，确保切歌和 stop 能取消元数据探测
     pending_load_handle: Option<HttpCancelHandle>,
 }
 
-/// 一次加载只拥有一条播放链路；切换时整体取出并释放。
 enum PlaybackRuntime {
     Processed(ProcessedRuntime),
     Direct(Box<DirectPlayback>),
@@ -124,7 +98,6 @@ impl ProcessedRuntime {
     }
 }
 
-/// 编译期保证 `InnerPlayer: Send`；ALSA handle 只存在于 writer 线程拥有的 PlaybackHandle 内。
 const _: fn() = || {
     fn assert_send<T: Send>() {}
     assert_send::<InnerPlayer>();
@@ -166,15 +139,12 @@ impl InnerPlayer {
         }
     }
 
-    /// load/reinit 阶段必须先完成 ALSA processed 协商；commit 阶段不再隐式打开默认设备。
     fn ensure_output(&self) -> Result<&AudioOutput> {
         self.output
             .as_ref()
             .ok_or_else(|| anyhow::anyhow!("processed playback 缺少已协商 ALSA 输出"))
     }
 
-    /// 构造输出失败回调：只发送轻量 `PlayerEvent::OutputFailed`，
-    /// 禁止在实时错误线程做任何阻塞操作
     pub fn make_failure_callback(&self, generation: u64) -> OutputFailureCallback {
         let Some(cb) = self.event_callback.as_ref().map(Arc::clone) else {
             return std::sync::Arc::new(|| {});
@@ -187,12 +157,10 @@ impl InnerPlayer {
         })
     }
 
-    /// 预留下一代输出流，并立即使旧输出的回调失效。
     pub fn reserve_output_generation(&self) -> u64 {
         self.output_generation.fetch_add(1, Ordering::AcqRel) + 1
     }
 
-    /// 当前实际输出流采样率（播放重采样目标）
     pub fn output_sample_rate(&self) -> u32 {
         self.output
             .as_ref()
@@ -200,7 +168,6 @@ impl InnerPlayer {
             .unwrap_or(decoder::DEFAULT_TARGET_SAMPLE_RATE)
     }
 
-    /// 当前实际输出流声道数
     pub fn output_channels(&self) -> u16 {
         self.output
             .as_ref()
@@ -212,13 +179,11 @@ impl InnerPlayer {
         self.processed().map(|runtime| runtime.stage.clone())
     }
 
-    /// 第一版 processed gapless 只在 tempo/pitch 不改变时间轴时启用。
     pub fn processed_gapless_staging_allowed(&self) -> bool {
         self.processed().is_some() && self.tempo.lock().is_bypass()
     }
 
     pub fn new() -> Result<Self> {
-        // 延迟初始化：构造时不要求有音频设备，load 时再打开
         let output = None;
         let initial_rate = decoder::DEFAULT_TARGET_SAMPLE_RATE;
         debug!("InnerPlayer 已创建");
@@ -258,7 +223,6 @@ impl InnerPlayer {
         })
     }
 
-    /// 提交输出设备选择。活动 runtime 必须先由 Core 释放，native 不再偷偷 reload。
     pub fn set_output_device(&mut self, device_id: Option<String>) -> Result<()> {
         if self.runtime_active() {
             anyhow::bail!("[Mode] 输出设备只能在旧播放 runtime 已释放后切换");
@@ -268,41 +232,34 @@ impl InnerPlayer {
         Ok(())
     }
 
-    /// 获取当前选择的输出设备（None = 跟随系统默认）
     pub fn selected_device(&self) -> Option<&str> {
         self.selected_device.as_deref()
     }
 
-    /// 注册事件回调（支持热替换：先停止旧的定时器/渐变，确保旧回调的 Arc 引用尽快释放）
     pub fn set_event_callback(&mut self, cb: EventEmitter) {
         self.stop_position_timer();
         self.cancel_fade();
         self.event_callback = Some(cb);
     }
 
-    /// 发射事件
     fn emit(&self, event: PlayerEvent) {
         if let Some(cb) = &self.event_callback {
             cb(event);
         }
     }
 
-    /// 对外发 SourceError：供 NAPI 绑定层在远端源重开失败时通知 JS 重新解析
     pub fn emit_source_error(&self) {
         self.emit(PlayerEvent::SourceError);
     }
 
-    /// 设置封面缓存目录
     pub fn set_cover_cache_dir(&mut self, dir: String) {
         self.cover_cache_dir = Some(dir);
     }
 
-    /// 暴露给 NAPI 绑定层：封面缓存目录
     pub fn cover_cache_dir(&self) -> Option<&str> {
         self.cover_cache_dir.as_deref()
     }
 
-    /// 暴露给 NAPI 绑定层：归一化开关
     pub fn is_normalization_enabled(&self) -> bool {
         self.normalization_enabled
     }
@@ -378,8 +335,6 @@ impl InnerPlayer {
             .direct_mut()
             .ok_or_else(|| anyhow::anyhow!("[Direct] 当前没有可提交的 gapless Direct runtime"))?;
         playback.commit_gapless_boundary(source, duration, cue_start_frame75, cue_end_frame75);
-        // staged gapless boundary 不会重新走完整 load，因此旧 raw cover 已不再属于当前 source；
-        // 清空后由 Control 使用当前 Track 自己的 cover，避免全屏播放器显示上一首高清封面。
         self.cover_raw = None;
         self.current_source = Some(source.to_owned());
         self.audio_duration = duration;
@@ -395,13 +350,10 @@ impl InnerPlayer {
         Ok(())
     }
 
-    /// 当前音频源路径/地址
     pub fn current_source(&self) -> Option<&str> {
         self.current_source.as_deref()
     }
 
-    /// 恢复播放。Paused 时渐入恢复；Stopped/Idle/已播完时返回 Some(source)，
-    /// 由 NAPI 绑定层走 async load 复活——网络源的打开可达数秒，不能在锁内同步执行
     pub fn play(&mut self) -> Result<Option<String>> {
         if self.direct_active() || self.direct_mode_selected() {
             if self.state == PlayerState::Playing && self.is_finished() {
@@ -413,7 +365,6 @@ impl InnerPlayer {
                 PlayerState::Playing => Ok(None),
                 PlayerState::Paused => {
                     let Some(playback) = self.direct_mut() else {
-                        // 输出故障恢复态已经释放失效 runtime；交给 NAPI/Core 从保留位置重载。
                         return Ok(self.current_source.clone());
                     };
                     playback.play()?;
@@ -428,25 +379,18 @@ impl InnerPlayer {
             };
         }
 
-        // 如果当前在"播放"状态但实际已结束，先标记为停止
-        // 此时解码线程已自然退出，stop_internal 的 join 立即返回，不会阻塞
         if self.state == PlayerState::Playing && self.is_finished() {
             self.stop_internal();
             self.state = PlayerState::Stopped;
         }
 
         match self.state {
-            // 已经在播放且未结束，忽略
             PlayerState::Playing => Ok(None),
-            // 暂停状态：渐入恢复
             PlayerState::Paused => {
-                // 如果没有有效的播放链路或解码线程，交给调用方从当前音源重载复活
                 if self.processed().is_none() {
                     return Ok(self.current_source.clone());
                 }
 
-                // 先取消未完成的渐出：否则其完成回调可能在 sink.play() 之后执行
-                // sink.pause()，导致状态 Playing 但实际无声
                 self.cancel_fade();
                 if let Some(playback) = self.processed().map(|runtime| &runtime.playback) {
                     playback.set_volume(0.0);
@@ -459,16 +403,13 @@ impl InnerPlayer {
                 });
                 self.start_position_timer();
 
-                // 非阻塞渐入
                 self.start_fade(0.0, self.target_volume, None);
                 Ok(None)
             }
-            // 停止/空闲/播放结束：交给调用方异步从头重新加载
             PlayerState::Stopped | PlayerState::Idle => Ok(self.current_source.clone()),
         }
     }
 
-    /// 暂停播放（非阻塞渐出，渐出完成后 sink.pause）
     pub fn pause(&mut self) -> Result<()> {
         if self.state != PlayerState::Playing {
             return Ok(());
@@ -486,14 +427,11 @@ impl InnerPlayer {
             return Ok(());
         }
 
-        // 先切换状态并发射事件，让前端立即响应
         self.state = PlayerState::Paused;
         self.emit(PlayerEvent::StateChanged {
             state: PlayerState::Paused,
         });
 
-        // 立即启动非阻塞渐出，避免被后续 stop_*_timer 的 join 阻塞
-        // fade 完成后在回调中执行 sink.pause（保持静音，不恢复音量以免串音或爆音）
         let playback_for_callback = self
             .processed()
             .map(|runtime| Arc::clone(&runtime.playback));
@@ -507,12 +445,10 @@ impl InnerPlayer {
             })),
         );
 
-        // 渐出已在后台运行，再同步停止定时器（join 开销不会影响音频淡出时序）
         self.stop_position_timer();
         Ok(())
     }
 
-    /// 立即暂停播放，用于切换输出设备前阻止短暂串音
     pub fn pause_immediately(&mut self) -> Result<()> {
         if self.state != PlayerState::Playing {
             return Ok(());
@@ -540,10 +476,6 @@ impl InnerPlayer {
         Ok(())
     }
 
-    /// 输出失败后保留当前曲目与最后位置，释放失效 runtime 并进入暂停态。
-    ///
-    /// 不转 Stopped（避免 Core 按自然结束推进队列）；`output_path` 随 runtime 释放而清空，
-    /// 后续 Play/显式 reinit 从 `current_source + seek_base` 恢复。
     pub fn enter_paused_for_recovery(&mut self) {
         let recovery_position = self.position();
         self.cancel_fade();
@@ -559,11 +491,7 @@ impl InnerPlayer {
         }
     }
 
-    /// 停止播放并释放资源
-    /// 显式停止：清掉 current_source，避免后续 play() 在 Stopped 态下用残留源复活上一首
-    /// （`stop_internal` 是内部过渡用，不清；load() 会立即用新源覆盖）
     pub fn stop(&mut self) {
-        // 使在途的 async load/seek 在 commit 时被拒绝，防止 stop 后被复活
         self.load_token.fetch_add(1, Ordering::AcqRel);
         if let Some(handle) = self.pending_load_handle.take() {
             handle.cancel();
@@ -577,17 +505,13 @@ impl InnerPlayer {
     }
 
     fn stop_internal(&mut self) {
-        // 1. 取消渐变并等待渐变线程退出（释放 Arc<Sink>）
         self.cancel_fade();
-        // 2. 停止定时器并等待线程退出（释放 Arc<Shared> 和 Arc<EventEmitter>）
         self.stop_position_timer();
-        // 3. 整体停止并释放当前唯一运行态。
         self.stop_runtime();
         self.cover_raw = None;
         self.seek_base = 0.0;
     }
 
-    /// 设置音量（0.0 ~ 1.0）
     pub fn set_volume(&mut self, volume: f32) -> Result<()> {
         if (volume - 1.0).abs() > f32::EPSILON {
             self.reject_direct_sample_change("调整软件音量")?;
@@ -599,12 +523,10 @@ impl InnerPlayer {
         Ok(())
     }
 
-    /// 获取当前音量
     pub fn volume(&self) -> f32 {
         self.target_volume
     }
 
-    /// 设置渐变时长（毫秒），0 表示禁用渐变
     pub fn set_fade_duration(&mut self, duration_ms: u64) -> Result<()> {
         if duration_ms > 0 {
             self.reject_direct_sample_change("启用 fade")?;
@@ -613,12 +535,10 @@ impl InnerPlayer {
         Ok(())
     }
 
-    /// 获取渐变时长（毫秒）
     pub fn fade_duration(&self) -> u64 {
         self.fade_duration_ms
     }
 
-    /// 获取当前播放位置（秒），基于实际消费的采样数
     pub fn position(&self) -> f64 {
         if let Some(playback) = self.direct() {
             return playback.position();
@@ -630,7 +550,6 @@ impl InnerPlayer {
         }
     }
 
-    /// 获取总时长（秒）
     pub fn duration(&self) -> f64 {
         self.processed()
             .map(|runtime| &runtime.shared)
@@ -639,7 +558,6 @@ impl InnerPlayer {
             .unwrap_or(self.audio_duration)
     }
 
-    /// Core 在 processed DAC-side boundary 后提交 canonical source。
     pub fn commit_processed_gapless_boundary(
         &mut self,
         source: &str,
@@ -652,22 +570,18 @@ impl InnerPlayer {
         self.current_source = Some(source.to_owned());
         self.audio_duration = duration_secs.max(0.0);
         self.seek_base = 0.0;
-        // stage metadata 的原始封面没有跨 NAPI 暴露；宁可清空，也不能继续返回上一首封面。
         self.cover_raw = None;
         Ok(())
     }
 
-    /// 获取当前播放状态
     pub fn state(&self) -> PlayerState {
         self.state
     }
 
-    /// 获取缓存的原始封面数据（load 时一次性提取）
     pub fn cover_raw(&self) -> Option<&[u8]> {
         self.cover_raw.as_deref()
     }
 
-    /// 检查播放是否已结束
     pub fn is_finished(&self) -> bool {
         if let Some(playback) = self.direct() {
             return playback.finished();
@@ -676,7 +590,6 @@ impl InnerPlayer {
             .is_some_and(|runtime| runtime.shared.is_all_consumed())
     }
 
-    /// 设置音量归一化开关
     pub fn set_normalization_enabled(&mut self, enabled: bool) -> Result<()> {
         if enabled {
             self.reject_direct_sample_change("启用 ReplayGain/Normalization")?;
@@ -688,12 +601,10 @@ impl InnerPlayer {
         Ok(())
     }
 
-    /// 获取音量归一化开关状态
     pub fn normalization_enabled(&self) -> bool {
         self.normalization_enabled
     }
 
-    /// 设置 Processed PCM 最终削波保护。
     pub fn set_clipping_protection_enabled(&mut self, enabled: bool) -> Result<()> {
         if self.direct_active() && enabled != self.clipping_protection_enabled {
             self.reject_direct_sample_change("调整削波保护")?;
@@ -709,7 +620,6 @@ impl InnerPlayer {
         self.clipping_protection_enabled
     }
 
-    /// 设置均衡器开关
     pub fn set_equalizer_enabled(&mut self, enabled: bool) -> Result<()> {
         if enabled {
             self.reject_direct_sample_change("启用 EQ")?;
@@ -718,12 +628,10 @@ impl InnerPlayer {
         Ok(())
     }
 
-    /// 获取均衡器开关状态
     pub fn equalizer_enabled(&self) -> bool {
         self.equalizer.lock().enabled()
     }
 
-    /// 更新所有频段增益（dB），长度需为 EQ_BAND_COUNT
     pub fn set_equalizer_bands(&mut self, gains_db: &[f32]) -> Result<()> {
         if gains_db.iter().any(|gain| gain.abs() > f32::EPSILON) {
             self.reject_direct_sample_change("调整 EQ")?;
@@ -732,7 +640,6 @@ impl InnerPlayer {
         Ok(())
     }
 
-    /// 设置前级增益（dB，自动 clamp 到 ±12）
     pub fn set_preamp_gain(&mut self, db: f32) -> Result<()> {
         if db.abs() > f32::EPSILON {
             self.reject_direct_sample_change("调整 EQ 前级增益")?;
@@ -741,7 +648,6 @@ impl InnerPlayer {
         Ok(())
     }
 
-    /// 设置播放速度（自动 clamp 到 [0.5, 2.0]）
     pub fn set_speed(&mut self, speed: f32) -> Result<()> {
         if (speed - 1.0).abs() > f32::EPSILON {
             self.reject_direct_sample_change("调整播放速度")?;
@@ -759,8 +665,6 @@ impl InnerPlayer {
         Ok(())
     }
 
-    /// 设置音调偏移（半音，自动 clamp 到 [-12, 12]）。
-    /// sync=ON 时在下一个 DSP 块生效；sync=OFF 时只保存参数，不影响声音
     pub fn set_pitch(&mut self, semitones: i8) -> Result<()> {
         if semitones != 0 {
             self.reject_direct_sample_change("调整音调")?;
@@ -778,7 +682,6 @@ impl InnerPlayer {
         Ok(())
     }
 
-    /// 设置"音调同步"开关（true = 变速保音调，默认）
     pub fn set_pitch_sync(&mut self, sync: bool) -> Result<()> {
         if self.direct_active() && sync != self.tempo.lock().pitch_sync() {
             self.reject_direct_sample_change("调整 tempo/pitch 同步")?;
@@ -796,12 +699,10 @@ impl InnerPlayer {
         Ok(())
     }
 
-    /// 获取当前播放速度
     pub fn speed(&self) -> f32 {
         self.tempo.lock().speed()
     }
 
-    /// 获取"音调同步"开关
     pub fn pitch_sync(&self) -> bool {
         self.tempo.lock().pitch_sync()
     }

@@ -1,9 +1,3 @@
-//! Seekable DSF view over one stereo SACD virtual track.
-//!
-//! The SACD reader remains the sole owner of DST/DSD correctness. This adapter only
-//! presents its logical MSB-first stereo DSD bytes as a standards-compliant DSF byte
-//! stream so existing FFmpeg and Native DSD consumers can pull on demand without
-//! materializing the whole track first.
 
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
@@ -18,17 +12,12 @@ pub const DSF_BLOCK_SIZE: usize = 4096;
 const DSF_CHANNELS: usize = 2;
 const DSF_HEADER_LEN: usize = 92;
 const DSF_STORED_BLOCK: usize = DSF_BLOCK_SIZE * DSF_CHANNELS;
-const DSD_SILENCE_LSB: u8 = 0x96; // reverse_byte(0x69)
+const DSD_SILENCE_LSB: u8 = 0x96;
 
 fn io_other(error: impl std::fmt::Display) -> io::Error {
     io::Error::other(error.to_string())
 }
 
-/// A virtual, seekable DSF file backed by `SacdTrackReader`.
-///
-/// Reads are lazy. Sequential reads keep the SACD reader moving forward; random DSF
-/// block reads reposition the SACD reader to the exact logical byte represented by
-/// that block before decoding it.
 pub struct SacdDsfStream {
     reader: SacdTrackReader,
     header: [u8; DSF_HEADER_LEN],
@@ -95,7 +84,6 @@ impl SacdDsfStream {
         })
     }
 
-    // 虚拟文件长度固定非零，is_empty 无实际用途。
     #[allow(clippy::len_without_is_empty)]
     pub fn len(&self) -> u64 {
         self.file_len

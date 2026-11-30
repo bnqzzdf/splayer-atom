@@ -3,17 +3,14 @@ use std::path::Path;
 
 use super::tag_fields;
 
-/// 支持的歌词文件扩展名
 const LYRIC_EXTENSIONS: &[&str] = &["ttml", "lys", "qrc", "krc", "yrc", "lrc", "ass", "srt"];
 
-/// 一条外部歌词（仅格式和路径，内容按需加载）
 #[derive(Clone)]
 pub struct ExternalLyric {
     pub format: String,
     pub path: String,
 }
 
-/// 从容器 metadata 提取内嵌歌词
 pub fn extract_embedded_lyric(dict: &HashMap<String, String>) -> Option<String> {
     dict.iter()
         .filter(|(key, value)| {
@@ -23,7 +20,6 @@ pub fn extract_embedded_lyric(dict: &HashMap<String, String>) -> Option<String> 
         .map(|(_, value)| value.to_string())
 }
 
-/// 查找同目录下的所有歌词文件
 pub fn find_all_external_lyrics(source: &str) -> Vec<ExternalLyric> {
     let source_path = Path::new(source);
     let mut lyrics = Vec::new();

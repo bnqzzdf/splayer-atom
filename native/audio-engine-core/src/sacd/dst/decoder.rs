@@ -1,14 +1,8 @@
-//! MPEG-4 DST (Direct Stream Transfer) frame decoder.
-//!
-//! The decoding model follows FFmpeg `libavcodec/dstdec.c` (Peter Ross,
-//! LGPL-2.1-or-later), translated to safe Rust and stopped at the reconstructed
-//! DSD stage instead of converting DSD to PCM. The public contract is planar,
-//! MSB-first DSD: one complete 4704-byte DSD64 frame per channel.
 
 use anyhow::{anyhow, ensure, Result};
 
-pub const SAMPLES_PER_FRAME_CHANNEL: usize = 588 * 64; // 37632 one-bit samples
-pub const BYTES_PER_FRAME_CHANNEL: usize = SAMPLES_PER_FRAME_CHANNEL / 8; // 4704 bytes
+pub const SAMPLES_PER_FRAME_CHANNEL: usize = 588 * 64;
+pub const BYTES_PER_FRAME_CHANNEL: usize = SAMPLES_PER_FRAME_CHANNEL / 8;
 pub const MAX_CHANNELS: usize = 6;
 const MAX_ELEMENTS: usize = 2 * MAX_CHANNELS;
 const MAX_COEFFS: usize = 128;
@@ -52,8 +46,6 @@ impl<'a> BitReader<'a> {
         Ok(value)
     }
 
-    /// Arithmetic DST decoding specifies zero-fill once the coded payload is exhausted.
-    /// This is deliberately separate from structural reads, which must still fail on EOF.
     fn read_bits_zero_padded(&mut self, bits: usize) -> Result<u32> {
         ensure!(bits <= 32, "DST arithmetic 单次读取 bit 数超限");
         let mut value = 0u32;
@@ -79,7 +71,6 @@ impl<'a> BitReader<'a> {
         }
     }
 
-    /// JPEG-LS unsigned Golomb/Rice form used by DST coefficient prediction.
     fn read_ur_golomb_jpegls(&mut self, k: usize) -> Result<i32> {
         ensure!(k <= 31, "DST Golomb 参数无效");
         let limit = self.bits_left();
@@ -321,7 +312,6 @@ fn shift_status(status: &mut [u8; FILTER_BYTES], bit: u8) {
     status[0..8].copy_from_slice(&((low << 1) | u64::from(bit)).to_le_bytes());
 }
 
-/// Pure-Rust DST decoder. Output is planar MSB-first DSD.
 pub struct DstDecoder {
     pub channel_count: usize,
     fsets: Table,
@@ -372,7 +362,6 @@ impl DstDecoder {
             return Ok(required);
         }
 
-        // Common SACD DST segmentation form supported by FFmpeg.
         ensure!(
             reader.read_bit()? != 0,
             "DST non-same segmentation 暂不支持"
@@ -425,7 +414,6 @@ impl DstDecoder {
         let filter = build_filter(&self.fsets)?;
         self.status.fill([0xAA; FILTER_BYTES]);
 
-        // This first arithmetic symbol is specified by DST but does not itself become audio.
         let _ = arithmetic.get(&mut reader, prob_dst_x_bit(self.fsets.coeff[0][0]))?;
 
         for sample in 0..SAMPLES_PER_FRAME_CHANNEL {
@@ -476,7 +464,6 @@ mod tests {
     #[test]
     fn raw_dst_frame_demuxes_to_planar_msb_dsd() {
         let mut frame = vec![0u8; 1 + BYTES_PER_FRAME_CHANNEL * 2];
-        // DSTCoded=0, DstXBit=0, stuffing=0 occupies the first full byte.
         for i in 0..BYTES_PER_FRAME_CHANNEL {
             frame[1 + i * 2] = (i & 0xff) as u8;
             frame[1 + i * 2 + 1] = (!(i as u8)).wrapping_add(0);

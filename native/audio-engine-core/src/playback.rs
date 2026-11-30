@@ -7,7 +7,6 @@ use crate::alsa::processed_pcm::AlsaProcessedPcmStream;
 use crate::audio_output::AudioOutput;
 use crate::shared::Shared;
 
-/// Processed PCM 播放控制句柄；底层 ALSA handle 始终由独立 writer 线程单独持有。
 pub struct PlaybackHandle {
     stream: AlsaProcessedPcmStream,
     shared: Arc<Shared>,

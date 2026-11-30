@@ -11,7 +11,6 @@ const theme = useThemeStore();
 
 const picking = ref(false);
 
-/** 从浏览器选择本地背景图并以 data URL 保存在 Control 本地状态。 */
 const handlePick = async (): Promise<void> => {
   if (picking.value) return;
   picking.value = true;
@@ -35,7 +34,6 @@ const handlePick = async (): Promise<void> => {
   }
 };
 
-/** 清除 */
 const handleClear = (): void => {
   theme.imageBackground.src = "";
 };
@@ -43,7 +41,7 @@ const handleClear = (): void => {
 
 <template>
   <div class="flex items-center gap-3">
-    <!-- 横向预览（背景图基本都是横屏，正方形会过度裁剪） -->
+
     <div
       class="w-24 h-14 shrink-0 rounded-lg border border-solid border-outline-variant/30 overflow-hidden bg-on-surface/5 flex items-center justify-center"
     >

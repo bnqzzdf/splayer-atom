@@ -55,7 +55,6 @@ const runGit = (gitArgs: string[]): { ok: boolean; out: string } => {
   return { ok: !result.error && !result.signal && result.status === 0, out };
 };
 
-// 同时检查本地与远端标签，防止本地尚未 fetch 时在同日重复生成已发布的版本号。
 const collectKnownVersions = (baseDateVersion: string, currentVersion: string): string[] => {
   const versions = new Set<string>([currentVersion]);
   const localTags = runGit(["tag", "-l", `v${baseDateVersion}`, `v${baseDateVersion}-*`]);

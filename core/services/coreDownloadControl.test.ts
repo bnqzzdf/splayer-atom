@@ -93,7 +93,7 @@ test("Web Control exposes real Core download queue management", () => {
 test("download task removal never deletes completed media files", () => {
   const removeSection = managerSource
     .split("export const remove = (taskId: string): void => {")[1]
-    ?.split("/** 清空已结束任务 */")[0];
+    ?.split("export const clearFinished")[0];
   assert.ok(removeSection, "download remove implementation should exist");
   assert.doesNotMatch(removeSection, /unlink|deleteDownloadedFile|filePath/);
   assert.doesNotMatch(managerSource, /deleteDownloadedFile|LYRIC_SIDECAR_EXTS/);

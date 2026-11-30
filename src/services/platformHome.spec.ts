@@ -11,7 +11,6 @@ import {
 } from "./platformHome";
 
 describe("Qobuz 音质角标", () => {
-  // 形状取自线上 discover/index 的真实条目：每个专辑都带 audio_info
   it("24 位或采样率高于 48k 判为 Hi-Res", () => {
     expect(
       qobuzAudioBadge({ audio_info: { maximum_bit_depth: 24, maximum_sampling_rate: 96 } }),
@@ -57,7 +56,6 @@ describe("TIDAL 音质角标", () => {
   });
 
   it("audioQuality 只写当前档，不能据此漏掉 Hi-Res", () => {
-    // 实测线上：audioQuality=LOSSLESS 而 tags 里已经有 HIRES_LOSSLESS
     expect(
       tidalAudioBadge({ audioQuality: "LOSSLESS", mediaMetadata: { tags: ["LOSSLESS"] } }),
     ).toBeUndefined();
@@ -85,7 +83,6 @@ describe("分区翻页定位", () => {
     expect(qobuzSectionEndpoint("new_releases")).toBe("newReleases");
     expect(qobuzSectionEndpoint("press_awards")).toBe("pressAward");
     expect(qobuzSectionEndpoint("album_of_the_week")).toBe("albumOfTheWeek");
-    // 平台本身没有更多条目的容器不该给出入口，否则点进去只会报错
     expect(qobuzSectionEndpoint("playlists_tags")).toBeUndefined();
     expect(qobuzSectionEndpoint("banners")).toBeUndefined();
     expect(qobuzSectionEndpoint("recent_releases")).toBeUndefined();
@@ -95,9 +92,7 @@ describe("分区翻页定位", () => {
     expect(tidalModulePath({ dataApiPath: "pages/data/b047c1c8-9512-4244" })).toBe(
       "data/b047c1c8-9512-4244",
     );
-    // 没有模块路径就没有可翻页的入口
     expect(tidalModulePath({})).toBeUndefined();
-    // 只剩一个 uuid 无法拼出端点，同样不给入口
     expect(tidalModulePath({ dataApiPath: "b047c1c8-9512" })).toBeUndefined();
   });
 });
