@@ -1,6 +1,6 @@
 # Multi-architecture / multi-CPU variant build and installation
 
-> Last updated: 2026-11-12
+> Last updated: 2026-11-30
 
 This document covers Core builds for x86-64 (v1/v2/v3/v4/zen4) and aarch64 (arm64), the two
 release packages, and the unified installer. The default install root is `/opt/splayer-atom-core`;
@@ -19,6 +19,10 @@ release packages, and the unified installer. The default install root is `/opt/s
 
 The x86 package does not contain arm64, and the arm package does not contain x86. The installer
 checks package architecture and the variant table before writing system paths.
+
+The installer selects a variant with `--cpu auto`. For manual selection, choose a variant
+supported by the target CPU. A mismatched variant can trigger `SIGILL` when playback starts,
+even if Core starts normally. The `v1` variant provides ALSA-only output.
 
 ## Build
 
@@ -154,61 +158,3 @@ The check covers package name/architecture, variant table, ELF architecture, bun
 better-sqlite3 prebuild, each `runtime.json`'s `arch/diretta/direttaCpuVariant`, the in-package
 SHA256SUMS, `install.sh` syntax and permissions, and the absence of symlinks. The x86 package
 additionally checks that v1 has `diretta=false`; the arm package allows arm64 only.
-
-## Acceptance record (2026-11-12)
-
-Build environment:
-
-- x86 five variants: `.133` Debian 11 builder container, Node 24.22.2, Diretta SDK 148.
-- arm64: `.230` native aarch64 build, Rust 1.99.0, Diretta SDK 148 aarch64 libraries.
-- Source identity: `1.3.2` / `81601faf` / `sourceDirty=false`.
-
-Artifacts:
-
-| Package | Size | SHA256 |
-| --- | --- | --- |
-| `splayer-atom-core-1.3.2-81601faf-20261112-linux-x86_64-multi.tar.gz` | 90 MB | `c89690c4f6bed83d06a7f9c5955c09cc512ca8ed951dc1fd4f4748ae5f86d1e9` |
-| `splayer-atom-core-1.3.2-81601faf-20261112-linux-aarch64-multi.tar.gz` | 55 MB | `200586ece7a3620e994dbaa66644cc38602c60193524758ce881a3fac58591ed` |
-
-Package gates:
-
-- x86: `v1 v2 v3 v4 zen4` all ELF x86-64; v1 `diretta=false`, the others `diretta=true/sdk=148`;
-  bundled Node and better-sqlite3 are x64; PASS.
-- arm: `arm64` ELF aarch64, `diretta=true/sdk=148/variant=arm64`; bundled Node and better-sqlite3
-  are arm64; PASS.
-
-Install/start verification:
-
-- `.137` OpenRC x86 package: upgraded to 1.3.2; `/api/info` returned `version=1.3.2`,
-  `commit=81601faf`; startup repaired 50 WAV GBK tags, reducing the U+FFFD WAV count from 50 to 0
-  while preserving existing data.
-- `.102` Euphony x86 package: upgraded to 1.3.2; `data/` preserved; no U+FFFD WAV remained.
-- `.227` OpenRC x86 package: upgraded to 1.3.2; 3 WAVs repaired on a temporary port; service kept
-  stopped because TinySPlayer uses 14558.
-- `.104` Innuos x86 package: upgraded to 1.3.2; service kept stopped. One stale index points to a
-  missing path and is unrelated to tag encoding.
-- `.170` AudioSys x86 package: upgraded to 1.3.2; the `14. SPlayer Atom Settings` card, CONFIG hook,
-  and `data/` were preserved.
-- `.230` arm64 package: started from a temporary prefix; `/api/info` returned `version=1.3.2`,
-  `commit=81601faf`, `arch=arm64`, `direttaSdkRelease=148`.
-- Package gates passed for x86 v1/v2/v3/v4/zen4 and arm64; v1 is ALSA-only.
-
-## Audit conclusions (this round)
-
-- Static/dynamic gates: `pnpm typecheck`, `pnpm lint`, `pnpm test`, `cargo test --workspace`,
-  and clippy 1.99.x all passed.
-- Fixed: arm64 `c_char` signedness; `--output-dir` argument ordering; base artifact SHA256
-  verification; native `build.json` consistency with package architecture/variants; arm64 build
-  `--locked`; the installer now refuses a non-empty directory that does not look like an Atom
-  install root (unless `--force`).
-- Normalization: `DirettaCpuVariant` distinguishes x86 variants from arm64; documentation, scripts,
-  and package manifests use the same `v1/v2/v3/v4/zen4/arm64` names.
-- Redundancy/performance: measured DST-DFF extraction is 96 ms (versus 28.3 s for DSF), removing
-  DST decode. The remaining cost is I/O and chunk writes; further native allocator changes have low
-  return and would invalidate validated artifacts, so they are out of scope for this round.
-
-Note: the default install root is `/opt/splayer-atom-core`; tests use a separate prefix to avoid
-overwriting an existing production Core. For audiosys, prefer
-`--prefix /audiosys/splayer-atom-core`; overwriting `/audiosys` directly requires an explicit
-`--force`, and the installer otherwise refuses a non-empty directory that does not look like an
-Atom install root.

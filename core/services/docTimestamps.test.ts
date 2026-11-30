@@ -20,7 +20,9 @@ const trackedDocs = (): string[] =>
 
 test("每份文档都有且只有一个格式正确、位置正确的最后更新时间戳", () => {
   const docs = trackedDocs();
-  assert.ok(docs.length >= 40, `文档数量异常：${docs.length}`);
+  for (const entry of ["README.md", "docs/index.md", "docs/en/index.md"]) {
+    assert.ok(docs.includes(entry), entry);
+  }
   const problems: string[] = [];
   for (const file of docs) {
     const lines = readFileSync(path.join(repoRoot, file), "utf8").split("\n");

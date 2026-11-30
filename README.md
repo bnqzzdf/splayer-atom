@@ -1,6 +1,6 @@
 # SPlayer Atom
 
-> 最后更新：2026-11-12
+> 最后更新：2026-11-30
 
 **简体中文** · [English](./README.en.md)
 
@@ -74,9 +74,9 @@ pnpm package:core:bun:bundled # 安装包自带 Bun
 构建脚本共用一套源码和验收流程；也可直接传入 `--runtime=node|bun` 与
 `--bundle-runtime`，Bun 构建时通过 `ATOM_BUN_BIN` 指定 Bun 可执行文件。
 Node 保持默认正式构建，Bun Flavor 尚需目标设备的长期播放、插件及部署验收，不是正式发布物。
-参见 [Node/Bun 运行时对照与限制](./docs/history/bun-runtime-experiment.md)。
+参见[构建与打包](./docs/build-and-packaging.md#core-package)。
 
-带 Diretta 的版本需要提供 Diretta Host SDK，并按目标 CPU 选择变体（`v2` / `v3` / `v4` / `zen4`，见 [CPU 变体](./docs/cpu-variants.md)）：
+带 Diretta 的版本需要提供 Diretta Host SDK，并按目标 CPU 选择变体（`v2` / `v3` / `v4` / `zen4`，见 [CPU 变体](./docs/multiarch-build.md#构建矩阵)）：
 
 ```bash
 DIRETTA_SDK_ROOT=/path/to/DirettaHostSDK \
@@ -112,15 +112,11 @@ cargo test --workspace
 
 ## 文档
 
-- [交付手册：项目书 / 开发 / 运维 / 使用 / 接口](./docs/handbook/README.md)
 - [使用指南](./docs/guide.md)
 - [Core 部署与升级](./docs/core-deployment.md) · [GentooPlayer（OpenRC）服务管理](./docs/gentooplayer-openrc.md)
-- [构建与打包](./docs/build-and-packaging.md) · [构建面](./docs/build-flavors.md) · [CPU 变体](./docs/cpu-variants.md)
-- [开发环境](./docs/atom-development.md) · [路线图](./docs/atom-roadmap.md) · [历史归档](./docs/history/README.md)
-- [Node/Bun 运行时对照记录](./docs/history/bun-runtime-experiment.md)
-- [原生模块](./docs/native.md)
-- [插件开发](./docs/plugins/) · [插件使用](./docs/plugins-usage.md) · [类型参考](./docs/types.md)
-- [使用手册（PDF，v1.3.1）](https://github.com/bnqzzdf/splayer-atom/releases/download/v1.3.1/SPlayer-Atom-User-Manual-v1.3.1.pdf)
+- [构建与打包](./docs/build-and-packaging.md)
+- [开发环境](./docs/atom-development.md) · [路线图](./docs/atom-roadmap.md)
+- [插件开发](./docs/plugins/)
 - [硬件发布验收](./docs/hardware-release-checklist.md)
 
 英文文档在 [`docs/en/`](./docs/en/)。`pnpm docs:dev` 可在本地预览文档站。

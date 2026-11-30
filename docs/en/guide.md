@@ -1,6 +1,6 @@
 # User Guide
 
-> Last updated: 2026-11-12
+> Last updated: 2026-11-30
 
 SPlayer Atom is adapted from SPlayer-Next and consists of one Linux x86-64 / aarch64 Core plus a browser-based Web Control. Node is the default release runtime, while Bun is an experimental flavor. After deploying Core, open the Web page served by Core.
 
@@ -38,7 +38,13 @@ Download and cache directories live on the Core host. Web Control selects Core d
 
 ## Plugins
 
-Plugins run in an isolated Core child process and can extend source resolution and playback control. See [Using Plugins](./plugins-usage.md) and [Plugin Development](./plugins/index.md).
+Plugins run in a Core child process and can extend source resolution and playback control.
+
+Open **Settings → Plugin Management** and import a trusted HTTPS URL for a plugin script. Core
+downloads, validates, and enables the plugin. Use the card to configure, disable, or uninstall it.
+Uninstalling removes the script and its plugin data. The card shows error details if loading fails.
+
+See [Plugin Development](./plugins/index.md) for the supported API and LX compatibility.
 
 ## Multiple controls
 

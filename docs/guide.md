@@ -1,6 +1,6 @@
 # 使用指南
 
-> 最后更新：2026-11-12
+> 最后更新：2026-11-30
 
 SPlayer Atom 基于 SPlayer-Next 修改，由 Linux x86-64 / aarch64 Core 和浏览器中的 Web Control 组成。Node 是默认正式运行时，Bun 是实验性 Flavor。部署 Core 后，在浏览器访问 Core 提供的页面即可使用。
 
@@ -44,7 +44,12 @@ Atom 已接入 Netease、QQ 音乐（QM）、酷狗（KG）、Qobuz 与 TIDAL。
 
 ## 插件
 
-插件运行在 Core 的隔离子进程中，可扩展音源解析与播放控制。见 [插件使用](./plugins-usage.md) 和 [插件开发](./plugins/index.md)。
+插件运行在 Core 的子进程中，可扩展音源解析与播放控制。
+
+打开 **设置 → 插件管理**，通过可信的 HTTPS 地址导入插件脚本。Core 下载、校验并启用插件。
+可在卡片上配置、禁用或卸载插件。卸载会删除脚本和插件数据，加载失败时卡片会显示原因。
+
+支持的 API 和 LX 兼容范围见[插件开发](./plugins/index.md)。
 
 ## 多个 Web Control
 

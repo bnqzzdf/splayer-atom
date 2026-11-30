@@ -1,170 +1,10 @@
 # GentooPlayer (OpenRC) Service Management
 
-> Last updated: 2026-11-12
+> Last updated: 2026-11-30
 
-GentooPlayer (GP) is one of the primary deployment targets for Core, and it is a **pure OpenRC**
-system: there is no systemd, so `service/install-systemd.sh` and the systemd-based steps in this
-documentation site do not apply on GP. This page covers development, deployment, upgrade and
-day-to-day service management on GP. Everything here is backed by measurements on a real machine
-(baseline: GentooPlayerX86 v373 x86-64, OpenRC `0.63.3`, `splayer-atom-core` 1.1.3).
-The current release is `1.3.2`; the service-management steps apply to the `install.sh` shipped in
-the 1.3.2 package (default prefix `/opt/splayer-atom-core`), while the measured baseline remains 1.1.3.
-
-The parts that are identical to systemd (artifact layout, `data/` as the authoritative persistent
-state, the directory-level rollback rule) live in
-[Core Deployment and Upgrade](./core-deployment.md); this page only covers the differences and the
-OpenRC side.
-
-## Target machine shape (measured baseline)
-
-| Item                | Measured value                                                                                                                    |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| Init system         | OpenRC `0.63.3 (Gentoo Linux)`; `/sbin/{openrc,openrc-run,rc-service,rc-update,supervise-daemon}`                                 |
-| systemd             | **Absent**: no `systemctl`, no `/run/systemd` ⇒ the systemd unit and installer shipped inside the artifact cannot be used         |
-| Service scripts     | 175 under `/etc/init.d/`; 172 use `#!/sbin/openrc-run`, 17 use `supervise-daemon`                                                 |
-| Parameter overrides | 67 files under `/etc/conf.d/`                                                                                                     |
-| Runlevels           | `sysinit` / `boot` / `default` / `shutdown`; every `/etc/runlevels/<level>/<service>` is a **symlink** to `/etc/init.d/<service>` |
-| Panel integration   | Menu item "05. Enable/disable software", Web panel `:8889` (`service_manager.py`), and the "0. Software pages" cards              |
-
-The runlevels contain a set of GP-specific **one-shot services**: `trim`, `clockup`, `gpkernel1`,
-`gphavagedstop`, `gp_starter`, `gpchronystop`, `gpsetrestart`, `gprtclock`. They do their work at
-boot and then call `rc-service $RC_SVCNAME stop` themselves, so showing `[stopped]` in
-`rc-status default` is **expected** and does not mean they never ran. To tell whether a service is
-meant to stay resident, check whether it is a `supervise-daemon` or self-managed supervisor type.
-
-## OpenRC vs systemd
-
-| Concept                | systemd                                    | OpenRC (GP)                                                                          |
-| ---------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------ |
-| Service definition     | `/etc/systemd/system/<x>.service`          | `/etc/init.d/<x>` (`#!/sbin/openrc-run`)                                             |
-| Parameter override     | `Environment=` inside the unit             | `/etc/conf.d/<x>` (sourced before start, can override script variables)              |
-| Enable at boot         | `systemctl enable <x>`                     | `rc-update add <x> default` (creates a symlink in `/etc/runlevels/default/`)         |
-| Start/stop/restart     | `systemctl start/stop/restart <x>`         | `rc-service <x> start/stop/restart`                                                  |
-| Status                 | `systemctl status <x>`                     | `rc-service <x> status` (exit code **0=started, 3=stopped**)                         |
-| Enabled check          | `systemctl is-enabled <x>`                 | `rc-update show -v \| grep <x>`, or inspect `/etc/runlevels/*/<x>`                   |
-| Ordering               | `After=` / `Wants=`                        | `depend() { need / use / after / before / want }`                                    |
-| Supervisor and restart | `Restart=on-failure` + `RestartSec=`       | `supervisor="supervise-daemon"` + `respawn_delay` / `respawn_max` / `respawn_period` |
-| Run user               | `User=` / `Group=`                         | `command_user=` / supervisor user argument (root by default on GP)                   |
-| Resource limits        | `LimitMEMLOCK=infinity` / `LimitRTPRIO=95` | `ulimit -l unlimited` / `ulimit -r 95` inside `start_pre()`                          |
-| Logs                   | `journalctl -u <x>`                        | `output_log` / `error_log` (conventionally `/var/log/<x>.log`, `<x>.err.log`)        |
-| All service states     | `systemctl list-units`                     | `rc-status --servicelist --nocolor`                                                  |
-| State reset            | `systemctl reset-failed <x>`               | `rc-service <x> zap` (manually resets to stopped)                                    |
-
-## Development: writing a service script that works on GP
-
-### Recommended skeleton
-
-The `service/splayer-atom-core.openrc` shipped in the artifact is exactly this skeleton
-(`install-openrc.sh` installs it verbatim, with no sed rewriting), so this section doubles as
-"how to read the shipped script" and "how to write your own GP service":
-
-```sh
-#!/sbin/openrc-run
-name="splayer-atom-core"
-description="SPlayer Atom Core"
-
-command="/opt/splayer-atom-core/bin/splayer-atom-core"
-directory="/opt/splayer-atom-core"
-supervisor="supervise-daemon"
-pidfile="/run/${RC_SVCNAME}.pid"
-output_log="/var/log/${RC_SVCNAME}.log"
-error_log="/var/log/${RC_SVCNAME}.err.log"
-
-# Bounded restart: respawn_period must be >= respawn_delay × respawn_max,
-# otherwise supervise-daemon errors out and degrades to an unlimited restart loop.
-respawn_delay=5
-respawn_period=120
-respawn_max=10
-
-# Stop sequence: SIGTERM first, SIGKILL after the timeout
-retry="TERM/5/KILL/5"
-
-depend() {
-    need net
-    after localmount
-}
-
-start_pre() {
-    # Diretta Host / ALSA need locked-memory realtime privileges; equivalent to systemd's LimitMEMLOCK=infinity
-    ulimit -l unlimited 2>/dev/null || true
-    # ALSA output writer threads switch to SCHED_FIFO; equivalent to systemd's LimitRTPRIO=95
-    ulimit -r 95 2>/dev/null || true
-}
-```
-
-### Rules (each one maps to a real incident)
-
-1. **The shebang must be `#!/sbin/openrc-run`.** With `/bin/sh`, `rc-service` fails on
-   `ebegin`/`eend`/`start_pre` and friends.
-2. `command=` must be an **absolute path**; `directory=` is the working directory (systemd's
-   ⚠️ More importantly, this line must be a **literal path**, never `${SPLAYER_ATOM_ROOT}/bin/…`:
-   GentooPlayer's menu probe (`gp_menus_probe` in `script/enable/values.sh`) `sed`s the **raw text**
-   of the `command=` line and runs `[ -f ]` on it — it does **not** expand variables, so a service whose
-   `command=` is built from a variable is reported as `NOT INSTALLED` and its menu switch disappears
-   (this project's shipped script hit exactly that regression; it now uses a literal path and a gate
-   assertion guards it). For a non-standard install root, `install-openrc.sh` rewrites that literal.
-   `WorkingDirectory=`). The Core launcher must run from the installation root, otherwise it cannot
-   derive `runtime/bin/node` and `app/`.
-3. `supervisor="supervise-daemon"` is OpenRC's built-in supervisor and restarter; 17 services on GP
-   use it (including `splayer-atom-core`, `splayer-headless`, `splayer-android-web`). Without a
-   supervisor you can also use `command_bg=yes` plus
-   `start_stop_daemon_args="--background --make-pidfile …"` to manage a process that already
-   daemonizes itself (that is how GP's `rdsa` does it).
-4. **Always bound the restart.** `respawn_max=0` means unlimited restarts: a binary that cannot run
-   turns into a silent crash loop while `rc-service <x> status` **still reports started** (what is
-   supervised is the wrapper process). We hit this twice on GP: the AVX2 build of `rdsa` raised
-   `SIGILL` (exit code 132) on a Celeron J1900 without AVX, and the only trace was
-   `[supervisor] rdsa exited code=132 after 0s, restarting in …` in the log while the service state
-   said started. A bounded restart (5s / 120s / 10 tries as above) surfaces the problem immediately.
-   **Measured**: pointing `SPLAYER_ATOM_ROOT` at a fake launcher that exits 132 made
-   `supervise-daemon` give up on the **11th** crash and `rc-service status` flip from `started` to
-   `stopped` (rc=3); with an unbounded setting the same scenario only ever reported started while
-   the log grew silently.
-5. `respawn_period >= respawn_delay × respawn_max` is an observed constraint: when it is not met,
-   `supervise-daemon` prints `Please decrease the value of --respawn-period …` and degrades to
-   unlimited restarts (`respawn_max` defaults to 10 and `respawn_period` to 12s per
-   `man 8 supervise-daemon`; the constraint itself comes from real runs and the original comment is
-   preserved in `_materials/integration/openrc-headless/etc-init.d-splayer-headless`).
-6. Keep `pidfile` under `/run` (tmpfs), never inside the installation directory; put
-   `output_log`/`error_log` under `/var/log`. The installation directory must not accumulate
-   production log files (same contract as Core's logging rule).
-7. **Put every overridable parameter in `/etc/conf.d/<service>`** instead of hardcoding environment
-   variables in the script. OpenRC sources `/etc/conf.d/<x>` **first** and only then executes the
-   init.d script body (measured on the baseline machine with a probe: the script body already sees
-   the conf.d value), so every tunable in the script must use `: "${VAR:=default}"`. A plain
-   `VAR=default` assignment overrides conf.d and the user's change silently does nothing. To pass
-   environment variables to Core (for example `ATOM_SERVER_PORT`), `export` them in conf.d.
-8. Use `start_pre()` / `stop_post()` for pre-flight checks and cleanup. Example: `rdsa`'s
-   `start_pre()` runs `ulimit -l unlimited` and then generates or validates the machine-local RAAT
-   identity file. Note that such a pre-flight step **must not block startup** — an optional
-   calibration step should never prevent the service from coming up.
-9. For "run once and exit" orchestration services, the GP idiom is a custom `start()`: `ebegin` →
-   background subshell does the work → `rc-service "$RC_SVCNAME" stop` → `eend` (see
-   `/etc/init.d/trim` and `/etc/init.d/gp_starter`).
-10. Express ordering through `depend()`: `need net` (hard dependency on the network),
-    `after localmount` (wait for local mounts), `after *` (GP's trailing services use it to sort
-    last). The keywords mean `need` (hard dependency; if it fails, this service does not start),
-    `use` (soft dependency), `after`/`before` (ordering only) and `want`.
-11. Run user: Diretta Host and ALSA realtime output require root, and GP services run as root by
-    default. To run as non-root you must set `command_user=` explicitly and grant audio device
-    access plus `rtprio`/`memlock` (via `@audio`/`@realtime` in `/etc/security/limits.conf`); do not
-    do this on a Diretta target.
-12. **Never call `systemctl` on GP.** A script containing `systemctl restart …` only produces
-    `command not found` on GP, and `rc-service <x> status` still reports started — one of the
-    hardest failure modes to diagnose.
-
-### Pre-deployment self-checks
-
-```sh
-# Syntax check (an OpenRC script is POSIX shell, so sh -n works)
-sh -n /etc/init.d/splayer-atom-core
-
-# Dry run: print the start/stop flow without touching the service
-rc-service -Z splayer-atom-core start
-
-# Existence (without starting): rc=0 means OpenRC can parse the script
-rc-service -e splayer-atom-core
-```
+GentooPlayer uses OpenRC. The multi-architecture `install.sh` registers the service and starts it
+when used with `--init openrc`. See [Core Deployment](./core-deployment.md) for package layout and the
+persistent `data/` directory.
 
 ## Deployment: first install on GP
 
@@ -176,7 +16,7 @@ differs.
    installs to `/opt/splayer-atom-core`, and registers the OpenRC service):
 
 ```sh
-tar -xzf splayer-atom-core-<version>-<commit>-linux-x86_64-multi.tar.gz -C /tmp
+tar -xzf splayer-atom-core-<version>-<commit>-<date>-linux-x86_64-multi.tar.gz -C /tmp
 sudo /tmp/<extracted-dir>/install.sh --init openrc --user splayer-atom --cpu auto
 ```
 
@@ -239,45 +79,8 @@ curl -s http://127.0.0.1:14558/api/info        # atomVersion / atomCommit / sour
 tail -n 50 /var/log/splayer-atom-core.log
 ```
 
-### Registering with GP's two management surfaces
-
-GP users normally do not type `rc-*` commands; they use the menu and the panel. To make a service
-appear in both, one file per surface has to change:
-
-| Surface                            | Location                                                                                                    | What to change                                                                                 |
-| ---------------------------------- | ----------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| Menu "05. Enable/disable software" | `/opt/.gentooplayer/web/conf/runners/menu_enable_player.json` + `/opt/.gentooplayer/web/scripts/enablep.sh` | Add the menu parameter `-splayer-atom-core`; add one line to the service table in `enablep.sh` |
-| "0. Software pages" cards          | `/opt/.gentooplayer/web/scripts/websoftware.sh`                                                             | Add a card row `SPlayer Atom Core\|…\|:14558\|splayer-atom-core\|\|openrc`                     |
-| Web panel `:8889`                  | `/srv/py/service_manager.py`                                                                                | `TARGET_SERVICES` (managed services), `SERVICE_DISPLAY_NAMES`, `SERVICE_CATEGORY`              |
-
-The menu decision chain (three scripts, each owning one part):
-
-```text
-menu_enable_player.json          menu definition: -<service> + values/script + default/script
-  → script/enable/values.sh <x>  dropdown values: enable/disable when the service exists, else NOT INSTALLED
-  → script/enable/default.sh <x> current value: whether rc-update show -v lists a default row for it
-  → enablep.sh -<x> enable|disable
-        enable : rc-update add <x> default && rc-service <x> restart
-        disable: rc-update del <x> default && rc-service <x> stop
-                 (if /opt/.gentooplayer/web/scripts/script/enable/stop_hooks.sh exists, it runs it afterwards)
-```
-
-Two consequences worth memorizing:
-
-- **`disable` only removes the `default` runlevel registration and stops the service**; it does not
-  delete `/etc/init.d/<x>`. "I turned it off in the menu but it is still running" usually means
-  something else (a manual `rc-service start`, another runlevel) brought it back up.
-- **`enable` uses `rc-service restart`**, which is equivalent to `start` for a stopped service.
-
-The repository already ships this integration layer, so the panel files do not need hand editing:
-
-```sh
-ls _materials/integration/gp-menu/     # gp-menus.json, apply-gp-menus.py, deploy-gp-menus.sh
-```
-
-On GP, a "0. Software pages" card looks at both "is the port listening" and "is OpenRC started";
-the trailing `openrc` flag in a card row means **only the OpenRC state counts** and no port
-fallback is applied — this was the fix for multiple cards on the same port lighting up together.
+If the GentooPlayer menu reports **NOT INSTALLED**, check that the `command=` line in
+`/etc/init.d/splayer-atom-core` uses the absolute path to the launcher.
 
 ## Upgrade and rollback
 
@@ -379,7 +182,4 @@ Logs and runtime surface:
 - systemd installation path inside the artifact: [Core Deployment and Upgrade](./core-deployment.md)
 - OpenRC assets inside the artifact: `service/splayer-atom-core.openrc` (service script) and
   `service/install-openrc.sh` (installer); sources live in `scripts/atom/core-system/`
-- OpenRC assets in this repository: `_materials/integration/openrc-headless/`
-  (`etc-init.d-splayer-headless`, `etc-init.d-splayer-android-web`, `部署说明.md`)
-- GP menu assets in this repository: `_materials/integration/gp-menu/`
 - Build gates and artifact naming: [Build and Packaging](./build-and-packaging.md)

@@ -7,7 +7,6 @@ const zhTheme: DefaultTheme.Config = {
   nav: [
     { text: "首页", link: "/" },
     { text: "使用指南", link: "/guide" },
-    { text: "交付手册", link: "/handbook/01-project" },
     {
       text: "部署",
       items: [
@@ -21,10 +20,6 @@ const zhTheme: DefaultTheme.Config = {
         { text: "Roadmap", link: "/atom-roadmap" },
         { text: "开发环境", link: "/atom-development" },
         { text: "构建与打包", link: "/build-and-packaging" },
-        { text: "Build Flavors", link: "/build-flavors" },
-        { text: "CPU 变体", link: "/cpu-variants" },
-        { text: "原生模块", link: "/native" },
-        { text: "历史归档", link: "/history/README" },
         { text: "插件开发", link: "/plugins/" },
       ],
     },
@@ -37,17 +32,6 @@ const zhTheme: DefaultTheme.Config = {
         { text: "概览", link: "/" },
         { text: "使用指南", link: "/guide" },
         { text: "流媒体服务", link: "/streaming" },
-        { text: "插件使用", link: "/plugins-usage" },
-      ],
-    },
-    {
-      text: "交付手册",
-      items: [
-        { text: "项目书", link: "/handbook/01-project" },
-        { text: "开发手册", link: "/handbook/02-development" },
-        { text: "运维手册", link: "/handbook/03-operations" },
-        { text: "使用手册", link: "/handbook/04-user-guide" },
-        { text: "程序接口文档", link: "/handbook/05-api" },
       ],
     },
     {
@@ -56,8 +40,6 @@ const zhTheme: DefaultTheme.Config = {
         { text: "Core 部署", link: "/core-deployment" },
         { text: "GentooPlayer / OpenRC", link: "/gentooplayer-openrc" },
         { text: "构建与打包", link: "/build-and-packaging" },
-        { text: "Build Flavors", link: "/build-flavors" },
-        { text: "CPU 变体", link: "/cpu-variants" },
         { text: "多架构构建与安装", link: "/multiarch-build" },
         { text: "硬件发布验收", link: "/hardware-release-checklist" },
         { text: "在线服务验收", link: "/live-provider-acceptance" },
@@ -69,10 +51,7 @@ const zhTheme: DefaultTheme.Config = {
       items: [
         { text: "Roadmap", link: "/atom-roadmap" },
         { text: "开发环境", link: "/atom-development" },
-        { text: "原生模块", link: "/native" },
         { text: "Qobuz / TIDAL Rust", link: "/streaming-rust-guide" },
-        { text: "历史归档", link: "/history/README" },
-        { text: "贡献指南", link: "/contributing" },
         {
           text: "插件开发",
           items: [
@@ -82,7 +61,6 @@ const zhTheme: DefaultTheme.Config = {
             { text: "插件更新", link: "/plugins/update" },
           ],
         },
-        { text: "类型参考", link: "/types" },
       ],
     },
   ],
@@ -102,7 +80,6 @@ const enTheme: DefaultTheme.Config = {
   nav: [
     { text: "Home", link: "/en/" },
     { text: "User Guide", link: "/en/guide" },
-    { text: "Delivery Handbook", link: "/en/handbook/01-project" },
     {
       text: "Deployment",
       items: [
@@ -116,10 +93,6 @@ const enTheme: DefaultTheme.Config = {
         { text: "Roadmap", link: "/en/atom-roadmap" },
         { text: "Development Environment", link: "/en/atom-development" },
         { text: "Build and Packaging", link: "/en/build-and-packaging" },
-        { text: "Build Flavors", link: "/en/build-flavors" },
-        { text: "CPU Variants", link: "/en/cpu-variants" },
-        { text: "Native Modules", link: "/en/native" },
-        { text: "History Archive", link: "/en/history/README" },
         { text: "Plugin Development", link: "/en/plugins/" },
       ],
     },
@@ -132,17 +105,6 @@ const enTheme: DefaultTheme.Config = {
         { text: "Overview", link: "/en/" },
         { text: "User Guide", link: "/en/guide" },
         { text: "Streaming Services", link: "/en/streaming" },
-        { text: "Using Plugins", link: "/en/plugins-usage" },
-      ],
-    },
-    {
-      text: "Delivery Handbook",
-      items: [
-        { text: "Project Book", link: "/en/handbook/01-project" },
-        { text: "Development Manual", link: "/en/handbook/02-development" },
-        { text: "Operations Manual", link: "/en/handbook/03-operations" },
-        { text: "User Guide", link: "/en/handbook/04-user-guide" },
-        { text: "API Reference", link: "/en/handbook/05-api" },
       ],
     },
     {
@@ -151,8 +113,6 @@ const enTheme: DefaultTheme.Config = {
         { text: "Core Deployment", link: "/en/core-deployment" },
         { text: "GentooPlayer / OpenRC", link: "/en/gentooplayer-openrc" },
         { text: "Build and Packaging", link: "/en/build-and-packaging" },
-        { text: "Build Flavors", link: "/en/build-flavors" },
-        { text: "CPU Variants", link: "/en/cpu-variants" },
         { text: "Multi-architecture Build", link: "/en/multiarch-build" },
         { text: "Hardware Release Checklist", link: "/en/hardware-release-checklist" },
         { text: "Live Provider Acceptance", link: "/en/live-provider-acceptance" },
@@ -167,10 +127,7 @@ const enTheme: DefaultTheme.Config = {
       items: [
         { text: "Roadmap", link: "/en/atom-roadmap" },
         { text: "Development Environment", link: "/en/atom-development" },
-        { text: "Native Modules", link: "/en/native" },
         { text: "Qobuz / TIDAL Rust", link: "/en/streaming-rust-guide" },
-        { text: "History Archive", link: "/en/history/README" },
-        { text: "Contributing", link: "/en/contributing" },
         {
           text: "Plugin Development",
           items: [
@@ -180,7 +137,6 @@ const enTheme: DefaultTheme.Config = {
             { text: "Plugin Updates", link: "/en/plugins/update" },
           ],
         },
-        { text: "Type Reference", link: "/en/types" },
       ],
     },
   ],

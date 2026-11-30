@@ -1,6 +1,6 @@
 # Plugin Overview and Architecture
 
-> Last updated: 2026-09-28
+> Last updated: 2026-11-30
 
 SPlayer Atom Core runs third-party JavaScript plugins in isolated sandboxes. A plugin interacts with Core only through the injected global `splayer` object.
 
@@ -10,7 +10,7 @@ This plugin model is inherited from SPlayer-Next and adapted for the Web + Core 
 - [Control plugins](./control.md) control the player, expose settings, and add track menu items.
 - [Plugin updates](./update.md) describes update metadata and in-place upgrades.
 
-End users should see [Using Plugins](../plugins-usage.md).
+End users should see [Using Plugins](../guide.md#plugins).
 
 ## Plugin types
 

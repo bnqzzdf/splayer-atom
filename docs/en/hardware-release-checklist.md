@@ -1,106 +1,10 @@
 # SPlayer Atom hardware release checklist
 
-> Last updated: 2026-11-12
+> Last updated: 2026-11-30
 
 This document records the manual acceptance steps for a target audio host. Source builds, fixtures and
 fake ALSA/Diretta cannot replace functional verification on the actual output device; DAC-side
 bitstream evidence is required only when making an end-to-end accuracy claim.
-
-> **Scope note (what is a historical record and what is an outstanding checklist)**
->
-> - **Historical record**: the two sections "Development-period real-hardware evidence obtained so far"
->   and "2026-09-22 local automated measurement supplement" record development-period real-hardware
->   results that are already complete and whose conclusions are settled; they do not need to be redone.
-> - **Outstanding checklist**: starting from "## 1. Prerequisites" below, this is the checklist that must
->   be executed item by item against the **final clean artifact prepared for release**, with a record kept.
->
-> A historical record cannot replace the outstanding checklist: what has been verified is the
-> implementation principle, and the release package still has to re-run a release-candidate hardware
-> smoke with the final artifact.
-
-## Development-period real-hardware evidence obtained so far
-
-The following capabilities have already been completed on a real Diretta Host / Target / DAC chain and
-are no longer kept as "unknown capabilities":
-
-- exact PCM Source Direct has completed bit-perfect real-hardware verification and covers up to
-  PCM 768 kHz; every PCM sample-rate tier actually supported below that has completed playback
-  verification.
-- Native DSD Source Direct has completed bit-perfect real-hardware verification of the logical one-bit
-  sequence and covers up to DSD512; every Native DSD rate tier actually supported below that has
-  completed playback verification.
-- A mixed PCM and Native DSD format queue has completed overnight looping long-duration playback; no
-  playback interruption or format-switch anomaly was observed across continuous format transitions.
-
-Diretta also allows playback of lossy codecs (such as MP3/AAC): decoded on a separate decoder
-thread, with lossy float PCM converted to integer PCM32 there when needed and delivered to Diretta
-at the original sample rate and channel count. This does not alter the bit-perfect path for lossless
-integer PCM; **lossy codecs must not claim bit-perfect source fidelity**. This describes the code
-capability and does not imply this change has been verified on a real Diretta Target yet.
-
-The ALSA HW dual-mode implementation has separate development-period real-hardware records, confirmed by
-the user on 2026-09-22:
-
-- Two days of actual listening, covering Direct/Processed and their respective supported PCM/Native DSD.
-- Pause, seeking, track switching and output switching were all tested; seeking and playback are normal.
-- Source and sound-card output parameters were compared through `/proc/asound/.../stream0`, confirming
-  that the sample rate and bit depth match.
-
-This completes the development-period listening, parameter cross-check and lifecycle acceptance for the
-scope above; matching parameters do not mean that valid PCM samples or the DSD logical bit sequence have
-been compared bit by bit. The later independent USB driver submission-layer comparison is recorded in
-the [ALSA acceptance record](./history/alsa-acceptance-2026-09-22.md); the final release package still requires
-separate acceptance. That layer of evidence supports the software output guarantee and does not mean the
-DAC-side digital output has been verified bit by bit.
-
-### 2026-09-22 local automated measurement supplement
-
-Measured through the HTTP playback interface of a running Core, reading `/proc/asound/card2/stream0`,
-`pcm0p/sub0/hw_params` and `pcm0p/sub0/status` for cross-checking, without bypassing Atom with an
-external player. The Core was the installed 1.1.0, commit
-`cecee166b5c3014d0221a2573965314dfda79d98`, `sourceDirty=false`, consistent with the source under this
-audit; the device was `alsa:hw:CARD=FC4,DEV=0` (HiBy FC4).
-
-| Path              | Source                                                                                       | Actual ALSA output                                 | Result                                                                                    |
-| ----------------- | -------------------------------------------------------------------------------------------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| Direct PCM        | Brahms / Haydn Variations, FLAC, 44.1 kHz, 16-bit, two channels; cross-checked with ffprobe  | `S16_LE`, 44100 Hz, 2 channels, `RUNNING`          | Playback progress advances, pause position holds, resume, and seek to 60 seconds all pass |
-| Direct Native DSD | Accardo / Beethoven Op.40, DSF, DSD64, two channels; cross-checked by reading the DSF header | `DSD_U32_BE`, 88200 frame/s, 2 channels, `RUNNING` | Playback progress advances, pause position holds, resume, and seek to 60 seconds all pass |
-| Processed PCM     | The same FLAC                                                                                | `S32_LE`, 44100 Hz, 2 channels, `RUNNING`          | Normal playback and progress advance pass; seek fails, see below                          |
-
-For DSD, 88200 frame/s × 32 bit per frame per channel = 2822400 bit/s, i.e. native DSD64;
-USB altset 4 declares `DOP=0`. The DSD transport frame rate must not be mistaken for PCM resampling.
-PCM seeking to the end of the track and then automatically switching to DSD, as well as manually
-switching back from DSD to PCM, both renegotiated and played successfully.
-
-**Problem found: Processed PCM seek.** In the first round, after switching to Processed, seeking to
-30 seconds returned HTTP 400. The same FLAC was then reloaded as Processed from a stopped state, and
-seeking to 30 seconds still failed; after resuming playback, seeking to 60 seconds failed again. The
-response was always `[Other] processed playback 缺少已协商 ALSA 输出`, and the player switched to
-paused, the position reset to zero and the output path was cleared. In the same period the Core log
-showed `native outputFailed, playback paused for explicit recovery`. This reproduction covers a failure
-path that the user listening record had not yet exposed. After the `c3e135ab` fix, FC4 re-verification
-was completed on the `3e420f78` package, which includes the fix; see the
-[2026-09-23 record](./history/alsa-acceptance-2026-09-23.md). This failure remains a historical result of the
-old `cecee166` package and does not represent acceptance of a later release candidate.
-
-Both rounds of testing ended by restoring the original queue, Direct mode and the original FC4 output,
-leaving it stopped, with the device PCM state `closed`. Raw snapshots, check results and reproduction
-responses are stored on the test host at `/tmp/atom-alsa-live-20260922/`; the durable conclusions are
-kept here, and temporary files are not the only acceptance record. The first round of testing above did
-not perform bit-by-bit digital output capture, and did not execute a service restart/SIGTERM, an upgrade
-rollback or the full release checks.
-
-Later verification on the same day completed a byte-by-byte comparison of USB submission data, Diretta
-round-trip switching, restart/SIGTERM during playback, FC4 disconnect and reconnect, and a clean
-artifact smoke, and found the problem that pressing Play directly after a restart does not load the
-queue. That software problem was likewise fixed in `c3e135ab` and re-verified on FC4 with the
-`3e420f78` package. The full scope, results, package/source hashes and evidence boundaries are in
-[2026-09-22 ALSA and release package measurement](./history/alsa-acceptance-2026-09-22.md).
-
-These results belong to the current development-period hardware baseline. A formal release does not need
-to re-prove the verified implementation principle, but it must still use the **final clean artifact**
-prepared for release to run one release-candidate hardware smoke, to prove that the release package,
-native features, Diretta SDK and the verified source path are consistent.
 
 ## 1. Prerequisites
 

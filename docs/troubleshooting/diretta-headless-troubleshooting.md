@@ -1,6 +1,6 @@
 # Diretta Core 排障
 
-> 最后更新：2026-11-11
+> 最后更新：2026-11-30
 
 本页只描述当前正式 Atom Core 的 Diretta Source Direct 路径：Node Core 负责业务与音源 materialization，`audio-engine.node` 调用 `audio-engine-core` 的 strict Direct runtime，`diretta-sys` 是唯一 Diretta Host SDK FFI。旧 Pure Rust Axum Headless、普通 `f32` Diretta output backend 与旧 push FFI 均已退役。
 
@@ -20,7 +20,7 @@ Source Direct 必须保持源采样率、声道、PCM 有效位与 Native DSD on
 
 ## SDK 与构建
 
-正式 Diretta build 通过 `DIRETTA_SDK_ROOT` 提供 SDK。Core 构建脚本会在存在该变量时显式启用 Cargo `diretta` feature；没有 SDK 时 `diretta-sys` 不进入依赖图。SDK release gate 由正式 build/release 脚本和 `docs/build-flavors.md` 管理。
+正式 Diretta build 通过 `DIRETTA_SDK_ROOT` 提供 SDK。Core 构建脚本会在存在该变量时显式启用 Cargo `diretta` feature；没有 SDK 时 `diretta-sys` 不进入依赖图。SDK release gate 由正式 build/release 脚本和 [构建与打包](../build-and-packaging.md#diretta) 管理。
 
 不要恢复 `atom_diretta` crate-local cfg，不要在 `build.rs` 猜测用户 home 下的 SDK，也不要恢复第二套 C++ bridge。
 

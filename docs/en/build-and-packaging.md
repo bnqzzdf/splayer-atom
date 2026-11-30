@@ -1,10 +1,10 @@
 # SPlayer Atom Build and Packaging
 
-> Last updated: 2026-11-14
+> Last updated: 2026-11-30
 
 This covers Linux x86-64/aarch64 Core + Web Control builds. **Node is the default release baseline**;
 Bun is an **experimental runtime flavor** using the same build and artifact verification pipeline,
-pending playback and release acceptance. See [Build Flavors](./build-flavors.md).
+pending playback and release acceptance. See the [multi-architecture guide](./multiarch-build.md) for the x86 and arm64 release build matrix.
 
 ## Build targets
 
@@ -14,6 +14,9 @@ pending playback and release acceptance. See [Build Flavors](./build-flavors.md)
 | Core JS     | `pnpm build:core`   | `out/core/`                                          |
 | Web Control | `pnpm build:web`    | `out/renderer/`                                      |
 | Full build  | `pnpm build`        | all of the above                                     |
+
+The ALSA audio addon excludes dynamic dependencies on PipeWire and PulseAudio. The streaming addon
+uses Rustls and the target system's CA certificates, without dynamic OpenSSL libraries.
 
 ## Environment
 
@@ -66,8 +69,8 @@ out/splayer-atom-core-<version>-<commit>-<YYYYMMDD>-<HHMMSS>[-diretta-<variant>]
 ```
 
 These are Node filenames; Bun adds `-bun` immediately before `-system` or `-bundled`.
-Bundled Bun uses `runtime/bin/bun`. See the [runtime comparison](../history/bun-runtime-experiment.md)
-(Chinese only) for limitations and why Bun is not yet a formal release artifact.
+Bundled Bun uses `runtime/bin/bun`. Long-running playback, plugins, and deployment still require
+verification on target devices. The Bun plugin Host's VM Context does not isolate malicious plugins.
 
 The version comes from `package.json` (using `YYYY.M.D` date-based versioning, auto-incrementing to `YYYY.M.D-1` and `YYYY.M.D-2` for same-day releases) and the date and time are the packaging date/time in `YYYYMMDD-HHMMSS` format.
 Set `ATOM_BUILD_DATE=YYYYMMDD` when a reproducible build **content** is required; set `ATOM_BUILD_TIME=HHMMSS`
@@ -229,7 +232,7 @@ DIRETTA_SDK_ROOT=/path/to/DirettaHostSDK_148 \
 
 `v2`, `v3`, `v4`, and `zen4` select the SDK's x86-64 library variant — the variant decides whether
 the artifact **can run on the target CPU at all**, not merely how fast it is; see
-[CPU variants](./cpu-variants.md). The SDK is mounted read-only at build time and its files are never
+[build matrix](./multiarch-build.md#build-matrix). The SDK is mounted read-only at build time and its files are never
 placed into the artifact. The script checks the glibc version of the native addons, the Diretta
 capability bit, and startup of the artifact. After validation, the archive is renamed to
 `out/*-debian11-without-diretta.tar.gz` and `out/*-debian11-with-diretta-<variant>.tar.gz`.
@@ -240,8 +243,7 @@ inside Debian 11, and rejects native artifacts requiring newer than glibc 2.31. 
 Debian main/updates mirrors and a fixed Debian security snapshot for explicit package installation
 only. It does not install or enable unattended security updates.
 
-The container itself (Dockerfile + in-container build script + cache volume notes) lives in
-[`docker/atom-debian11/`](https://github.com/bnqzzdf/splayer-atom/blob/dev/docker/atom-debian11/README.md).
+The container definition is in [`docker/atom-debian11/`](https://github.com/bnqzzdf/splayer-atom/tree/dev/docker/atom-debian11). The builder uses host networking by default. Set `ATOM_DEBIAN11_NETWORK=default` to use bridge networking.
 
 ## Artifact smoke
 

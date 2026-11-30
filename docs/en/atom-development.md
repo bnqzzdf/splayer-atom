@@ -1,6 +1,6 @@
 # SPlayer Atom Development Setup
 
-> Last updated: 2026-11-12
+> Last updated: 2026-11-30
 
 Project constraints live in the repository's `AGENTS.md`; current priorities and acceptance status
 live in the [roadmap](./atom-roadmap.md). This guide covers development workflows and conventions.
@@ -86,6 +86,9 @@ check the corresponding `/api/library/albums`, `artists`, or `tracks` request an
 retry after restoring connectivity. An empty-library message during a pending or failed request
 indicates a frontend state-handling defect.
 
+Core HTTP routes are composed in `core/atom/controlRoutes.ts` and WebSocket handling is in
+`core/server/ws.ts`. Use the route implementations and `shared/types/` to check payloads.
+
 ## Native development
 
 ```bash
@@ -95,14 +98,13 @@ cargo test --workspace
 ```
 
 The project-built addons are `audio-engine.node` and `streaming-api.node`. Required third-party
-native dependencies such as `better-sqlite3` are packaged separately. See [Native Modules](./native.md)
-and [Build Flavors](./build-flavors.md) for module responsibilities and dependency checks.
+native dependencies such as `better-sqlite3` are packaged separately. See [Build and Packaging](./build-and-packaging.md#build-targets) for dependency checks.
 
 ## Diretta
 
 Normal builds do not require the proprietary SDK. Diretta builds set `DIRETTA_SDK_ROOT` and an
 explicit CPU variant; formal Diretta packaging must pass the required-SDK provenance gate before
-producing an artifact. See [Build Flavors](./build-flavors.md#diretta-capability) for the command.
+producing an artifact. See [Build and Packaging](./build-and-packaging.md#diretta) for the command.
 
 Linux live Diretta connection/playback validation runs the Host process as root. Follow the
 [deployment setup](./core-deployment.md) and [hardware checklist](./hardware-release-checklist.md).
@@ -117,7 +119,7 @@ pnpm package:core:debian11 --without-diretta --bundle-runtime
 ```
 
 The Debian 11 builder also accepts `--with-diretta --diretta-variant=v2|v3|v4|zen4` with SDK 148 set
-through `DIRETTA_SDK_ROOT`; see [Build Flavors](./build-flavors.md#debian-11-build).
+through `DIRETTA_SDK_ROOT`; see [Build and Packaging](./build-and-packaging.md#debian-11-package).
 
 Validate the final multi-architecture packages (see [multi-architecture build](./multiarch-build.md)), including runtime metadata, native addon loading, Web root,
 HTTP/WS endpoints, plugin-host IPC, startup, and termination. Real ALSA/Diretta/PCM/Native-DSD/UPnP

@@ -1,11 +1,10 @@
 # SPlayer Atom 构建与打包
 
-> 最后更新：2026-11-14
+> 最后更新：2026-11-30
 
 本文描述 Linux x86-64/aarch64 Core + Web Control 的构建。**Node 是默认正式基线**；
 Bun 是共用构建与验收流程的**实验性 Runtime Flavor**，尚待真实播放/发布验收。
-运行时与部署方式的组合见[构建面](./build-flavors.md)。多架构/多 CPU 变体
-（x86 v1/v2/v3/v4/zen4 + arm64）见[多架构构建与安装](./multiarch-build.md)。
+x86 与 arm64 发布包的构建矩阵见[多架构构建与安装](./multiarch-build.md)。
 
 ## 构建面
 
@@ -15,6 +14,8 @@ Bun 是共用构建与验收流程的**实验性 Runtime Flavor**，尚待真实
 | Core JS     | `pnpm build:core`   | `out/core/`                                          |
 | Web Control | `pnpm build:web`    | `out/renderer/`                                      |
 | 全量        | `pnpm build`        | 上述全部                                             |
+
+音频 addon 使用 ALSA，正式构建排除 PipeWire 和 PulseAudio 动态依赖。流媒体 addon 使用 Rustls 和目标系统的 CA 证书，不依赖 OpenSSL 动态库。
 
 ## 环境
 
@@ -67,8 +68,7 @@ out/splayer-atom-core-<version>-<commit>-<YYYYMMDD>-<HHMMSS>[-diretta-<variant>]
 ```
 
 以上是 Node 文件名；Bun 在 `-system` 或 `-bundled` 前插入 `-bun`。
-Bun 的包内运行时为 `runtime/bin/bun`；具体限制及非正式发布状态见
-[Node/Bun 运行时对照](./history/bun-runtime-experiment.md)。
+Bun 包使用 `runtime/bin/bun`。目标设备的长期播放、插件及部署仍需验收。Bun 插件 Host 的 VM Context 不提供针对恶意插件的安全隔离。
 
 版本号来自 `package.json`（采用 `YYYY.M.D` 日期版本，同日多次发版自动递增为 `YYYY.M.D-1`、`YYYY.M.D-2`），日期与时刻为打包当时的 `YYYYMMDD-HHMMSS`。需要**内容**可重复构建时可以通过 `ATOM_BUILD_DATE=YYYYMMDD` 固定日期；需要连文件名也复现时再设置 `ATOM_BUILD_TIME=HHMMSS`。`runtime.json` 只记录可读的 `buildDate`（日期），因此仅固定 `ATOM_BUILD_DATE` 即可复现出相同字节的产物。
 
@@ -192,11 +192,11 @@ DIRETTA_SDK_ROOT=/path/to/DirettaHostSDK_148 \
   pnpm package:core:debian11 --with-diretta --diretta-variant=v3
 ```
 
-`v2`、`v3`、`v4`、`zen4` 对应 SDK 的 x86-64 库变体——变体决定产物**能不能在目标 CPU 上跑**，不只是快慢，详见 [CPU 变体](./cpu-variants.md)。构建时只读挂载 SDK，不把 SDK 文件放入产物。脚本会检查 native addon 的 glibc 版本、Diretta 能力位和产物启动。验收通过后，归档重命名为
+`v2`、`v3`、`v4`、`zen4` 对应 SDK 的 x86-64 库变体——变体决定产物**能不能在目标 CPU 上跑**，不只是快慢，详见 [构建矩阵](./multiarch-build.md#构建矩阵)。构建时只读挂载 SDK，不把 SDK 文件放入产物。脚本会检查 native addon 的 glibc 版本、Diretta 能力位和产物启动。验收通过后，归档重命名为
 `out/*-debian11-without-diretta.tar.gz` 和 `out/*-debian11-with-diretta-<variant>.tar.gz`。
 Diretta SDK 148 的 ACQUA 库在旧 glibc 上所需的整数解析符号由本仓库兼容层提供。
 
-容器本身（Dockerfile + 容器内构建脚本 + 缓存卷说明）在 [`docker/atom-debian11/`](https://github.com/bnqzzdf/splayer-atom/blob/dev/docker/atom-debian11/README.md)。
+构建容器定义位于 [`docker/atom-debian11/`](https://github.com/bnqzzdf/splayer-atom/tree/dev/docker/atom-debian11)。驱动默认使用 host 网络，并用 Docker 卷缓存依赖和编译结果。需要 bridge 网络时设置 `ATOM_DEBIAN11_NETWORK=default`。
 
 ## Artifact smoke
 

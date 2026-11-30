@@ -1,6 +1,6 @@
 # SPlayer Atom Core 部署与升级
 
-> 最后更新：2026-11-12
+> 最后更新：2026-11-30
 
 本文描述当前 Core 技术产物在 Linux x86-64 / aarch64 上的 system-runtime 与 bundled-runtime 部署形态。
 
@@ -88,8 +88,7 @@ cd /opt/splayer-atom-core
 `pnpm package:core:bun`（Bun system）、
 `pnpm package:core:bun:bundled`（Bun bundled）。
 这些命令全部调用同一个 `build-core-system.ts`；支持
-`--runtime=node|bun` 与 `--bundle-runtime` 参数。Bun Flavor 的验证条件及限制见
-[Runtime Flavor 对照](./history/bun-runtime-experiment.md)。
+`--runtime=node|bun` 与 `--bundle-runtime` 参数。Bun 的适用范围见[构建与打包](./build-and-packaging.md#core-package)。
 
 ### 普通 ALSA Core 的 systemd
 

@@ -35,6 +35,4 @@ package-lock.json
 
 .pnpm-store/
 
-docs/manual/fonts/
-docs/manual/.build-preview.pdf
 __pycache__/

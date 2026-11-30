@@ -1,6 +1,6 @@
 # Diretta Core troubleshooting
 
-> Last updated: 2026-11-11
+> Last updated: 2026-11-30
 
 This page only describes the Diretta Source Direct path of the current production Atom Core: Node Core owns business logic and source materialization, `audio-engine.node` calls the strict Direct runtime of `audio-engine-core`, and `diretta-sys` is the only Diretta Host SDK FFI. The old Pure Rust Axum Headless, the regular `f32` Diretta output backend, and the old push FFI are all retired.
 
@@ -20,7 +20,7 @@ Source Direct must preserve the source sample rate, channels, effective PCM bits
 
 ## SDK and build
 
-The production Diretta build provides the SDK through `DIRETTA_SDK_ROOT`. The Core build script explicitly enables the Cargo `diretta` feature when that variable is present; without the SDK, `diretta-sys` does not enter the dependency graph. The SDK release gate is managed by the production build/release scripts and `docs/build-flavors.md`.
+The production Diretta build provides the SDK through `DIRETTA_SDK_ROOT`. The Core build script explicitly enables the Cargo `diretta` feature when that variable is present; without the SDK, `diretta-sys` does not enter the dependency graph. The SDK release gate is managed by the production build/release scripts and [Build and Packaging](../build-and-packaging.md#diretta).
 
 Do not restore the `atom_diretta` crate-local cfg, do not guess an SDK under the user's home in `build.rs`, and do not restore a second C++ bridge.
 
