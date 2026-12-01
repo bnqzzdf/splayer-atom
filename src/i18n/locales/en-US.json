@@ -94,9 +94,16 @@
     "name": "Track Info",
     "overview": "Overview",
     "editions": "Editions",
-    "loadingEditions": "Loading editions…",
-    "loadError": "Could not load editions",
-    "emptyEditions": "No editions available"
+    "provider": "Info provider",
+    "loading": "Loading track information…",
+    "loadError": "Could not load track information",
+    "emptyEditions": "No editions available",
+    "emptyOverview": "This provider has no track information"
+  },
+  "playerTheme": {
+    "name": "Playback Themes",
+    "default": "Follow player settings",
+    "actions": "Player plugin actions"
   },
   "equalizer": {
     "title": "Equalizer",

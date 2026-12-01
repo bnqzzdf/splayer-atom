@@ -9,6 +9,7 @@ import type {
   HostRequestOptions,
   HostRequestResult,
   PluginAction,
+  PluginRegistration,
   RegisterArgs,
   SandboxIn,
   SandboxOut,
@@ -72,6 +73,7 @@ interface PluginContextRecord {
   playerEventHandlers: Map<string, ((data: unknown) => void)[]>;
   settingChangeHandlers: Map<string, ((value: unknown) => void)[]>;
   registeredSources: Record<string, SourceCapability>;
+  registration: PluginRegistration;
   inflight: Map<string, AbortController>;
   hostCallWaiters: Map<string, { resolve: (v: unknown) => void; reject: (err: Error) => void }>;
   userSettingsCache: Record<string, unknown>;
@@ -160,7 +162,7 @@ const buildSplayer = (record: PluginContextRecord, spec: LoadSpec): HostApi => (
       record.registeredSources = { ...record.registeredSources, ...args.sources };
       send({ kind: "sourcesUpdate", pluginId: record.pluginId, sources: record.registeredSources });
     }
-    if (args.events || args.controls !== undefined || args.settings || args.menus) {
+    if (args.events || args.controls !== undefined || args.settings || args.menus || args.playbackThemes) {
       if (Array.isArray(args.settings)) {
         for (const item of args.settings) {
           if (!(item.key in record.userSettingsCache)) {
@@ -168,14 +170,15 @@ const buildSplayer = (record: PluginContextRecord, spec: LoadSpec): HostApi => (
           }
         }
       }
-      send({
-        kind: "registered",
-        pluginId: record.pluginId,
-        events: Array.isArray(args.events) ? args.events : [],
-        controls: Boolean(args.controls),
-        settings: Array.isArray(args.settings) ? args.settings : [],
-        menus: Array.isArray(args.menus) ? args.menus : [],
-      });
+      record.registration = {
+        ...record.registration,
+        ...(Array.isArray(args.events) ? { events: args.events } : {}),
+        ...(args.controls !== undefined ? { controls: Boolean(args.controls) } : {}),
+        ...(Array.isArray(args.settings) ? { settings: args.settings } : {}),
+        ...(Array.isArray(args.menus) ? { menus: args.menus } : {}),
+        ...(Array.isArray(args.playbackThemes) ? { playbackThemes: args.playbackThemes } : {}),
+      };
+      send({ kind: "registered", pluginId: record.pluginId, ...record.registration });
     }
   },
 
@@ -357,6 +360,7 @@ const loadPluginIntoContext = (spec: LoadSpec): void => {
     playerEventHandlers: new Map(),
     settingChangeHandlers: new Map(),
     registeredSources: {},
+    registration: { events: [], controls: false, settings: [], menus: [] },
     inflight: new Map(),
     hostCallWaiters: new Map(),
     userSettingsCache: spec.userSettings ?? {},

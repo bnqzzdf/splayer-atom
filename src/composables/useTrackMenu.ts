@@ -1,5 +1,6 @@
 import type { Ref } from "vue";
 import type { PlaybackContext, Track } from "@shared/types/player";
+import type { PluginMenuLocation } from "@shared/types/plugin";
 import type { QualityLevel } from "@/utils/quality";
 import type { CollectionType } from "@/types/collection";
 import type { DropdownMenuItem } from "@/components/ui/SDropdownMenu.vue";
@@ -57,6 +58,21 @@ export const useTrackMenu = (
   const isCloudView = options.collectionType === "cloud";
   const showPlay = !options.hidePlayActions;
   const canRemove = options.canRemove !== false;
+
+  const pluginActionsAt = (location: PluginMenuLocation): ControlAction[] => {
+    const source = track.value?.source;
+    if (!source) return [];
+    return plugins.menuContributions.flatMap((group) => {
+      const children = group.menus
+        .filter((menu) => (menu.locations ?? ["trackMenu"]).includes(location) &&
+          (!menu.sources || menu.sources.includes(source)))
+        .map((menu) => action({ id: `plugin:${group.pluginId}:${menu.id}`, label: menu.label }));
+      return children.length ? [action({
+        id: `plugin:${group.pluginId}`, label: group.pluginName, icon: markRaw(IconPuzzle), children,
+      })] : [];
+    });
+  };
+  const nowPlayingItems = computed(() => controlActionsToMenuItems(pluginActionsAt("nowPlaying")));
 
   const actions = computed<ControlAction[]>(() => {
     const source = track.value?.source;
@@ -179,23 +195,7 @@ export const useTrackMenu = (
       }),
     ];
 
-    const pluginGroups: ControlAction[] = [];
-    for (const group of plugins.menuContributions) {
-      const children = group.menus
-        .filter((menu) => !menu.sources || menu.sources.includes(source ?? ""))
-        .map((menu) => action({ id: `plugin:${group.pluginId}:${menu.id}`, label: menu.label }));
-      if (!children.length) continue;
-      pluginGroups.push(
-        action({
-          id: `plugin:${group.pluginId}`,
-          label: group.pluginName,
-          icon: markRaw(IconPuzzle),
-          separator: pluginGroups.length === 0,
-          children,
-        }),
-      );
-    }
-    return [...base, ...pluginGroups];
+    return [...base, ...pluginActionsAt("trackMenu").map((group, index) => ({ ...group, separator: index === 0 }))];
   });
 
   const items = computed<DropdownMenuItem[]>(() => controlActionsToMenuItems(actions.value));
@@ -221,7 +221,7 @@ export const useTrackMenu = (
     }
   };
 
-  const handleSelect = async (key: string): Promise<void> => {
+  const handleSelect = async (key: string, pluginLocation: PluginMenuLocation = "trackMenu"): Promise<void> => {
     const current = track.value;
     if (!current) return;
     if (key.startsWith("download:")) {
@@ -238,6 +238,7 @@ export const useTrackMenu = (
           pluginId: rest.slice(0, sep),
           menuId: rest.slice(sep + 1),
           track: toRaw(current),
+          location: pluginLocation,
         });
         if (!res?.ok) {
           if (res?.error) toast.error(res.error);
@@ -304,5 +305,5 @@ export const useTrackMenu = (
     }
   };
 
-  return { actions, items, handleSelect, openContainingFolder };
+  return { actions, items, nowPlayingItems, handleSelect, openContainingFolder };
 };

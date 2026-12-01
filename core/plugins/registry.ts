@@ -6,6 +6,7 @@ import { runtimeEnvironment } from "@main/atom/runtime/environment";
 import { writeFileSync as atomicWriteSync } from "atomically";
 import type {
   PlaybackEventKind,
+  PlaybackTheme,
   PluginInfo,
   PluginManifest,
   PluginMenuItem,
@@ -23,6 +24,7 @@ import { loadScript } from "./loader";
 import { dispatchHostCall } from "./host";
 import { pluginStorageDrop } from "./storage";
 import { fetchScript } from "./net";
+import { menuLocations, sanitizePlaybackThemes } from "./presentation";
 
 const pluginsRoot = (): string => pluginsDir;
 const scriptsDir = (): string => path.join(pluginsRoot(), "scripts");
@@ -85,6 +87,7 @@ interface PluginRuntime {
   controls: boolean;
   settings: PluginSettingItem[];
   menus: PluginMenuItem[];
+  playbackThemes?: PlaybackTheme[];
   pending: Map<
     string,
     {
@@ -290,6 +293,7 @@ class PluginRegistry extends EventEmitter {
     rt.controls = false;
     rt.settings = [];
     rt.menus = [];
+    rt.playbackThemes = undefined;
 
     if (rt.enabled) await this.start(rt).catch(() => {});
     else this.setStatus(rt, { state: "disabled" });
@@ -372,6 +376,7 @@ class PluginRegistry extends EventEmitter {
           controls: rt.controls,
           settings: rt.settings,
           menus: rt.menus,
+          playbackThemes: rt.playbackThemes,
         });
       },
       onResult: (requestId, ok, data, error) => {
@@ -409,11 +414,19 @@ class PluginRegistry extends EventEmitter {
             controls: rt.controls,
             settings: rt.settings,
             menus: rt.menus,
+            playbackThemes: rt.playbackThemes,
           });
         }
       },
-      onRegistered: ({ events, controls, settings, menus: declaredMenus }) => {
-        const menus = rt.manifest.grant.includes("ui") ? declaredMenus : [];
+      onRegistered: ({ events, controls, settings, menus: declaredMenus, playbackThemes }) => {
+        const canContributeUi = rt.manifest.grant.includes("ui");
+        const menus = canContributeUi
+          ? declaredMenus.filter((item) => item && typeof item.id === "string" && typeof item.label === "string")
+            .map((item) => ({ id: item.id, label: item.label,
+              sources: Array.isArray(item.sources) ? item.sources.filter((source) => typeof source === "string") : undefined,
+              locations: menuLocations(item, rt.manifest.apiLevel),
+            }))
+          : [];
         if (declaredMenus.length && !menus.length) {
           coreLog.warn(`[plugin:${id}] 声明了菜单但缺少 "ui" 权限，已忽略`);
         }
@@ -421,10 +434,14 @@ class PluginRegistry extends EventEmitter {
         rt.controls = controls;
         rt.settings = settings;
         rt.menus = menus;
+        if (playbackThemes !== undefined && canContributeUi && rt.manifest.apiLevel >= 4) {
+          rt.playbackThemes = sanitizePlaybackThemes(playbackThemes);
+        }
+        const contributions = { events, controls, settings, menus, playbackThemes: rt.playbackThemes };
         if (rt.status.state === "ready") {
-          this.setStatus(rt, { ...rt.status, events, controls, settings, menus });
+          this.setStatus(rt, { ...rt.status, ...contributions });
         } else {
-          this.setStatus(rt, { state: "ready", sources: {}, events, controls, settings, menus });
+          this.setStatus(rt, { state: "ready", sources: {}, ...contributions });
         }
       },
       onFatal: (error) => {

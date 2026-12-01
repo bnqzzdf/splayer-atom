@@ -94,9 +94,16 @@
     "name": "曲目资料",
     "overview": "概览",
     "editions": "发行版本",
-    "loadingEditions": "正在加载发行版本…",
-    "loadError": "暂时无法加载发行版本",
-    "emptyEditions": "暂无发行版本"
+    "provider": "资料来源",
+    "loading": "正在加载资料…",
+    "loadError": "暂时无法加载资料",
+    "emptyEditions": "暂无发行版本",
+    "emptyOverview": "这个来源暂无曲目资料"
+  },
+  "playerTheme": {
+    "name": "播放主题",
+    "default": "跟随播放器设置",
+    "actions": "播放器插件动作"
   },
   "equalizer": {
     "title": "均衡器",

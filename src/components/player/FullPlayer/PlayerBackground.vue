@@ -4,10 +4,15 @@ import { useMediaStore } from "@/stores/media";
 import { useStatusStore } from "@/stores/status";
 import DEFAULT_COVER from "@/assets/images/song.jpg";
 import BackgroundRender from "./BackgroundRender.vue";
+import type { PlaybackTheme } from "@shared/types/plugin";
+
+const props = defineProps<{ theme?: PlaybackTheme }>();
 
 const media = useMediaStore();
 const settings = useSettingsStore();
 const status = useStatusStore();
+const visibility = useDocumentVisibility();
+const themeGradient = computed(() => props.theme && `linear-gradient(135deg, ${props.theme.background[0]}, ${props.theme.background[1]})`);
 
 const bgType = computed(() => settings.player.playerBgType as string);
 
@@ -51,9 +56,9 @@ let preloadImg: HTMLImageElement | null = null;
 let switchToken = 0;
 
 watch(
-  [() => media.track?.cover || media.track?.coverOriginal, () => status.isPlayerExpanded],
-  ([newCover, expanded]) => {
-    if (!expanded) return;
+  [() => media.track?.cover || media.track?.coverOriginal, () => status.isPlayerExpanded, () => props.theme],
+  ([newCover, expanded, theme]) => {
+    if (!expanded || theme) return;
     const token = ++switchToken;
 
     if (preloadImg) {
@@ -101,11 +106,18 @@ onBeforeUnmount(() => {
 
 <template>
 
-  <div class="absolute inset-0 overflow-hidden -z-1 bg-solid-wrap">
+  <div
+    v-if="theme"
+    class="absolute inset-0 -z-1"
+    :class="{ 'theme-drift': theme.motion === 'drift' }"
+    :style="{ backgroundImage: themeGradient, animationPlayState: visibility === 'visible' && bgPlaying ? 'running' : 'paused' }"
+    aria-hidden="true"
+  />
+  <div v-else class="absolute inset-0 overflow-hidden -z-1 bg-solid-wrap">
     <div class="color bg-cover-base" />
   </div>
 
-  <Transition v-if="bgType === 'blur'" name="bg-fade">
+  <Transition v-if="!theme && bgType === 'blur'" name="bg-fade">
     <div v-if="bgReady" class="absolute inset-0 overflow-hidden -z-1 bg-blur-wrap">
       <img
         v-for="(layer, index) in blurLayers"
@@ -118,7 +130,7 @@ onBeforeUnmount(() => {
     </div>
   </Transition>
 
-  <Transition v-else-if="bgType === 'animation'" name="bg-fade">
+  <Transition v-else-if="!theme && bgType === 'animation'" name="bg-fade">
     <div v-if="bgReady" class="absolute inset-0 overflow-hidden -z-1">
       <BackgroundRender
         :album="media.track?.cover || DEFAULT_COVER"
@@ -133,6 +145,20 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.theme-drift {
+  background-size: 180% 180%;
+  animation: theme-drift 18s ease-in-out infinite alternate;
+}
+
+@keyframes theme-drift {
+  from { background-position: 0% 0%; }
+  to { background-position: 100% 100%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .theme-drift { animation: none; }
+}
+
 .bg-solid-wrap {
   background-color: rgb(20, 20, 28);
 }

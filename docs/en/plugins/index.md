@@ -1,6 +1,6 @@
 # Plugin Overview and Architecture
 
-> Last updated: 2026-11-30
+> Last updated: 2026-12-02
 
 SPlayer Atom Core runs third-party JavaScript plugins in isolated sandboxes. A plugin interacts with Core only through the injected global `splayer` object.
 
@@ -97,7 +97,7 @@ Metadata is declared in a leading JSDoc block:
 | `@homepage`    |          | Homepage URL                                                                   |
 | `@grant`       |          | Comma-separated `network`, `control`, and `ui` permissions                     |
 | `@type`        |          | `source` (default) or `control`; explicit declaration recommended              |
-| `@apiLevel`    |          | Required host API level; current level is `3`                                  |
+| `@apiLevel`    |          | Required host API level. The current level is `4` |
 | `@updateUrl`   |          | Update script URL                                                              |
 | `@changelog`   |          | Release notes                                                                  |
 
@@ -111,7 +111,7 @@ Native SPlayer plugins should explicitly declare `@name`, `@version`, and `@id`.
 | ---------- | --------------------- | ----------------- |
 | `network`  | `splayer.request`     | HTTP requests     |
 | `control`  | `splayer.player.*`    | Control playback  |
-| `ui`       | `register({ menus })` | Add UI menu items |
+| `ui`       | `register({ menus, playbackThemes })` | Register menu actions and playback themes |
 
 - Source plugins receive `network` automatically.
 - Control plugins must declare each sensitive capability through `@grant`.
@@ -126,8 +126,9 @@ Capabilities accumulate: a higher level includes all lower levels.
 | `1`   | Source registration, `musicUrl`, `musicSearch`, `musicLyric`, `musicPic`, and common APIs                                         |
 | `2`   | Reverse playback control, settings, `onSettingChange`, menus, and `menuClick`; `events` is compatibility-only in the current Core |
 | `3`   | `musicComment`; the host searches for a candidate before requesting comments                                                      |
+| `4`   | Standalone `trackInfo`, `nowPlaying` menu actions, and declarative playback themes |
 
-The current host level is **3**. A plugin requiring a newer level is rejected with `PLUGIN_API_LEVEL_MISMATCH`. Declare the lowest level actually used. Control plugins require at least level 2; comment plugins require level 3.
+The current host level is **4**. Clients can read `pluginApiLevel` from `GET /api/info`. A plugin requiring a newer level is rejected with `PLUGIN_API_LEVEL_MISMATCH`. Declare the lowest level actually used. Control plugins require at least level 2. Comment plugins require at least level 3.
 
 ## Sandbox environment
 

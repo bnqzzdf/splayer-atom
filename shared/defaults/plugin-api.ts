@@ -1,6 +1,6 @@
 import type { PluginsConfig } from "../types/plugin";
 
-export const HOST_API_LEVEL = 3;
+export const HOST_API_LEVEL = 4;
 
 export const ACTION_TIMEOUTS = {
   musicUrl: 20_000,
@@ -9,6 +9,7 @@ export const ACTION_TIMEOUTS = {
   musicLyric: 15_000,
   musicPic: 15_000,
   musicComment: 15_000,
+  trackInfo: 10_000,
 } as const;
 
 export const REQUEST_MAX_TIMEOUT = 60_000;

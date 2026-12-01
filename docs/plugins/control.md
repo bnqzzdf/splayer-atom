@@ -1,6 +1,6 @@
 # 控制插件
 
-> 最后更新：2026-09-28
+> 最后更新：2026-12-02
 
 控制插件（`@type control`）不提供音源。当前 Atom Core 支持它们做三类事情：
 
@@ -151,6 +151,14 @@ splayer.on("menuClick", async ({ menuId, track }) => {
 | `copyText` | 写入剪贴板                 |
 
 菜单处理器运行在插件沙箱中，没有 DOM，也不能创建自定义窗口。
+
+## 全屏播放器扩展
+
+声明 `@apiLevel 4` 和 `@grant ui` 后，可以把菜单动作注册到 `locations: ["nowPlaying"]`，或同时注册到 `trackMenu` 和 `nowPlaying`。省略 `locations` 时使用歌曲菜单。全屏播放器的插件菜单会按插件分组，用户点击后调用 `menuClick`，请求中包含触发位置 `location`。
+
+`register({ playbackThemes })` 可以声明播放主题。每个主题有稳定 `id`、`label` 和两个 `#RRGGBB` 渐变色组成的 `background`。可选 `foreground` 为 `light` 或 `dark`，`coverShape` 为 `rounded`、`square` 或 `circle`，`motion` 为 `still` 或 `drift`。宿主检查文字与背景的对比度，用户从全屏播放器的布局菜单选择主题。选择保存在当前浏览器。
+
+完整示例 [Listening Room](https://github.com/bnqzzdf/splayer-atom/blob/dev/examples/plugins/listening-room.js) 提供两套主题和一个复制曲目署名的动作。
 
 ## 更新
 

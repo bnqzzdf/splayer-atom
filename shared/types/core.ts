@@ -34,6 +34,7 @@ export interface CoreInfo {
   direttaSdkRelease?: number | null;
   direttaCpuVariant?: string | null;
   protocol: CoreProtocolInfo;
+  pluginApiLevel?: number;
   capabilities: CoreCapabilities;
 }
 

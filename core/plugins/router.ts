@@ -16,10 +16,12 @@ import type {
   PluginInvokeMenuArgs,
   PluginResolveUrlArgs,
 } from "@shared/types/plugin";
+import type { PluginTrackInfoQuery, TrackInfoResult } from "@shared/types/trackInfo";
 import { ACTION_TIMEOUTS, PluginErrorCodes } from "@shared/defaults/plugin-api";
 import { pluginRegistry, type PluginRuntime } from "./registry";
 import { pluginHost } from "./host-process";
 import { pluginLog } from "@main/utils/logger";
+import { menuLocations, readTrackInfoContext, sanitizeTrackInfoResult } from "./presentation";
 
 let reqSeq = 0;
 const nextRequestId = (): string => `r${Date.now().toString(36)}-${++reqSeq}`;
@@ -95,8 +97,32 @@ export const invokeMenu = async (args: PluginInvokeMenuArgs): Promise<MenuClickR
       code: PluginErrorCodes.NOT_READY,
     });
   }
-  const params: MenuClickReq = { menuId: args.menuId, track: args.track };
+  const item = rt.menus.find((menu) => menu.id === args.menuId);
+  if (!rt.enabled || !item || !rt.manifest.grant.includes("ui") ||
+      !menuLocations(item, rt.manifest.apiLevel).includes(args.location ?? "trackMenu") ||
+      (Array.isArray(item.sources) && !item.sources.includes(args.track.source))) {
+    throw Object.assign(new Error("plugin menu unavailable"), { code: PluginErrorCodes.ACTION_UNSUPPORTED });
+  }
+  const params: MenuClickReq = { menuId: args.menuId, track: args.track, location: args.location };
   return await callOn<MenuClickRes>(rt, "menuClick", params, ACTION_TIMEOUTS.menuClick);
+};
+
+export const getPluginTrackInfo = async (args: PluginTrackInfoQuery): Promise<TrackInfoResult> => {
+  const rt = pluginRegistry.getRuntime(args.pluginId);
+  if (!rt?.enabled || rt.status.state !== "ready" || rt.manifest.apiLevel < 4) return { status: "unavailable" };
+  const source = Object.hasOwn(rt.status.sources, args.source) ? rt.status.sources[args.source] : undefined;
+  if (!Array.isArray(source?.actions) || !source.actions.includes("trackInfo") ||
+      (args.section !== "overview" && (!Array.isArray(source.trackInfoSections) || !source.trackInfoSections.includes("editions")))) return { status: "unavailable" };
+  const track = readTrackInfoContext(args.track);
+  if (!track) return { status: "unavailable" };
+  try {
+    return sanitizeTrackInfoResult(await callOn(rt, "trackInfo", {
+      source: args.source, section: args.section, track,
+    }, ACTION_TIMEOUTS.trackInfo));
+  } catch (error) {
+    pluginLog.warn("trackInfo failed", args.pluginId, args.source, error instanceof Error ? error.message : String(error));
+    return { status: "unavailable" };
+  }
 };
 
 export const callMusicSearch = (rt: PluginRuntime, req: MusicSearchReq): Promise<MusicSearchRes> =>

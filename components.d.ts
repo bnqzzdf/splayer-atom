@@ -262,6 +262,7 @@ declare module 'vue' {
     TagEditorDialog: typeof import('./src/components/modals/TagEditorDialog.vue')['default']
     Toolbar: typeof import('./src/components/player/Toolbar.vue')['default']
     TrackInfo: typeof import('./src/components/player/TrackInfo.vue')['default']
+    TrackInfoDialog: typeof import('./src/components/player/FullPlayer/TrackInfoDialog.vue')['default']
     UiZoomDialog: typeof import('./src/components/modals/UiZoomDialog.vue')['default']
   }
 }

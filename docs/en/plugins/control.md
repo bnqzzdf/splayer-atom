@@ -1,6 +1,6 @@
 # Control Plugins
 
-> Last updated: 2026-09-28
+> Last updated: 2026-12-02
 
 A control plugin (`@type control`) does not provide audio sources. The current Atom Core supports three practical capabilities:
 
@@ -151,6 +151,14 @@ splayer.on("menuClick", async ({ menuId, track }) => {
 | `copyText` | Copy text to the clipboard   |
 
 Menu handlers run in the plugin sandbox, with no DOM and no custom-window capability.
+
+## Full-player extensions
+
+With `@apiLevel 4` and `@grant ui`, add `locations: ["nowPlaying"]` to a menu item to place it in the full player's plugin menu. Set both `trackMenu` and `nowPlaying` to use both surfaces. Omit `locations` for the track menu. The same `menuClick` handler receives the optional `location` of the action.
+
+Use `register({ playbackThemes })` to offer playback themes. A theme has a stable `id`, a `label`, and two `#RRGGBB` colors in `background`. Optional fields are `foreground` (`light` or `dark`), `coverShape` (`rounded`, `square`, or `circle`), and `motion` (`still` or `drift`). The host checks foreground contrast. Users pick a theme from the full player's layout menu and the browser remembers their choice.
+
+See the [Listening Room example](https://github.com/bnqzzdf/splayer-atom/blob/dev/examples/plugins/listening-room.js) for two themes and a track-credit action.
 
 ## Updates
 

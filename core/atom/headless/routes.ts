@@ -3,6 +3,8 @@ import { readFile } from "node:fs/promises";
 import { Hono, type Context } from "hono";
 import { isManagedProviderPlatform } from "@shared/types/apis";
 import type { MusicCommentQuery } from "@shared/types/comment";
+import type { PluginTrackInfoQuery } from "@shared/types/trackInfo";
+import { getPluginTrackInfo } from "@main/plugins/router";
 import type { PersonalFmOptions } from "@shared/types/personalFm";
 import type { DownloadRequest } from "@shared/types/download";
 import type { Platform } from "@shared/types/platform";
@@ -288,10 +290,19 @@ export const buildHeadlessRoutes = (): Hono => {
   });
   api.post("/plugins/invoke-menu", async (c) => {
     const body = (await c.req.json().catch(() => null)) as PluginInvokeMenuArgs | null;
-    if (!body || typeof body.pluginId !== "string" || typeof body.menuId !== "string") {
+    if (!body || typeof body.pluginId !== "string" || typeof body.menuId !== "string" || !body.track ||
+        (body.location !== undefined && body.location !== "trackMenu" && body.location !== "nowPlaying")) {
       return c.json({ ok: false, error: "plugin_menu_args_invalid" }, 400);
     }
     return c.json(await invokePluginMenu(body));
+  });
+  api.post("/plugins/track-info", async (c) => {
+    const body = (await c.req.json().catch(() => null)) as PluginTrackInfoQuery | null;
+    if (!body || typeof body.pluginId !== "string" || typeof body.source !== "string" || !body.track ||
+        (body.section !== "overview" && body.section !== "editions")) {
+      return c.json({ status: "unavailable" }, 400);
+    }
+    return c.json(await getPluginTrackInfo(body));
   });
   api.post("/plugins/match-lyric", async (c) => {
     const body = (await c.req.json().catch(() => null)) as PluginMatchLyricArgs | null;

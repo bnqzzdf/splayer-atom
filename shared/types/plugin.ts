@@ -2,9 +2,10 @@
 import type { LyricLine } from "./lyrics";
 import type { Track } from "./player";
 import type { CommentTab, MusicCommentItem } from "./comment";
+import type { TrackInfoRequest, TrackInfoResult, TrackInfoSection } from "./trackInfo";
 
 export type PluginAction =
-  "musicUrl" | "menuClick" | "musicSearch" | "musicLyric" | "musicPic" | "musicComment";
+  "musicUrl" | "menuClick" | "musicSearch" | "musicLyric" | "musicPic" | "musicComment" | "trackInfo";
 
 export type PluginQuality = "hi-res" | "lossless" | "hq" | "sq" | "lq";
 
@@ -41,6 +42,18 @@ export interface PluginMenuItem {
   id: string;
   label: string;
   sources?: string[];
+  locations?: PluginMenuLocation[];
+}
+
+export type PluginMenuLocation = "trackMenu" | "nowPlaying";
+
+export interface PlaybackTheme {
+  id: string;
+  label: string;
+  background: [string, string];
+  foreground?: "light" | "dark";
+  coverShape?: "rounded" | "square" | "circle";
+  motion?: "still" | "drift";
 }
 
 export interface PluginRegistration {
@@ -48,6 +61,7 @@ export interface PluginRegistration {
   controls: boolean;
   settings: PluginSettingItem[];
   menus: PluginMenuItem[];
+  playbackThemes?: PlaybackTheme[];
 }
 
 export interface RegisterArgs {
@@ -56,6 +70,7 @@ export interface RegisterArgs {
   controls?: boolean;
   settings?: PluginSettingItem[];
   menus?: PluginMenuItem[];
+  playbackThemes?: PlaybackTheme[];
 }
 
 export interface PluginPlayerApi {
@@ -91,6 +106,7 @@ export interface SourceCapability {
   name: string;
   actions: PluginAction[];
   qualities?: PluginQuality[];
+  trackInfoSections?: TrackInfoSection[];
 }
 
 export type PluginStatus =
@@ -103,6 +119,7 @@ export type PluginStatus =
       controls?: boolean;
       settings?: PluginSettingItem[];
       menus?: PluginMenuItem[];
+      playbackThemes?: PlaybackTheme[];
     }
   | { state: "error"; error: { code: string; message: string } }
   | { state: "disabled" };
@@ -146,6 +163,7 @@ export interface MusicUrlRes {
 export interface MenuClickReq {
   menuId: string;
   track: Track;
+  location?: PluginMenuLocation;
 }
 export interface MenuClickRes {
   toast?: string;
@@ -211,6 +229,7 @@ export interface ActionIO {
   musicLyric: { req: MusicLyricReq; res: MusicLyricRes };
   musicPic: { req: MusicPicReq; res: MusicPicRes };
   musicComment: { req: MusicCommentReq; res: MusicCommentRes };
+  trackInfo: { req: TrackInfoRequest; res: TrackInfoResult };
 }
 
 export interface HostRequestOptions {
@@ -355,6 +374,7 @@ export interface PluginInvokeMenuArgs {
   pluginId: string;
   menuId: string;
   track: Track;
+  location?: PluginMenuLocation;
 }
 export interface PluginInvokeMenuResult {
   ok: boolean;

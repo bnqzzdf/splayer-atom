@@ -1,6 +1,6 @@
 # 插件总览与架构
 
-> 最后更新：2026-11-30
+> 最后更新：2026-12-02
 
 SPlayer Atom Core 内置插件系统，允许用第三方 JavaScript 扩展音源与控制能力。每个插件都运行在**独立隔离沙箱**中，通过 Core 注入的全局对象 `splayer` 与播放域交互。
 
@@ -109,7 +109,7 @@ Atom 不维护插件市场。插件作者可以把脚本放在自己的 GitHub�
 | `@homepage`    |      | 主页 URL                                                                                                                     |
 | `@grant`       |      | 控制插件声明权限：`network`（联网）/ `control`（控制播放器）/ `ui`（扩展界面，如菜单项），逗号分隔；音源插件自动获 `network` |
 | `@type`        |      | `source`（音源，默认）或 `control`（控制）；**建议显式声明**，决定插件类型与权限默认                                         |
-| `@apiLevel`    |      | 声明兼容的 [API 级别与变更记录](#api-级别与变更记录)，当前宿主为 `3`；具体能力所需级别以该表为准                             |
+| `@apiLevel`    |      | 声明兼容的 [API 级别与变更记录](#api-级别与变更记录)，当前宿主为 `4` |
 | `@updateUrl`   |      | 更新检查地址，详见 [插件更新](./update.md)                                                                                   |
 | `@changelog`   |      | 更新说明，详见 [插件更新](./update.md)                                                                                       |
 
@@ -125,7 +125,7 @@ Atom 不维护插件市场。插件作者可以把脚本放在自己的 GitHub�
 | --------- | --------------------- | ---------------------- |
 | `network` | `splayer.request`     | 发起网络请求           |
 | `control` | `splayer.player.*`    | 反向控制播放器         |
-| `ui`      | `register({ menus })` | 向歌曲菜单等界面添加项 |
+| `ui`      | `register({ menus, playbackThemes })` | 注册菜单动作和播放主题 |
 
 - **音源插件**（`@type source`，含缺省）**自动获得 `network`**，无需声明——联网解析 URL 是其本职。
 - **控制插件**（`@type control`）要联网（如把当前曲目/歌词推给外部服务）必须声明 `@grant network`；要反向控制播放器必须声明 `@grant control`；要向歌曲菜单添加菜单项必须声明 `@grant ui`（详见 [控制插件 · 菜单扩展](./control.md#菜单扩展)）。
@@ -140,8 +140,9 @@ Atom 不维护插件市场。插件作者可以把脚本放在自己的 GitHub�
 | `1`  | 基础音源能力：`register({ sources })`、`musicUrl` 处理器；元数据兜底处理器：`musicSearch` / `musicLyric` / `musicPic`；通用 API：`request` / `storage` / `log` / `getSetting` / `utils`                              | 播放地址、歌词、封面插件声明 `@apiLevel 1` 即可 |
 | `2`  | 控制能力：`register({ controls, settings })`、`splayer.player` 反向控制、`onSettingChange`；界面能力：`register({ menus })`、`menuClick` 处理器（需 `@grant ui`）。`events` 字段保留兼容，但当前 Core 不下发播放事件 | 控制插件或菜单扩展声明 `@apiLevel 2`            |
 | `3`  | 评论能力：`musicComment` 处理器。宿主先用 `musicSearch` 匹配曲目，再向声明了 `musicComment` 的源请求热门 / 最新评论                                                                                                  | 评论插件能力声明 `@apiLevel 3`                  |
+| `4`  | 独立曲目资料 `trackInfo`、全屏播放器动作 `nowPlaying` 和声明式播放主题 | 使用这些能力时声明 `@apiLevel 4` |
 
-当前宿主级别为 **3**。规则：
+当前宿主级别为 **4**。客户端也可通过 `GET /api/info` 的 `pluginApiLevel` 查询。规则：
 
 - 声明值**必须 ≤ 当前宿主级别**，否则拒绝加载并报 `PLUGIN_API_LEVEL_MISMATCH`（需等应用升级）；
 - 声明你实际用到的**最低**级别即可——只做播放地址 / 歌词 / 封面写 `1`，用到任何控制能力写 `2`，用到评论能力写 `3`；

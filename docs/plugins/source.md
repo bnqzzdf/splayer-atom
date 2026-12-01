@@ -1,6 +1,6 @@
 # 音源插件
 
-> 最后更新：2026-09-28
+> 最后更新：2026-12-02
 
 音源插件（`@type source`）为歌曲提供可播放的 URL。当播放器要播放一首在线歌曲、但拿不到官方地址时，会调用音源插件，由插件返回真实播放地址。
 
@@ -394,6 +394,30 @@ splayer.on("musicComment", async ({ musicInfo, type, page, limit }) => {
 - 多个音源插件可**同时启用**，互不排斥——即便支持同一平台。
 - 当多个已启用插件支持同一平台时，播放器按插件在注册表中的顺序（即安装/加载顺序）依次尝试第一个就绪的插件；它失败（抛错或返回空地址）再尝试下一个。
 - 由用户自定义的优先级排序（`plugins.priority.*`）目前**尚未实现**：注册表里有对应的读取逻辑，但没有任何调用者，也没有 HTTP 路由或前端入口可以设置它。
+
+## 曲目资料
+
+API level 4 的音源插件可以注册独立的曲目资料来源。全屏播放器在概览至少有一条资料时显示入口。存在多个来源时，资料面板允许在已启用的提供者之间切换。
+
+```js
+splayer.register({
+  sources: {
+    facts: { name: "发行档案", actions: ["trackInfo"], trackInfoSections: ["overview", "editions"] },
+  },
+});
+
+splayer.on("trackInfo", async ({ source, section, track }) => {
+  if (source !== "facts" || section !== "overview") return { status: "empty" };
+  return { status: "ok", entries: [{ id: "title", title: track.title }] };
+});
+```
+
+省略 `trackInfoSections` 时提供「概览」。发行版本在首次打开该标签时请求。插件收到曲名、艺术家名称、专辑、毫秒时长 `durationMs`、曲目来源和可选的平台歌曲 ID。本地文件路径和流媒体服务器 ID 属于宿主数据。
+
+- `status: "ok"` 携带 `entries`。条目包含 `id`、`title`，可附带纯文本 `text`、`facts: [{ label, value }]`、`thumbnail`、`images` 和 `links: [{ label, url }]`。图片和链接使用 HTTPS。
+- `status: "empty"` 表示当前曲目暂无资料，`status: "unavailable"` 表示暂时无法取得资料。宿主会验证条目并限制最多 50 条，每次回调最多 10 秒。
+
+完整示例见 [Track Facts](https://github.com/bnqzzdf/splayer-atom/blob/dev/examples/plugins/track-facts.js)。该示例提供曲目速览，以及有来源链接的《Abbey Road》发行资料。
 
 ## 更新支持
 

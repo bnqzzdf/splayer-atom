@@ -6,6 +6,7 @@ import type { CoreCapabilities, CoreInfo } from "@shared/types/core";
 import type { ManagedProviderPlatform } from "../../../shared/types/apis";
 import { runtimeEnvironment } from "./environment";
 import { CORE_NODE_RANGE, CORE_NODE_REFERENCE } from "./nodeRuntime";
+import { HOST_API_LEVEL } from "@shared/defaults/plugin-api";
 
 interface NativeBuildMetadata {
   diretta?: boolean;
@@ -97,6 +98,7 @@ export const getCoreInfo = (): CoreInfo => {
         ? (release.direttaCpuVariant ?? nativeBuild.direttaCpuVariant ?? null)
         : null,
     protocol: { version: CORE_PROTOCOL_VERSION },
+    pluginApiLevel: HOST_API_LEVEL,
     capabilities: getCoreCapabilities(),
   };
 };

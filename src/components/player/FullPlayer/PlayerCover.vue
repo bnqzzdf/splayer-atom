@@ -2,8 +2,9 @@
 import { useMediaStore } from "@/stores/media";
 import { useStatusStore } from "@/stores/status";
 import { playerClient } from "@/core/playerClient";
+import type { PlaybackTheme } from "@shared/types/plugin";
 
-withDefaults(defineProps<{ fullscreen?: boolean; fadeDown?: boolean }>(), { fullscreen: false });
+withDefaults(defineProps<{ fullscreen?: boolean; fadeDown?: boolean; shape?: PlaybackTheme["coverShape"] }>(), { fullscreen: false });
 
 const media = useMediaStore();
 const status = useStatusStore();
@@ -38,7 +39,8 @@ watchEffect(async () => {
             fadeDown && 'player-cover-fade-down',
           ]
         : [
-            'w-full aspect-square rounded-[32px] overflow-hidden shrink-0',
+            'w-full aspect-square overflow-hidden shrink-0',
+            shape === 'square' ? 'rounded-none' : shape === 'circle' ? 'rounded-full' : 'rounded-[32px]',
             'shadow-[0_0_20px_10px_rgba(0,0,0,0.1)]',
             'transition-transform duration-500 ease-[cubic-bezier(0.34,1.56,0.64,1)]',
             isPlaying ? 'scale-100' : 'scale-90',

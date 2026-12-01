@@ -2,6 +2,7 @@
 import { useStatusStore } from "@/stores/status";
 import { useMediaStore } from "@/stores/media";
 import { useSettingsStore } from "@/stores/settings";
+import { usePluginsStore } from "@/stores/plugins";
 import { usePlaybackTime } from "@/composables/usePlaybackTime";
 import { getCurrentTime } from "@/services/playback";
 import type { QualityLevel } from "@/utils/quality";
@@ -25,10 +26,12 @@ import IconFavorite from "~icons/material-symbols/favorite-rounded";
 import IconFavoriteOutline from "~icons/material-symbols/favorite-outline-rounded";
 import IconLucideListPlus from "~icons/lucide/list-plus";
 import IconLucideDownload from "~icons/lucide/download";
+import IconLucidePuzzle from "~icons/lucide/puzzle";
 
 const status = useStatusStore();
 const media = useMediaStore();
 const settings = useSettingsStore();
+const plugins = usePluginsStore();
 const fav = useFavorite();
 const { enqueue: enqueueDownload } = useDownload();
 const { t } = useI18n();
@@ -211,12 +214,16 @@ const {
   openPicker,
 } = usePlaylistPicker();
 
-const { openContainingFolder: openDisplayTrackContainingFolderAction } = useTrackMenu(
+const { openContainingFolder: openDisplayTrackContainingFolderAction, nowPlayingItems, handleSelect } = useTrackMenu(
   displayTrack,
   {
     hidePlayActions: true,
   },
 );
+
+const selectPluginAction = (key: string): void => {
+  void handleSelect(key, "nowPlaying");
+};
 
 const openDisplayTrackContainingFolder = async (): Promise<void> => {
   if (await openDisplayTrackContainingFolderAction()) collapse();
@@ -233,6 +240,15 @@ const lyricToggleActive = computed(
     (!fullscreenCover.value || compactPlayer.value),
 );
 
+const themeKey = useStorage("atom-full-player-theme", "");
+const playbackTheme = computed(() => plugins.playbackThemes.find(({ key }) => key === themeKey.value));
+const playbackThemeItems = computed(() => [
+  { key: "theme:default", label: `${playbackTheme.value ? "" : "✓ "}${t("playerTheme.default")}` },
+  ...plugins.playbackThemes.map((theme) => ({
+    key: `theme:${theme.key}`,
+    label: `${theme.key === themeKey.value ? "✓ " : ""}${theme.label} · ${theme.pluginName}`,
+  })),
+]);
 const playerLayoutItems = computed(() => [
   {
     key: "classic",
@@ -242,11 +258,18 @@ const playerLayoutItems = computed(() => [
     key: "fullCover",
     label: `${settings.player.layout === "fullCover" ? "✓ " : ""}${t("settings.playerLayout.fullCover")}`,
   },
+  ...(plugins.playbackThemes.length ? [{
+    key: "themes", label: t("playerTheme.name"), separator: true, children: playbackThemeItems.value,
+  }] : []),
 ]);
 
 const selectPlayerLayout = (key: string): void => {
   if (key === "classic" || key === "fullCover") {
     settings.player.layout = key;
+  }
+  if (key === "theme:default") themeKey.value = "";
+  else if (key.startsWith("theme:") && plugins.playbackThemes.some((theme) => theme.key === key.slice(6))) {
+    themeKey.value = key.slice(6);
   }
 };
 
@@ -284,13 +307,18 @@ const showComments = (): void => {
         v-if="isPlayerExpanded"
         class="fixed inset-0 z-200 overflow-hidden text-cover pointer-events-auto"
         :class="immersive ? 'cursor-none [&_*]:!cursor-none' : ''"
-        style="--lp-color: rgb(var(--s-cover))"
+        :style="{
+          '--lp-color': 'rgb(var(--s-cover))',
+          '--s-cover': playbackTheme && !fullscreenCover
+            ? playbackTheme.foreground === 'dark' ? '18 21 25' : '250 250 251'
+            : undefined,
+        }"
         @mouseenter="onPlayerMouseEnter"
         @mouseleave="onPlayerMouseLeave"
         @pointerdown.passive="wake"
       >
 
-        <PlayerBackground />
+        <PlayerBackground :theme="playbackTheme" />
 
         <div
           v-if="fullscreenCover"
@@ -368,6 +396,13 @@ const showComments = (): void => {
             </SDropdownMenu>
           </div>
           <div class="app-no-drag flex items-center gap-2">
+            <SDropdownMenu v-if="nowPlayingItems.length" :items="nowPlayingItems" cover side="bottom" align="end" @select="selectPluginAction">
+              <template #trigger>
+                <SButton type="cover" variant="ghost" circle :size="40" :aria-label="t('playerTheme.actions')" :title="t('playerTheme.actions')">
+                  <template #icon><IconLucidePuzzle /></template>
+                </SButton>
+              </template>
+            </SDropdownMenu>
             <SButton type="cover" variant="ghost" circle :size="40" @click="toggleFullscreen">
               <template #icon>
                 <IconLucideMinimize v-if="isFullscreen" />
@@ -418,6 +453,7 @@ const showComments = (): void => {
                   class="flex flex-col items-center w-full min-w-0 max-w-full"
                 >
                   <PlayerCover
+                    :shape="playbackTheme?.coverShape"
                     class="max-w-[min(260px,55vw)] max-h-[35vh] aspect-square"
                     :class="hasLyric ? 'cursor-pointer' : ''"
                     @click="hasLyric && (showLyric = true)"
@@ -437,7 +473,7 @@ const showComments = (): void => {
             <div v-else class="relative w-[clamp(200px,85%,50vh)] -translate-y-[11vh]">
               <Transition name="scale-switch" mode="out-in">
                 <div :key="displayTrack?.id">
-                  <PlayerCover />
+                  <PlayerCover :shape="playbackTheme?.coverShape" />
                   <div class="absolute top-full left-0 w-full pt-6">
                     <PlayerData
                       align="left"

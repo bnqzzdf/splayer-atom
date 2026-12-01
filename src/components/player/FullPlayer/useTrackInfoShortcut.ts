@@ -1,31 +1,24 @@
 import type { ComputedRef, Ref } from "vue";
 import type { Track } from "@shared/types/player";
-import type { MusicCommentItem } from "@shared/types/comment";
-import {
-  commentsClient,
-  LINER_NOTES_PLUGIN_ID,
-  LINER_NOTES_SOURCE,
-  LINER_NOTES_SOURCE_ID,
-} from "@/core/commentsClient";
+import type { TrackInfoEntry } from "@shared/types/trackInfo";
+import { trackInfoClient, type TrackInfoProvider } from "@/core/trackInfoClient";
 import { usePluginsStore } from "@/stores/plugins";
 
 export interface TrackInfoRequest {
   track: Track;
-  overview: MusicCommentItem[];
+  providers: TrackInfoProvider[];
+  provider: TrackInfoProvider;
+  overview: TrackInfoEntry[];
 }
 
 export const useTrackInfoShortcut = (track: ComputedRef<Track | null>, open: Ref<boolean>) => {
   const plugins = usePluginsStore();
   const trackInfoOpen = ref(false);
   const trackInfoRequest = shallowRef<TrackInfoRequest>();
-  const pluginHash = computed(
-    () =>
-      plugins.list.find(({ manifest, enabled, status }) => {
-        if (manifest.id !== LINER_NOTES_PLUGIN_ID || !enabled || status.state !== "ready")
-          return false;
-        const actions = status.sources[LINER_NOTES_SOURCE]?.actions;
-        return actions?.includes("musicSearch") && actions.includes("musicComment");
-      })?.manifest.hash,
+  const providerKey = computed(() =>
+    JSON.stringify(
+      plugins.trackInfoProviders.map(({ id, revision, editions }) => [id, revision, editions]),
+    ),
   );
   const trackKey = computed(() => {
     const current = track.value;
@@ -44,36 +37,40 @@ export const useTrackInfoShortcut = (track: ComputedRef<Track | null>, open: Ref
   });
   const loaded = shallowRef<{
     trackKey: string;
-    pluginHash: string;
-    overview: MusicCommentItem[];
+    providerKey: string;
+    provider: TrackInfoProvider;
+    overview: TrackInfoEntry[];
   }>();
   const trackInfoReady = computed(
     () =>
       !!loaded.value &&
       loaded.value.trackKey === trackKey.value &&
-      loaded.value.pluginHash === pluginHash.value,
+      loaded.value.providerKey === providerKey.value,
   );
 
   watch(
-    [trackKey, pluginHash, open],
-    async ([key, hash, expanded], _, onCleanup) => {
+    [trackKey, providerKey, open],
+    async ([key, providers, expanded], _, onCleanup) => {
       if (trackInfoReady.value) return;
       loaded.value = undefined;
       const currentTrack = track.value;
-      if (!expanded || !key || hash === undefined || !currentTrack) return;
+      if (!expanded || !key || !currentTrack) return;
       let current = true;
       onCleanup(() => {
         current = false;
       });
-      const result = await commentsClient.get({
-        sourceId: LINER_NOTES_SOURCE_ID,
-        track: toRaw(currentTrack),
-        type: "hot",
-        page: 1,
-        limit: 20,
-      });
-      if (current && result.ok && result.data.list.length > 0) {
-        loaded.value = { trackKey: key, pluginHash: hash, overview: result.data.list };
+      for (const provider of plugins.trackInfoProviders) {
+        const result = await trackInfoClient.get(provider, toRaw(currentTrack), "overview");
+        if (!current) return;
+        if (result.status === "ok" && result.entries.length) {
+          loaded.value = {
+            trackKey: key,
+            providerKey: providers,
+            provider,
+            overview: result.entries,
+          };
+          return;
+        }
       }
     },
     { immediate: true },
@@ -81,7 +78,12 @@ export const useTrackInfoShortcut = (track: ComputedRef<Track | null>, open: Ref
 
   const openTrackInfo = (): void => {
     if (!trackInfoReady.value || !loaded.value || !track.value) return;
-    trackInfoRequest.value = { track: toRaw(track.value), overview: loaded.value.overview };
+    trackInfoRequest.value = {
+      track: toRaw(track.value),
+      providers: plugins.trackInfoProviders,
+      provider: loaded.value.provider,
+      overview: loaded.value.overview,
+    };
     trackInfoOpen.value = true;
   };
 

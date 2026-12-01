@@ -14,6 +14,7 @@ export interface SSelectProps {
   placeholder?: string;
   round?: boolean;
   cover?: boolean;
+  ariaLabel?: string;
 }
 
 const props = withDefaults(defineProps<SSelectProps>(), {
@@ -51,6 +52,7 @@ const handleChange = (val: string) => {
     @update:model-value="handleChange"
   >
     <SelectTrigger
+      :aria-label="ariaLabel"
       class="group flex w-full items-center justify-between gap-2 h-8.5 px-3 text-sm border border-solid cursor-pointer outline-none focus-visible:outline-none transition-[border-color,box-shadow,opacity] duration-250 disabled:opacity-50 disabled:cursor-not-allowed overflow-hidden"
       :class="[round ? 'rounded-full' : 'rounded-lg', triggerColorClass]"
     >

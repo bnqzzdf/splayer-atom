@@ -1,6 +1,6 @@
 # Source Plugins
 
-> Last updated: 2026-10-03
+> Last updated: 2026-12-02
 
 A source plugin (`@type source`) provides playable URLs when the built-in provider cannot return one: when the player wants to play an online track but cannot obtain the official address, it calls a source plugin, which returns the real playback URL.
 
@@ -377,6 +377,16 @@ splayer.on("musicComment", async ({ musicInfo, type, page, limit }) => {
 - Multiple source plugins can be **enabled at the same time** for one platform; they do not exclude each other.
 - When several enabled plugins support the same platform, the player tries the first ready plugin in registry order (that is, installation / load order); if it fails (throws or returns an empty URL), the next one is tried.
 - User-configurable priority ordering (`plugins.priority.*`) is **not implemented yet**: the registry has the lookup but no caller, and neither an HTTP route nor a UI entry can set it.
+
+## Track information
+
+API level 4 source plugins can register providers for the standalone track information panel. Declare `actions: ["trackInfo"]` on a named source. You can also declare `trackInfoSections: ["overview", "editions"]`. Overview is available by default, and editions load on demand after the user opens the tab.
+
+The `trackInfo` handler receives `{ source, section, track }`. The track contains its title, artist names, optional album, `durationMs`, source and optional public platform ID. The host keeps local paths and streaming server IDs private.
+
+Return `{ status: "ok", entries }` with up to 50 entries. Each entry has a stable `id` and `title`, and may include plain `text`, `facts: [{ label, value }]`, a `thumbnail`, `images`, and `links: [{ label, url }]`. Images and links use HTTPS. Return `{ status: "empty" }` for a track with no result or `{ status: "unavailable" }` for a temporary failure. The host limits each call to 10 seconds.
+
+The information shortcut appears once a provider returns overview entries. The panel includes a provider selector when multiple providers are enabled. See the [Track Facts example](https://github.com/bnqzzdf/splayer-atom/blob/dev/examples/plugins/track-facts.js).
 
 ## Updates
 

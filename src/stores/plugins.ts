@@ -1,5 +1,6 @@
 import type { PluginInfo } from "@shared/types/plugin";
 import { pluginClient } from "@/core/pluginClient";
+import { getTrackInfoProviders } from "@/core/trackInfoClient";
 
 export const usePluginsStore = defineStore("plugins", () => {
   const list = shallowRef<PluginInfo[]>([]);
@@ -26,6 +27,16 @@ export const usePluginsStore = defineStore("plugins", () => {
         menus: info.status.state === "ready" ? (info.status.menus ?? []) : [],
       })),
   );
+
+  const trackInfoProviders = computed(() => getTrackInfoProviders(list.value));
+
+  const playbackThemes = computed(() => list.value.flatMap(({ enabled, manifest, status }) =>
+    enabled && status.state === "ready"
+      ? (status.playbackThemes ?? []).map((theme) => ({
+          ...theme, key: JSON.stringify([manifest.id, theme.id]), pluginName: manifest.name,
+        }))
+      : [],
+  ));
 
   const load = async (): Promise<void> => {
     list.value = await pluginClient.list();
@@ -108,6 +119,8 @@ export const usePluginsStore = defineStore("plugins", () => {
     sourcePlugins,
     controlPlugins,
     menuContributions,
+    trackInfoProviders,
+    playbackThemes,
     load,
     installFromUrl,
     uninstall,
