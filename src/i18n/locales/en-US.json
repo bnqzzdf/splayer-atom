@@ -88,15 +88,15 @@
     "noSource": "No comment source available",
     "refresh": "Refresh",
     "location": "From {location}",
-    "page": "Page {page} / {total}",
-    "trackInfo": {
-      "name": "Track Info",
-      "title": "Track info for \"{name}\"",
-      "hot": "Overview",
-      "new": "Editions",
-      "loading": "Loading track info…",
-      "empty": "No track info available"
-    }
+    "page": "Page {page} / {total}"
+  },
+  "trackInfo": {
+    "name": "Track Info",
+    "overview": "Overview",
+    "editions": "Editions",
+    "loadingEditions": "Loading editions…",
+    "loadError": "Could not load editions",
+    "emptyEditions": "No editions available"
   },
   "equalizer": {
     "title": "Equalizer",

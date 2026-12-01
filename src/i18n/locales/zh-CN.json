@@ -88,15 +88,15 @@
     "noSource": "没有可用的评论来源",
     "refresh": "刷新",
     "location": "来自{location}",
-    "page": "第 {page} / {total} 页",
-    "trackInfo": {
-      "name": "曲目资料",
-      "title": "「{name}」的曲目资料",
-      "hot": "资料概览",
-      "new": "发行版本",
-      "loading": "正在加载曲目资料…",
-      "empty": "暂无曲目资料"
-    }
+    "page": "第 {page} / {total} 页"
+  },
+  "trackInfo": {
+    "name": "曲目资料",
+    "overview": "概览",
+    "editions": "发行版本",
+    "loadingEditions": "正在加载发行版本…",
+    "loadError": "暂时无法加载发行版本",
+    "emptyEditions": "暂无发行版本"
   },
   "equalizer": {
     "title": "均衡器",

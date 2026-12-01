@@ -34,14 +34,11 @@ const sourceOptions = computed(() =>
   sources.value.map((source) => ({ value: source.id, label: source.name })),
 );
 const selectedSource = computed(() => sources.value.find((source) => source.id === sourceId.value));
-const labels = computed(() =>
-  sourceId.value === LINER_NOTES_SOURCE_ID ? "comments.trackInfo" : "comments",
-);
 const supportedTabs = computed<CommentTab[]>(() => selectedSource.value?.tabs ?? ["hot", "new"]);
 const tabs = computed(() =>
   supportedTabs.value.map((key) => ({
     key,
-    label: `${t(`${labels.value}.${key}`)} (${pages[key].total})`,
+    label: `${t(`comments.${key}`)} (${pages[key].total})`,
   })),
 );
 
@@ -61,19 +58,19 @@ const resetPages = (): void => {
 };
 
 const loadPage = async (type: "hot" | "new", pageNo = 1): Promise<void> => {
-  const request = status.commentsRequest;
-  if (!request || !sourceId.value) return;
+  const track = status.commentsTrack;
+  if (!track || !sourceId.value) return;
   const token = requestTokens[type] + 1;
   requestTokens[type] = token;
   const isCurrent = () =>
-    status.commentsOpen && status.commentsRequest === request && requestTokens[type] === token;
+    status.commentsOpen && status.commentsTrack === track && requestTokens[type] === token;
   const epoch = loadingEpoch;
   loadingCount.value += 1;
   error.value = "";
   try {
     const result = await commentsClient.get({
       sourceId: sourceId.value,
-      track: toRaw(request.track),
+      track: toRaw(track),
       type,
       page: pageNo,
       limit: pages[type].limit,
@@ -109,22 +106,16 @@ const changePage = async (delta: number): Promise<void> => {
 };
 
 watch(
-  () => (status.commentsOpen ? status.commentsRequest : null),
-  async (request, _, onCleanup) => {
+  () => (status.commentsOpen ? status.commentsTrack : null),
+  async (track, _, onCleanup) => {
     loadingEpoch += 1;
     loadingCount.value = 0;
-    if (!request) return;
+    if (!track) return;
 
     resetPages();
     error.value = "";
     sources.value = [];
-    sourceId.value = request.sourceId ?? "";
-    if (request.sourceId) activeTab.value = "hot";
-    const prefetched = request.prefetchedHot;
-    if (prefetched) {
-      pages.hot = prefetched;
-      if (prefetched.nextCursor) pageCursors.hot[2] = prefetched.nextCursor;
-    }
+    sourceId.value = "";
 
     let current = true;
     onCleanup(() => {
@@ -132,21 +123,16 @@ watch(
     });
     loadingCount.value = 1;
     try {
-      const available = await commentsClient.sources();
+      const available = (await commentsClient.sources()).filter(({ id }) => id !== LINER_NOTES_SOURCE_ID);
       if (!current) return;
       sources.value = available;
       sourceId.value =
-        available.find((source) => source.id === request.sourceId)?.id ??
-        available.find((source) => source.platform === request.track.source)?.id ??
+        available.find((source) => source.platform === track.source)?.id ??
         available.find((source) => source.id === lastSourceId)?.id ??
         available[0]?.id ??
         "";
-      if (!request.sourceId) lastSourceId = sourceId.value;
-      if (prefetched && sourceId.value === request.sourceId) {
-        if (supportedTabs.value.includes("new")) await loadPage("new");
-      } else {
-        await refresh();
-      }
+      lastSourceId = sourceId.value;
+      await refresh();
     } catch (err) {
       if (current) toast.error(err instanceof Error ? err.message : String(err));
     } finally {
@@ -173,18 +159,18 @@ watch(activeTab, async (next, prev) => {
   <SDialog
     v-model:open="status.commentsOpen"
     :title="
-      status.commentsRequest
-        ? t(`${labels}.title`, { name: status.commentsRequest.track.title })
-        : t(`${labels}.name`)
+      status.commentsTrack
+        ? t('comments.title', { name: status.commentsTrack.title })
+        : t('comments.name')
     "
     width="min(860px, calc(100vw - 24px))"
     height="min(720px, calc(100dvh - 32px))"
     destroy-on-close
   >
     <div class="flex h-full min-h-0 flex-col gap-3 px-2 sm:px-5 pb-4">
-      <div class="flex shrink-0 flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
+      <div class="flex shrink-0 items-center gap-2 sm:gap-3">
         <div class="min-w-0 flex-1 overflow-x-auto">
-          <STabs v-model="activeTab" :tabs="tabs" type="bar" size="medium" />
+          <STabs v-model="activeTab" :tabs="tabs" type="bar" size="small" />
         </div>
         <div class="flex shrink-0 items-center justify-end gap-2">
           <SButton
@@ -197,7 +183,7 @@ watch(activeTab, async (next, prev) => {
           >
             <template #icon><IconLucideRefreshCw /></template>
           </SButton>
-          <div class="w-28 shrink-0">
+          <div class="w-24 shrink-0 sm:w-28">
             <SSelect
               :model-value="sourceId"
               :options="sourceOptions"
@@ -232,7 +218,7 @@ watch(activeTab, async (next, prev) => {
       >
         <div class="text-center text-on-surface-variant/60">
           <SLoading class="mx-auto mb-4 block text-4xl text-primary/70" />
-          <div class="text-sm">{{ t(`${labels}.loading`) }}</div>
+          <div class="text-sm">{{ t("comments.loading") }}</div>
         </div>
       </div>
       <div
@@ -241,7 +227,7 @@ watch(activeTab, async (next, prev) => {
       >
         <div class="text-center text-on-surface-variant/60">
           <IconLucideMessageCircleOff class="mx-auto mb-4 size-14 opacity-30" />
-          <div class="text-sm">{{ t(`${labels}.empty`) }}</div>
+          <div class="text-sm">{{ t("comments.empty") }}</div>
         </div>
       </div>
       <div v-else ref="listScrollRef" class="min-h-0 flex-1 overflow-y-auto pr-1">

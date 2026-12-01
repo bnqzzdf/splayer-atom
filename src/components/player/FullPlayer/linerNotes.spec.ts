@@ -13,6 +13,7 @@ import { useMediaStore } from "@/stores/media";
 import { usePluginsStore } from "@/stores/plugins";
 import { useStatusStore } from "@/stores/status";
 import PlayerData from "./PlayerData.vue";
+import TrackInfoDialog from "./TrackInfoDialog.vue";
 import { useTrackInfoShortcut } from "./useTrackInfoShortcut";
 
 vi.mock("@/services/lyric/loader", () => ({ watchLyricPreference: vi.fn() }));
@@ -61,7 +62,21 @@ it.each([false, true])(
       ok: true,
       data: {
         list: [
-          { id: type, userName: "MusicBrainz", text: type === "hot" ? "George Martin" : "1969" },
+          {
+            id: type,
+            userName: "MusicBrainz",
+            text: type === "hot" ? "George Martin" : "1969",
+            reply:
+              type === "hot"
+                ? [
+                    {
+                      id: "wiki-link",
+                      userName: "词条来源",
+                      text: "https://zh.wikipedia.org/wiki/Abbey_Road",
+                    },
+                  ]
+                : undefined,
+          },
         ],
         total: 1,
         page: 1,
@@ -79,7 +94,7 @@ it.each([false, true])(
     );
     const wrapper = mount(
       {
-        components: { PlayerData, MusicCommentsDialog },
+        components: { PlayerData, MusicCommentsDialog, TrackInfoDialog },
         setup: () => ({
           simple,
           ...useTrackInfoShortcut(
@@ -88,7 +103,7 @@ it.each([false, true])(
           ),
         }),
         template:
-          '<PlayerData :simple="simple" :track-info-ready="trackInfoReady" @open-track-info="openTrackInfo" /><MusicCommentsDialog />',
+          '<PlayerData :simple="simple" :track-info-ready="trackInfoReady" @open-track-info="openTrackInfo" /><TrackInfoDialog v-model:open="trackInfoOpen" :request="trackInfoRequest" /><MusicCommentsDialog />',
       },
       {
         global: {
@@ -111,7 +126,11 @@ it.each([false, true])(
             SCard: { template: "<div><slot /></div>" },
             SPopover: true,
             SPopselect: true,
-            SSelect: true,
+            SSelect: {
+              props: ["options"],
+              template:
+                "<select><option v-for='item in options' :key='item.value'>{{ item.label }}</option></select>",
+            },
             SLoading: true,
             IconLucideMic: true,
             IconLucideDisc3: true,
@@ -140,17 +159,24 @@ it.each([false, true])(
       expect(shortcut()?.text()).toBe("");
       await shortcut()!.trigger("click");
       await flushPromises();
+      expect(get).toHaveBeenCalledTimes(1);
+      expect(status.commentsOpen).toBe(false);
+      const info = wrapper.get("section");
+      expect(info.get("h2").text()).toBe("曲目资料");
+      expect(info.find("select").exists()).toBe(false);
+      expect(info.text()).toContain("George Martin");
+      expect(info.get("a").text()).toBe("词条来源");
+      expect(info.get("a").attributes("href")).toBe("https://zh.wikipedia.org/wiki/Abbey_Road");
+      const editions = info.findAll("button").find((button) => button.text() === "发行版本");
+      await editions!.trigger("click");
+      await flushPromises();
+      expect(info.text()).toContain("1969");
       expect(get.mock.calls.map(([query]) => [query.sourceId, query.track.id, query.type])).toEqual(
         [
           [LINER_NOTES_SOURCE_ID, track.id, "hot"],
           [LINER_NOTES_SOURCE_ID, track.id, "new"],
         ],
       );
-      expect(wrapper.get("h2").text()).toBe("「Come Together」的曲目资料");
-      expect(wrapper.text()).toContain("George Martin");
-      const editions = wrapper.findAll("button").find((button) => button.text() === "发行版本 (1)");
-      await editions!.trigger("click");
-      expect(wrapper.text()).toContain("1969");
 
       status.showComments({ ...track, id: "2", source: "local" });
       await flushPromises();
@@ -158,8 +184,10 @@ it.each([false, true])(
         sourceId: "builtin:netease",
         track: { id: "2" },
       });
-      expect(wrapper.get("h2").text()).toBe("「Come Together」的评论");
-      expect(wrapper.text()).toContain("热门 (1)");
+      const comments = wrapper.findAll("section")[1]!;
+      expect(comments.get("h2").text()).toBe("「Come Together」的评论");
+      expect(comments.text()).toContain("热门 (1)");
+      expect(comments.get("select").text()).toBe("网易云");
 
       get.mockResolvedValueOnce({ ok: true, data: { list: [], total: 0, page: 1, limit: 20 } });
       media.track = { ...track, id: "3" };

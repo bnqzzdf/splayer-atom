@@ -7,7 +7,6 @@ import type {
   PlayerOutputStatus,
 } from "@shared/types/player";
 import type { Platform } from "@shared/types/platform";
-import type { MusicCommentPage } from "@shared/types/comment";
 import type { ContentScope } from "@/types/collection";
 export type { RepeatMode, ShuffleMode } from "@shared/types/player";
 import * as queue from "./queue";
@@ -35,11 +34,7 @@ export const useStatusStore = defineStore(
     const fullQueueOpen = ref(false);
     const searchOpen = ref(false);
     const commentsOpen = ref(false);
-    const commentsRequest = shallowRef<{
-      track: Track;
-      sourceId?: string;
-      prefetchedHot?: MusicCommentPage;
-    } | null>(null);
+    const commentsTrack = shallowRef<Track | null>(null);
     const showLyric = ref(true);
     const playIndex = ref(-1);
     const repeatMode = ref<RepeatMode>("off");
@@ -74,8 +69,8 @@ export const useStatusStore = defineStore(
     const currentTrack = computed(() => queue.getTrack(playIndex.value));
     const currentPlaybackContext = computed(() => queue.getQueueItem(playIndex.value)?.context);
 
-    const showComments = (track: Track, sourceId?: string, prefetchedHot?: MusicCommentPage): void => {
-      commentsRequest.value = { track, sourceId, prefetchedHot };
+    const showComments = (track: Track): void => {
+      commentsTrack.value = track;
       commentsOpen.value = true;
     };
 
@@ -96,7 +91,7 @@ export const useStatusStore = defineStore(
       fullQueueOpen,
       searchOpen,
       commentsOpen,
-      commentsRequest,
+      commentsTrack,
       showLyric,
       outputDevices,
       selectedOutputDevice,

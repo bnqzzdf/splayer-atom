@@ -15,6 +15,7 @@ import { useTrackMenu } from "@/composables/useTrackMenu";
 import Lyrics from "@/components/player/Lyrics/index.vue";
 import AMLLLyrics from "@/components/player/Lyrics/AMLLLyrics.vue";
 import PlayerTransport from "./PlayerTransport.vue";
+import TrackInfoDialog from "./TrackInfoDialog.vue";
 import { useTrackInfoShortcut } from "./useTrackInfoShortcut";
 import PlaylistPickerDialog from "@/components/modals/PlaylistPickerDialog.vue";
 import { useWindowControls } from "@/composables/useWindowControls";
@@ -44,7 +45,10 @@ const lyricMounted = ref(false);
 const initialLyricTimeMs = ref(0);
 
 const displayTrack = computed(() => media.track ?? status.currentTrack);
-const { trackInfoReady, openTrackInfo } = useTrackInfoShortcut(displayTrack, isPlayerExpanded);
+const { trackInfoReady, openTrackInfo, trackInfoOpen, trackInfoRequest } = useTrackInfoShortcut(
+  displayTrack,
+  isPlayerExpanded,
+);
 const hasLyric = computed(() => media.parsedLyric.length > 0 || media.lyricLoading);
 const hasTrack = computed(() => !!displayTrack.value);
 
@@ -643,6 +647,7 @@ const showComments = (): void => {
               size="large"
               circle
               :disabled="!hasTrack"
+              :aria-label="t('comments.name')"
               @click="showComments"
             >
               <template #icon><IconLucideMessageCircle /></template>
@@ -718,6 +723,7 @@ const showComments = (): void => {
                 size="small"
                 circle
                 :disabled="!hasTrack"
+                :aria-label="t('comments.name')"
                 @click="showComments"
               >
                 <template #icon><IconLucideMessageCircle class="size-4" /></template>
@@ -774,6 +780,7 @@ const showComments = (): void => {
       </div>
     </Transition>
     <PlaylistPickerDialog v-model:open="pickerOpen" :mode="pickerMode" :tracks="pickerTracks" />
+    <TrackInfoDialog v-model:open="trackInfoOpen" :request="trackInfoRequest" />
   </Teleport>
 </template>
 

@@ -270,8 +270,8 @@ const justifyContent = computed(() => {
         size="small"
         circle
         class="shrink-0"
-        :aria-label="t('comments.trackInfo.name')"
-        :title="t('comments.trackInfo.name')"
+        :aria-label="t('trackInfo.name')"
+        :title="t('trackInfo.name')"
         @click.stop="emit('openTrackInfo')"
       >
         <template #icon><IconLucideBookOpen /></template>

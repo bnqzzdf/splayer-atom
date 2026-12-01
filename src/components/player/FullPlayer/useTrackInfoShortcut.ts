@@ -1,6 +1,6 @@
 import type { ComputedRef, Ref } from "vue";
 import type { Track } from "@shared/types/player";
-import type { MusicCommentPage } from "@shared/types/comment";
+import type { MusicCommentItem } from "@shared/types/comment";
 import {
   commentsClient,
   LINER_NOTES_PLUGIN_ID,
@@ -8,11 +8,16 @@ import {
   LINER_NOTES_SOURCE_ID,
 } from "@/core/commentsClient";
 import { usePluginsStore } from "@/stores/plugins";
-import { useStatusStore } from "@/stores/status";
+
+export interface TrackInfoRequest {
+  track: Track;
+  overview: MusicCommentItem[];
+}
 
 export const useTrackInfoShortcut = (track: ComputedRef<Track | null>, open: Ref<boolean>) => {
   const plugins = usePluginsStore();
-  const status = useStatusStore();
+  const trackInfoOpen = ref(false);
+  const trackInfoRequest = shallowRef<TrackInfoRequest>();
   const pluginHash = computed(
     () =>
       plugins.list.find(({ manifest, enabled, status }) => {
@@ -37,7 +42,11 @@ export const useTrackInfoShortcut = (track: ComputedRef<Track | null>, open: Ref
       ])
     );
   });
-  const loaded = shallowRef<{ trackKey: string; pluginHash: string; page: MusicCommentPage }>();
+  const loaded = shallowRef<{
+    trackKey: string;
+    pluginHash: string;
+    overview: MusicCommentItem[];
+  }>();
   const trackInfoReady = computed(
     () =>
       !!loaded.value &&
@@ -64,7 +73,7 @@ export const useTrackInfoShortcut = (track: ComputedRef<Track | null>, open: Ref
         limit: 20,
       });
       if (current && result.ok && result.data.list.length > 0) {
-        loaded.value = { trackKey: key, pluginHash: hash, page: result.data };
+        loaded.value = { trackKey: key, pluginHash: hash, overview: result.data.list };
       }
     },
     { immediate: true },
@@ -72,8 +81,9 @@ export const useTrackInfoShortcut = (track: ComputedRef<Track | null>, open: Ref
 
   const openTrackInfo = (): void => {
     if (!trackInfoReady.value || !loaded.value || !track.value) return;
-    status.showComments(track.value, LINER_NOTES_SOURCE_ID, loaded.value.page);
+    trackInfoRequest.value = { track: toRaw(track.value), overview: loaded.value.overview };
+    trackInfoOpen.value = true;
   };
 
-  return { trackInfoReady, openTrackInfo };
+  return { trackInfoReady, openTrackInfo, trackInfoOpen, trackInfoRequest };
 };
