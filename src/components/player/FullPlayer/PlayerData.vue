@@ -18,6 +18,7 @@ const props = withDefaults(
   defineProps<{
     align?: "center" | "left" | "right";
     simple?: boolean;
+    trackInfoReady?: boolean;
   }>(),
   {
     align: "center",
@@ -28,6 +29,7 @@ const props = withDefaults(
 const media = useMediaStore();
 const status = useStatusStore();
 const settings = useSettingsStore();
+const emit = defineEmits<{ openTrackInfo: [] }>();
 
 const displayTrack = computed(() => media.track ?? status.currentTrack);
 const artists = computed(() => getValidArtists(displayTrack.value?.artists));
@@ -245,15 +247,35 @@ const justifyContent = computed(() => {
       </span>
     </div>
 
-    <div v-if="albumText" class="max-w-full flex items-center gap-1.5 text-[1.2em] text-cover/60">
-      <IconLucideDisc3 class="shrink-0 translate-y-px text-cover/40" />
-      <span
-        class="truncate"
-        :class="isAlbumLinkable ? 'cursor-pointer transition-colors hover:text-cover' : ''"
-        @click="isAlbumLinkable ? ($event.stopPropagation(), goToResource(albumTarget)) : undefined"
+    <div
+      v-if="albumText || trackInfoReady"
+      class="max-w-full flex items-center gap-1.5 text-[1.2em] text-cover/60"
+    >
+      <template v-if="albumText">
+        <IconLucideDisc3 class="shrink-0 translate-y-px text-cover/40" />
+        <span
+          class="truncate"
+          :class="isAlbumLinkable ? 'cursor-pointer transition-colors hover:text-cover' : ''"
+          @click="
+            isAlbumLinkable ? ($event.stopPropagation(), goToResource(albumTarget)) : undefined
+          "
+        >
+          {{ albumText }}
+        </span>
+      </template>
+      <SButton
+        v-if="trackInfoReady"
+        type="cover"
+        variant="ghost"
+        size="small"
+        circle
+        class="shrink-0"
+        :aria-label="t('comments.trackInfo.name')"
+        :title="t('comments.trackInfo.name')"
+        @click.stop="emit('openTrackInfo')"
       >
-        {{ albumText }}
-      </span>
+        <template #icon><IconLucideBookOpen /></template>
+      </SButton>
     </div>
 
     <div

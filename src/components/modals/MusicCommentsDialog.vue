@@ -3,7 +3,7 @@ import type { CommentSource, CommentTab, MusicCommentPage } from "@shared/types/
 import { useStatusStore } from "@/stores/status";
 import { toast } from "@/composables/useToast";
 import { formatDate } from "@/utils/time";
-import { commentsClient } from "@/core/commentsClient";
+import { commentsClient, LINER_NOTES_SOURCE_ID } from "@/core/commentsClient";
 import IconLucideThumbsUp from "~icons/lucide/thumbs-up";
 
 const { t } = useI18n();
@@ -16,7 +16,7 @@ const loadingCount = ref(0);
 const error = ref("");
 const listScrollRef = ref<HTMLElement | null>(null);
 let loadingEpoch = 0;
-let suppressSourceRefresh = false;
+let lastSourceId = "";
 const pages = reactive<Record<"hot" | "new", MusicCommentPage>>({
   hot: { list: [], total: 0, page: 1, limit: 20 },
   new: { list: [], total: 0, page: 1, limit: 20 },
@@ -34,11 +34,14 @@ const sourceOptions = computed(() =>
   sources.value.map((source) => ({ value: source.id, label: source.name })),
 );
 const selectedSource = computed(() => sources.value.find((source) => source.id === sourceId.value));
+const labels = computed(() =>
+  sourceId.value === LINER_NOTES_SOURCE_ID ? "comments.trackInfo" : "comments",
+);
 const supportedTabs = computed<CommentTab[]>(() => selectedSource.value?.tabs ?? ["hot", "new"]);
 const tabs = computed(() =>
   supportedTabs.value.map((key) => ({
     key,
-    label: `${t(`comments.${key}`)} (${pages[key].total})`,
+    label: `${t(`${labels.value}.${key}`)} (${pages[key].total})`,
   })),
 );
 
@@ -47,24 +50,6 @@ const page = computed(() => pages[activeTab.value]);
 const maxPage = computed(() =>
   Math.max(1, Math.ceil(page.value.total / Math.max(1, page.value.limit))),
 );
-
-const makeContextKey = (track: { id: string; extId?: string; source: string }, source: string) =>
-  `${track.source}\n${track.id}\n${track.extId ?? ""}\n${source}`;
-
-const loadSources = async (): Promise<void> => {
-  sources.value = await commentsClient.sources();
-  const track = status.commentsTrack;
-  const preferred = sources.value.find((source) => source.platform === track?.source);
-  const nextSource =
-    preferred?.id ||
-    (sources.value.some((source) => source.id === sourceId.value) ? sourceId.value : "") ||
-    sources.value[0]?.id ||
-    "";
-  suppressSourceRefresh = true;
-  sourceId.value = nextSource;
-  await nextTick();
-  suppressSourceRefresh = false;
-};
 
 const resetPages = (): void => {
   requestTokens.hot += 1;
@@ -76,31 +61,30 @@ const resetPages = (): void => {
 };
 
 const loadPage = async (type: "hot" | "new", pageNo = 1): Promise<void> => {
-  const track = status.commentsTrack;
-  if (!track || !sourceId.value) return;
+  const request = status.commentsRequest;
+  if (!request || !sourceId.value) return;
   const token = requestTokens[type] + 1;
   requestTokens[type] = token;
-  const contextKey = makeContextKey(track, sourceId.value);
+  const isCurrent = () =>
+    status.commentsOpen && status.commentsRequest === request && requestTokens[type] === token;
   const epoch = loadingEpoch;
   loadingCount.value += 1;
   error.value = "";
   try {
     const result = await commentsClient.get({
       sourceId: sourceId.value,
-      track: toRaw(track),
+      track: toRaw(request.track),
       type,
       page: pageNo,
       limit: pages[type].limit,
       cursor: pageCursors[type][pageNo],
     });
     if (!result.ok) throw new Error(result.error);
-    if (!status.commentsOpen || requestTokens[type] !== token) return;
-    const currentTrack = status.commentsTrack;
-    if (!currentTrack || makeContextKey(currentTrack, sourceId.value) !== contextKey) return;
+    if (!isCurrent()) return;
     pages[type] = result.data;
     if (result.data.nextCursor) pageCursors[type][pageNo + 1] = result.data.nextCursor;
   } catch (err) {
-    if (!status.commentsOpen || requestTokens[type] !== token) return;
+    if (!isCurrent()) return;
     error.value = err instanceof Error ? err.message : String(err);
     toast.error(error.value);
   } finally {
@@ -125,24 +109,58 @@ const changePage = async (delta: number): Promise<void> => {
 };
 
 watch(
-  () => status.commentsOpen,
-  async (open) => {
-    if (!open) {
-      loadingEpoch += 1;
-      loadingCount.value = 0;
-      requestTokens.hot += 1;
-      requestTokens.new += 1;
-      return;
+  () => (status.commentsOpen ? status.commentsRequest : null),
+  async (request, _, onCleanup) => {
+    loadingEpoch += 1;
+    loadingCount.value = 0;
+    if (!request) return;
+
+    resetPages();
+    error.value = "";
+    sources.value = [];
+    sourceId.value = request.sourceId ?? "";
+    if (request.sourceId) activeTab.value = "hot";
+    const prefetched = request.prefetchedHot;
+    if (prefetched) {
+      pages.hot = prefetched;
+      if (prefetched.nextCursor) pageCursors.hot[2] = prefetched.nextCursor;
     }
-    await loadSources();
-    await refresh();
+
+    let current = true;
+    onCleanup(() => {
+      current = false;
+    });
+    loadingCount.value = 1;
+    try {
+      const available = await commentsClient.sources();
+      if (!current) return;
+      sources.value = available;
+      sourceId.value =
+        available.find((source) => source.id === request.sourceId)?.id ??
+        available.find((source) => source.platform === request.track.source)?.id ??
+        available.find((source) => source.id === lastSourceId)?.id ??
+        available[0]?.id ??
+        "";
+      if (!request.sourceId) lastSourceId = sourceId.value;
+      if (prefetched && sourceId.value === request.sourceId) {
+        if (supportedTabs.value.includes("new")) await loadPage("new");
+      } else {
+        await refresh();
+      }
+    } catch (err) {
+      if (current) toast.error(err instanceof Error ? err.message : String(err));
+    } finally {
+      if (current) loadingCount.value -= 1;
+    }
   },
 );
 
-watch(sourceId, (next, prev) => {
-  if (suppressSourceRefresh || !status.commentsOpen || !next || next === prev) return;
-  refresh().catch(() => {});
-});
+const selectSource = async (next: string | number | boolean): Promise<void> => {
+  if (typeof next !== "string" || next === sourceId.value) return;
+  sourceId.value = next;
+  lastSourceId = next;
+  await refresh();
+};
 
 watch(activeTab, async (next, prev) => {
   if (!status.commentsOpen || next === prev) return;
@@ -155,9 +173,9 @@ watch(activeTab, async (next, prev) => {
   <SDialog
     v-model:open="status.commentsOpen"
     :title="
-      status.commentsTrack
-        ? t('comments.title', { name: status.commentsTrack.title })
-        : t('comments.name')
+      status.commentsRequest
+        ? t(`${labels}.title`, { name: status.commentsRequest.track.title })
+        : t(`${labels}.name`)
     "
     width="min(860px, calc(100vw - 24px))"
     height="min(720px, calc(100dvh - 32px))"
@@ -174,16 +192,17 @@ watch(activeTab, async (next, prev) => {
           </SButton>
           <div class="w-28 shrink-0">
             <SSelect
-              v-model="sourceId"
+              :model-value="sourceId"
               :options="sourceOptions"
               :disabled="sources.length === 0 || loading"
+              @update:model-value="selectSource"
             />
           </div>
         </div>
       </div>
 
       <div
-        v-if="!sources.length"
+        v-if="!sources.length && !loading"
         class="flex flex-1 items-center justify-center text-on-surface-variant"
       >
         <div class="text-center text-on-surface-variant/60">
@@ -206,7 +225,7 @@ watch(activeTab, async (next, prev) => {
       >
         <div class="text-center text-on-surface-variant/60">
           <SLoading class="mx-auto mb-4 block text-4xl text-primary/70" />
-          <div class="text-sm">{{ t("comments.loading") }}</div>
+          <div class="text-sm">{{ t(`${labels}.loading`) }}</div>
         </div>
       </div>
       <div
@@ -215,7 +234,7 @@ watch(activeTab, async (next, prev) => {
       >
         <div class="text-center text-on-surface-variant/60">
           <IconLucideMessageCircleOff class="mx-auto mb-4 size-14 opacity-30" />
-          <div class="text-sm">{{ t("comments.empty") }}</div>
+          <div class="text-sm">{{ t(`${labels}.empty`) }}</div>
         </div>
       </div>
       <div v-else ref="listScrollRef" class="min-h-0 flex-1 overflow-y-auto pr-1">

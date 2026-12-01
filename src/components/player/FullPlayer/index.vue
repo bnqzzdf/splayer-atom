@@ -15,6 +15,7 @@ import { useTrackMenu } from "@/composables/useTrackMenu";
 import Lyrics from "@/components/player/Lyrics/index.vue";
 import AMLLLyrics from "@/components/player/Lyrics/AMLLLyrics.vue";
 import PlayerTransport from "./PlayerTransport.vue";
+import { useTrackInfoShortcut } from "./useTrackInfoShortcut";
 import PlaylistPickerDialog from "@/components/modals/PlaylistPickerDialog.vue";
 import { useWindowControls } from "@/composables/useWindowControls";
 import * as player from "@/core/player";
@@ -43,6 +44,7 @@ const lyricMounted = ref(false);
 const initialLyricTimeMs = ref(0);
 
 const displayTrack = computed(() => media.track ?? status.currentTrack);
+const { trackInfoReady, openTrackInfo } = useTrackInfoShortcut(displayTrack, isPlayerExpanded);
 const hasLyric = computed(() => media.parsedLyric.length > 0 || media.lyricLoading);
 const hasTrack = computed(() => !!displayTrack.value);
 
@@ -417,7 +419,11 @@ const showComments = (): void => {
                     @click="hasLyric && (showLyric = true)"
                   />
                   <div class="w-full min-w-0 pt-4">
-                    <PlayerData align="center" />
+                    <PlayerData
+                      align="center"
+                      :track-info-ready="trackInfoReady"
+                      @open-track-info="openTrackInfo"
+                    />
                   </div>
                 </div>
               </Transition>
@@ -429,7 +435,11 @@ const showComments = (): void => {
                 <div :key="displayTrack?.id">
                   <PlayerCover />
                   <div class="absolute top-full left-0 w-full pt-6">
-                    <PlayerData align="left" />
+                    <PlayerData
+                      align="left"
+                      :track-info-ready="trackInfoReady"
+                      @open-track-info="openTrackInfo"
+                    />
                   </div>
                 </div>
               </Transition>
@@ -454,7 +464,12 @@ const showComments = (): void => {
               :class="{ invisible: !fullscreenCover }"
               :style="{ fontSize: lyricFontSize }"
             >
-              <PlayerData align="left" simple />
+              <PlayerData
+                align="left"
+                simple
+                :track-info-ready="trackInfoReady"
+                @open-track-info="openTrackInfo"
+              />
             </div>
 
             <div
@@ -591,7 +606,11 @@ const showComments = (): void => {
             class="flex min-h-0 w-full flex-1 flex-col overflow-y-auto"
           >
             <div class="my-auto w-full py-2">
-              <PlayerData simple />
+              <PlayerData
+                simple
+                :track-info-ready="trackInfoReady"
+                @open-track-info="openTrackInfo"
+              />
             </div>
           </div>
 

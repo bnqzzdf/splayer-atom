@@ -81,11 +81,21 @@
   "comments": {
     "name": "歌曲评论",
     "title": "「{name}」的评论",
+    "hot": "热门",
+    "new": "最新",
     "loading": "评论加载中...",
     "empty": "暂无评论",
     "noSource": "没有可用的评论来源",
     "location": "来自{location}",
-    "page": "第 {page} / {total} 页"
+    "page": "第 {page} / {total} 页",
+    "trackInfo": {
+      "name": "曲目资料",
+      "title": "「{name}」的曲目资料",
+      "hot": "资料概览",
+      "new": "发行版本",
+      "loading": "正在加载曲目资料…",
+      "empty": "暂无曲目资料"
+    }
   },
   "equalizer": {
     "title": "均衡器",

@@ -7,6 +7,10 @@ import type {
 import { toServerTrack } from "./controlAssets";
 import { request } from "./controlClient";
 
+export const LINER_NOTES_PLUGIN_ID = "atom.liner-notes";
+export const LINER_NOTES_SOURCE = "liner-notes";
+export const LINER_NOTES_SOURCE_ID = `plugin:${LINER_NOTES_PLUGIN_ID}:${LINER_NOTES_SOURCE}`;
+
 export const commentsClient: CommentsApi = {
   sources: () => request<CommentSource[]>("/comments/sources"),
   get: (args: MusicCommentQuery) =>
