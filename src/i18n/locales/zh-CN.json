@@ -86,6 +86,7 @@
     "loading": "评论加载中...",
     "empty": "暂无评论",
     "noSource": "没有可用的评论来源",
+    "refresh": "刷新",
     "location": "来自{location}",
     "page": "第 {page} / {total} 页",
     "trackInfo": {

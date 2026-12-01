@@ -86,6 +86,7 @@
     "loading": "Loading comments...",
     "empty": "No comments yet",
     "noSource": "No comment source available",
+    "refresh": "Refresh",
     "location": "From {location}",
     "page": "Page {page} / {total}",
     "trackInfo": {

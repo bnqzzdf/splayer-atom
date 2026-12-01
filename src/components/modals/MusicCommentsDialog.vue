@@ -182,12 +182,19 @@ watch(activeTab, async (next, prev) => {
     destroy-on-close
   >
     <div class="flex h-full min-h-0 flex-col gap-3 px-2 sm:px-5 pb-4">
-      <div class="flex shrink-0 flex-wrap items-center gap-2 sm:gap-3">
-        <div class="min-w-0 flex-1">
+      <div class="flex shrink-0 flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
+        <div class="min-w-0 flex-1 overflow-x-auto">
           <STabs v-model="activeTab" :tabs="tabs" type="bar" size="medium" />
         </div>
-        <div class="flex items-center gap-2 shrink-0">
-          <SButton variant="ghost" circle size="small" :loading="loading" @click="refresh">
+        <div class="flex shrink-0 items-center justify-end gap-2">
+          <SButton
+            variant="ghost"
+            circle
+            size="small"
+            :aria-label="t('comments.refresh')"
+            :loading="loading"
+            @click="refresh"
+          >
             <template #icon><IconLucideRefreshCw /></template>
           </SButton>
           <div class="w-28 shrink-0">

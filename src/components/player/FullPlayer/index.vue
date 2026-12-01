@@ -691,7 +691,7 @@ const showComments = (): void => {
             class="items-center w-full pt-1 border-t border-t-solid border-t-cover/10"
             :class="[
               compactPlayer ? 'flex' : 'flex md:hidden',
-              portraitFullscreenCover
+              portraitPhone
                 ? 'flex-wrap justify-center gap-x-3 gap-y-1'
                 : 'justify-between',
             ]"
