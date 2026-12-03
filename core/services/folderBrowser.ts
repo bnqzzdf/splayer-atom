@@ -1559,7 +1559,7 @@ const folderDirectoryArtworkPath = async (physical: PhysicalEntry[]): Promise<st
   return null;
 };
 
-const folderCanonicalCoverPath = (physical: PhysicalEntry[]): string | null => {
+const folderCanonicalCoverPath = async (physical: PhysicalEntry[]): Promise<string | null> => {
   const mediaPaths = physical
     .filter((item) => {
       if (item.type !== "file") return false;
@@ -1568,29 +1568,27 @@ const folderCanonicalCoverPath = (physical: PhysicalEntry[]): string | null => {
     })
     .map((item) => item.path);
   if (mediaPaths.length === 0) return null;
-  const covers = getTracksByPhysicalPaths(mediaPaths)
-    .map((track) => track.cover)
-    .filter((cover): cover is string => !!cover);
-  if (covers.length === 0) return null;
-  const first = covers[0]!;
-  return covers.every((cover) => cover === first) ? first : null;
-};
-
-export const resolveFolderDirectoryArtworkPath = async (input: string): Promise<string | null> => {
-  const resolved = resolveFolderPath(input);
-  const directory = resolved.path;
-  const stat = await fs.stat(directory);
-  if (!stat.isDirectory()) throw new Error("FOLDER_DIRECTORY_NOT_FOUND");
-  const realRoot = await assertResolvedRealPath(resolved);
-
-  const physical = await listPhysicalEntries(directory, realRoot);
-  const artwork = await folderDirectoryArtworkPath(physical);
-  if (artwork) return artwork;
-
-  const canonicalCover = folderCanonicalCoverPath(physical);
+  const covers = new Set(
+    getTracksByPhysicalPaths(mediaPaths)
+      .map((track) => track.cover)
+      .filter((cover): cover is string => !!cover),
+  );
+  const [canonicalCover, ...otherCovers] = covers;
   if (!canonicalCover) return null;
   const cachedCoverPath = fromCacheUrl(canonicalCover);
   if (!cachedCoverPath) return null;
+  if (otherCovers.length > 0) {
+    try {
+      const first = await fs.readFile(cachedCoverPath);
+      for (const cover of otherCovers) {
+        const candidate = fromCacheUrl(cover);
+        if (!candidate || !first.equals(await fs.readFile(candidate))) return null;
+      }
+      return cachedCoverPath;
+    } catch {
+      return null;
+    }
+  }
   try {
     return (await fs.stat(cachedCoverPath)).isFile() ? cachedCoverPath : null;
   } catch {
@@ -1604,6 +1602,17 @@ export const resolveFolderDirectoryArtworkPath = async (input: string): Promise<
       return null;
     }
   }
+};
+
+export const resolveFolderDirectoryArtworkPath = async (input: string): Promise<string | null> => {
+  const resolved = resolveFolderPath(input);
+  const directory = resolved.path;
+  const stat = await fs.stat(directory);
+  if (!stat.isDirectory()) throw new Error("FOLDER_DIRECTORY_NOT_FOUND");
+  const realRoot = await assertResolvedRealPath(resolved);
+
+  const physical = await listPhysicalEntries(directory, realRoot);
+  return (await folderDirectoryArtworkPath(physical)) ?? folderCanonicalCoverPath(physical);
 };
 
 export const makeFolderDirectoryThumbnail = async (input: string): Promise<Buffer | null> => {

@@ -1969,28 +1969,15 @@ onBeforeUnmount(() => {
                   <span v-if="fileExtension(item.entry.name)">
                     · {{ fileExtension(item.entry.name) }}
                   </span>
-                  · {{ formatFileSize(item.entry.size) }}
                   <span v-if="currentSort === 'mtime'" class="lg:hidden">
                     · {{ formatFolderMtime(item.entry.mtime) }}
                   </span>
                 </template>
-                <template v-else-if="item.entry.kind === 'cue' || item.entry.kind === 'sacd'">
-                  <span v-if="fileExtension(item.entry.name)">
-                    {{ fileExtension(item.entry.name) }} ·
+                <template v-else-if="item.entry.kind !== 'directory'">
+                  {{ fileExtension(item.entry.name) }}
+                  <span v-if="item.entry.kind !== 'material' && item.entry.trackCount">
+                    · {{ t("common.totalSongs", { count: item.entry.trackCount }) }}
                   </span>
-                  <span v-if="item.entry.trackCount">
-                    {{ t("common.totalSongs", { count: item.entry.trackCount }) }} ·
-                  </span>
-                  {{ formatFileSize(item.entry.size) }}
-                  <span v-if="currentSort === 'mtime'" class="lg:hidden">
-                    · {{ formatFolderMtime(item.entry.mtime) }}
-                  </span>
-                </template>
-                <template v-else-if="item.entry.kind === 'material'">
-                  <span v-if="fileExtension(item.entry.name)">
-                    {{ fileExtension(item.entry.name) }} ·
-                  </span>
-                  {{ formatFileSize(item.entry.size) }}
                   <span v-if="currentSort === 'mtime'" class="lg:hidden">
                     · {{ formatFolderMtime(item.entry.mtime) }}
                   </span>
@@ -2036,6 +2023,12 @@ onBeforeUnmount(() => {
                 </SButton>
               </template>
             </SDropdownMenu>
+            <div
+              v-if="item.entry.kind !== 'directory'"
+              class="shrink-0 whitespace-nowrap text-right text-xs tabular-nums text-on-surface-variant/55"
+            >
+              {{ formatFileSize(item.entry.size) }}
+            </div>
           </div>
         </template>
 

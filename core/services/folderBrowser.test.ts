@@ -89,8 +89,10 @@ test("Folder Browser browses live media/materials without a completed scan", asy
   const canonicalArtworkTrack = path.join(canonicalArtworkDir, "01.flac");
   const cacheDir = path.join(dataDir, "cache");
   const cachedCanonicalCover = path.join(cacheDir, "covers", "canonical.jpg");
+  const cachedMatchingCover = path.join(cacheDir, "covers", "matching.jpg");
   mkdirSync(path.dirname(cachedCanonicalCover), { recursive: true });
   writeFileSync(cachedCanonicalCover, "cached-cover");
+  writeFileSync(cachedMatchingCover, "cached-cover");
   const ordering02 = path.join(ordering, "02.flac");
   const ordering10 = path.join(ordering, "10.flac");
   const orderingCd1Track = path.join(orderingCd1, "01.flac");
@@ -273,6 +275,7 @@ test("Folder Browser browses live media/materials without a completed scan", asy
         artists: [{ name: "Shared Artist" }],
         album: { name: "Shared Album" },
         duration: 1000,
+        cover: "cache://covers/canonical.jpg",
         fileSize: associationTrack1Stat.size,
         mtime: associationTrack1Stat.mtimeMs,
         ctime: associationTrack1Stat.ctimeMs,
@@ -284,6 +287,7 @@ test("Folder Browser browses live media/materials without a completed scan", asy
         artists: [{ name: "Shared Artist" }],
         album: { name: "Shared Album" },
         duration: 1000,
+        cover: "cache://covers/matching.jpg",
         fileSize: associationTrack2Stat.size,
         mtime: associationTrack2Stat.mtimeMs,
         ctime: associationTrack2Stat.ctimeMs,
@@ -379,6 +383,17 @@ test("Folder Browser browses live media/materials without a completed scan", asy
       await folder.resolveFolderDirectoryArtworkPath(canonicalArtworkDir),
       cachedCanonicalCover,
       "grid artwork may reuse one reliable canonical local cover without probing media",
+    );
+    const sharedArtwork = await folder.resolveFolderDirectoryArtworkPath(associationDir);
+    assert.ok(
+      sharedArtwork === cachedCanonicalCover || sharedArtwork === cachedMatchingCover,
+      "identical thumbnails at distinct cache paths supply shared artwork",
+    );
+    writeFileSync(cachedMatchingCover, "different-cover");
+    assert.equal(
+      await folder.resolveFolderDirectoryArtworkPath(associationDir),
+      null,
+      "different thumbnails in one album leave the folder icon in place",
     );
     assert.ok(
       page.entries.some(
