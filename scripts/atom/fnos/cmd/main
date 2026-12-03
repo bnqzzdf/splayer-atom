@@ -1,0 +1,221 @@
+#!/bin/bash
+
+set -u
+
+VAR_DIR="${TRIM_PKGVAR:?}"
+LOG_FILE="${VAR_DIR}/info.log"
+PID_FILE="${VAR_DIR}/app.pid"
+CORE_DIR="${TRIM_APPDEST:-}/core"
+LAUNCHER="${CORE_DIR}/bin/splayer-atom-core"
+DATA_DIR="${VAR_DIR}/data"
+CACHE_DIR="${TRIM_PKGTMP:-$VAR_DIR}/cache"
+MUSIC_HOME="${TRIM_PKGHOME:-$VAR_DIR}/Music"
+PORT="${TRIM_SERVICE_PORT:-14558}"
+ERR_FILE="${TRIM_TEMP_LOGFILE:-$VAR_DIR/splayer-atom-error.log}"
+SYNC_STATE="${VAR_DIR}/authorized-scan-dirs.txt"
+
+log_msg() {
+    echo "$(date '+%Y-%m-%d %H:%M:%S') - $1" >> "${LOG_FILE}"
+}
+
+fail() {
+    printf '%s\n' "$1" > "${ERR_FILE}" 2>/dev/null
+    log_msg "ERROR: $1"
+    exit 1
+}
+
+check_process() {
+    kill -0 "$1" 2>/dev/null
+}
+
+current_pid() {
+    [ -r "${PID_FILE}" ] || return 1
+    local pid
+    pid=$(head -n 1 "${PID_FILE}" | tr -d '[:space:]')
+    if [[ $pid =~ ^[1-9][0-9]*$ ]] && check_process "${pid}"; then
+        printf '%s' "${pid}"
+        return 0
+    fi
+    return 1
+}
+
+resolve_node() {
+    local node_bin="${ATOM_NODE_BIN:-/var/apps/nodejs_v24/target/bin/node}"
+    [ -x "${node_bin}" ] || return 1
+    printf '%s' "${node_bin}"
+}
+
+port_in_use() {
+    ss -tln 2>/dev/null | awk 'NR > 1 { print $4 }' | grep -qE "[:.]${PORT}$"
+}
+
+start_process() {
+    if current_pid >/dev/null; then
+        log_msg "already running, skip start"
+        return 0
+    fi
+
+    [ -x "${LAUNCHER}" ] || fail "程序文件缺失：${LAUNCHER}。请重新安装应用。"
+    [ -r "${CORE_DIR}/app/index.js" ] || fail "程序文件不完整：缺少 app/index.js。请重新安装应用。"
+
+    local node_bin
+    node_bin=$(resolve_node) || fail "未找到 Node.js v24，请检查应用中心的 Node.js v24 依赖。"
+
+    if port_in_use; then
+        fail "端口 ${PORT} 已被占用。若此前用 install.sh 手动安装过 SPlayer Atom，请先执行 sudo systemctl disable --now splayer-atom-core 再启动本应用。"
+    fi
+
+    mkdir -p "${DATA_DIR}/config" "${DATA_DIR}/database" "${DATA_DIR}/plugins" \
+             "${CACHE_DIR}" "${MUSIC_HOME}" || fail "无法创建数据目录：${DATA_DIR}"
+
+    log_msg "starting: node=${node_bin} port=${PORT} data=${DATA_DIR}"
+
+    (
+        cd "${CORE_DIR}" || exit 1
+        export ATOM_NODE_BIN="${node_bin}"
+        export ATOM_DATA_DIR="${DATA_DIR}"
+        export ATOM_CACHE_DIR="${CACHE_DIR}"
+        export ATOM_MUSIC_DIR="${MUSIC_HOME}"
+        export ATOM_TEMP_DIR="${CACHE_DIR}"
+        export ATOM_SERVER_PORT="${PORT}"
+        export ATOM_APP_PACKAGED=1
+        export NODE_ENV=production
+        exec "${LAUNCHER}"
+    ) >> "${LOG_FILE}" 2>&1 &
+
+    local pid=$!
+    printf '%s' "${pid}" > "${PID_FILE}"
+
+    local waited=0
+    while [ "${waited}" -lt 20 ]; do
+        sleep 1
+        if ! check_process "${pid}"; then
+            rm -f "${PID_FILE}"
+            fail "SPlayer Atom 启动后立即退出，请查看日志：${LOG_FILE}"
+        fi
+        if port_in_use; then
+            log_msg "started, pid=${pid}, listening on ${PORT}"
+            sync_authorized_dirs
+            return 0
+        fi
+        waited=$((waited + 1))
+    done
+
+    log_msg "pid=${pid} alive but port ${PORT} not listening after ${waited}s"
+    return 0
+}
+
+json_escape() {
+    local s=${1:-}
+    s=${s//\\/\\\\}
+    s=${s//\"/\\\"}
+    printf '%s' "${s}"
+}
+
+api_post_scan_dir() {
+    curl -s -o /dev/null -w '%{http_code}' -m 10 \
+        -X POST "http://127.0.0.1:${PORT}/api/library/scan-dirs/add" \
+        -H 'Content-Type: application/json' \
+        --data-binary "{\"dir\":\"$(json_escape "$1")\"}" 2>/dev/null
+}
+
+api_delete_scan_dir() {
+    curl -s -o /dev/null -w '%{http_code}' -m 10 \
+        -X DELETE "http://127.0.0.1:${PORT}/api/library/scan-dirs" \
+        -H 'Content-Type: application/json' \
+        --data-binary "{\"dir\":\"$(json_escape "$1")\"}" 2>/dev/null
+}
+
+sync_authorized_dirs() {
+    [ -v TRIM_DATA_ACCESSIBLE_PATHS ] || return 0
+    current_pid >/dev/null || return 0
+
+    local p q code keep
+    local -a current=() paths=()
+    IFS=: read -r -a paths <<< "${TRIM_DATA_ACCESSIBLE_PATHS}"
+    for p in "${paths[@]}"; do
+        [ -n "${p}" ] || continue
+        if [ -d "${p}" ]; then
+            current+=("${p}")
+        else
+            log_msg "authorized path missing, skipped: ${p}"
+        fi
+    done
+    for p in "${current[@]}"; do
+        code=$(api_post_scan_dir "${p}")
+        case "${code}" in
+            200) log_msg "scan dir added from authorization: ${p}" ;;
+            409) : ;;
+            *)   log_msg "scan dir add failed (http ${code}): ${p}" ;;
+        esac
+    done
+
+    if [ -r "${SYNC_STATE}" ]; then
+        while IFS= read -r p; do
+            [ -n "${p}" ] || continue
+            keep=0
+            for q in "${current[@]}"; do
+                if [ "${q}" = "${p}" ]; then keep=1; break; fi
+            done
+            if [ "${keep}" -eq 0 ]; then
+                code=$(api_delete_scan_dir "${p}")
+                case "${code}" in
+                    200) log_msg "scan dir removed (authorization revoked): ${p}" ;;
+                    *)   log_msg "scan dir remove failed (http ${code}): ${p}" ;;
+                esac
+            fi
+        done < "${SYNC_STATE}"
+    fi
+
+    printf '%s\n' "${current[@]}" > "${SYNC_STATE}" 2>/dev/null
+    return 0
+}
+
+stop_process() {
+    local pid
+    if ! pid=$(current_pid); then
+        rm -f "${PID_FILE}"
+        log_msg "not running, nothing to stop"
+        return 0
+    fi
+
+    log_msg "stopping pid=${pid}"
+    kill -TERM "${pid}" >> "${LOG_FILE}" 2>&1
+
+    local waited=0
+    while check_process "${pid}" && [ "${waited}" -lt 10 ]; do
+        sleep 1
+        waited=$((waited + 1))
+    done
+
+    if check_process "${pid}"; then
+        log_msg "pid=${pid} did not exit on TERM, sending KILL"
+        kill -KILL "${pid}" 2>/dev/null
+        sleep 1
+    fi
+
+    rm -f "${PID_FILE}"
+    log_msg "stopped"
+    return 0
+}
+
+case "${1:-}" in
+    start)
+        start_process
+        ;;
+    stop)
+        stop_process
+        ;;
+    status)
+        if current_pid >/dev/null; then
+            exit 0
+        fi
+        exit 3
+        ;;
+    sync-auth)
+        sync_authorized_dirs
+        ;;
+    *)
+        fail "未知的操作：${1:-<空>}"
+        ;;
+esac

@@ -1,0 +1,4 @@
+#!/bin/bash
+
+# 飞牛在展开应用文件前执行此脚本，此时 TRIM_APPDEST 尚未创建。
+exit 0

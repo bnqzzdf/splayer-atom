@@ -1,0 +1,14 @@
+{
+    ".url": {
+        "splayer-atom.Application": {
+            "title": "SPlayer Atom",
+            "desc": "音乐库与播放控制",
+            "icon": "images/icon_{0}.png",
+            "type": "iframe",
+            "protocol": "http",
+            "port": "14558",
+            "url": "/",
+            "allUsers": true
+        }
+    }
+}

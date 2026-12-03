@@ -1,6 +1,6 @@
 # SPlayer Atom Build and Packaging
 
-> Last updated: 2026-11-30
+> Last updated: 2026-12-04
 
 This covers Linux x86-64/aarch64 Core + Web Control builds. **Node is the default release baseline**;
 Bun is an **experimental runtime flavor** using the same build and artifact verification pipeline,
@@ -244,6 +244,27 @@ Debian main/updates mirrors and a fixed Debian security snapshot for explicit pa
 only. It does not install or enable unattended security updates.
 
 The container definition is in [`docker/atom-debian11/`](https://github.com/bnqzzdf/splayer-atom/tree/dev/docker/atom-debian11). The builder uses host networking by default. Set `ATOM_DEBIAN11_NETWORK=default` to use bridge networking.
+
+## fnOS installation package
+
+Add the fnOS `fnpack` executable to `PATH` on the build host, then run:
+
+```bash
+pnpm package:core:fnos
+```
+
+The command builds and verifies a Debian 11 x86-64 system-runtime archive, then packages that
+archive as `out/*-fnos.fpk`. It defaults to a build without Diretta and accepts the Diretta options
+above. The manifest declares `nodejs_v24`, which the fnOS App Center installs.
+
+The FPK inherits the Core version by default. To publish a new fnOS package for the same Core
+version, pass `--fnos-revision=N` to set the `-N` suffix, such as `2026.11.20-2`.
+For local testing, pass `--allow-unpublished`.
+
+Upload the `.fpk` using Manual Install in the fnOS App Center. The desktop entry opens Web Control
+on port `14558` by default. Grant access to music folders in the fnOS app settings to add them to
+the library. Core stores persistent data in `$TRIM_PKGVAR/data` and cache files in
+`$TRIM_PKGTMP/cache`.
 
 ## Artifact smoke
 

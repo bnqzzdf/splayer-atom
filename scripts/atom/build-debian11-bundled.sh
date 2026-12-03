@@ -20,6 +20,8 @@ DIRETTA_VARIANT=${DIRETTA_CPU_VARIANT:-}
 DIRETTA_VARIANT_SET=false
 BUNDLE_RUNTIME=false
 ALLOW_UNPUBLISHED=false
+FNOS=false
+FNOS_REVISION=
 
 for arg in "$@"; do
   case "$arg" in
@@ -49,9 +51,23 @@ for arg in "$@"; do
     --allow-unpublished)
       ALLOW_UNPUBLISHED=true
       ;;
+    --fnos)
+      FNOS=true
+      ;;
+    --fnos-revision=*)
+      FNOS_REVISION=${arg#--fnos-revision=}
+      case "$FNOS_REVISION" in
+        ''|*[!0-9]*) echo "[fnOS] 修订号必须是非负整数" >&2; exit 2 ;;
+      esac
+      ;;
     --help)
-      echo "用法: pnpm package:core:debian11 [--without-diretta | --with-diretta --diretta-variant=v2|v3|v4|zen4] [--bundle-runtime] [--allow-unpublished]"
-      echo "默认生成 system-runtime；传 --bundle-runtime 才内置 Node"
+      if [ "$FNOS" = true ]; then
+        echo "用法: pnpm package:core:fnos [--without-diretta | --with-diretta --diretta-variant=v2|v3|v4|zen4] [--fnos-revision=N] [--allow-unpublished]"
+        echo "需要 fnpack，使用 Debian 11 system-runtime 产物生成 .fpk"
+      else
+        echo "用法: pnpm package:core:debian11 [--without-diretta | --with-diretta --diretta-variant=v2|v3|v4|zen4] [--bundle-runtime] [--allow-unpublished]"
+        echo "默认生成 system-runtime；传 --bundle-runtime 才内置 Node"
+      fi
       echo "包含 Diretta 时还需设置 DIRETTA_SDK_ROOT=/path/to/DirettaHostSDK"
       echo "--allow-unpublished 允许用未发布提交生成本地测试包"
       exit 0
@@ -62,6 +78,20 @@ for arg in "$@"; do
       ;;
   esac
 done
+
+if [ "$FNOS" = true ]; then
+  if [ "$BUNDLE_RUNTIME" = true ]; then
+    echo "[fnOS] Node 由应用中心提供，不能使用 --bundle-runtime" >&2
+    exit 2
+  fi
+  if ! command -v fnpack >/dev/null 2>&1; then
+    echo "[fnOS] 请将飞牛打包工具 fnpack 加入 PATH" >&2
+    exit 1
+  fi
+elif [ -n "$FNOS_REVISION" ]; then
+  echo "[fnOS] --fnos-revision 仅适用于 pnpm package:core:fnos" >&2
+  exit 2
+fi
 
 if [ "$DIRETTA_MODE" = with ]; then
   case "$DIRETTA_VARIANT" in
@@ -160,3 +190,7 @@ archive=${1##*/}
 mv "$1" "$ROOT_DIR/out/$archive"
 (cd "$ROOT_DIR" && sha256sum "out/$archive")
 echo "[Debian11] PASS out/$archive"
+
+if [ "$FNOS" = true ]; then
+  bash "$ROOT_DIR/scripts/atom/package-fnos.sh" "$ROOT_DIR/out/$archive" "$FNOS_REVISION"
+fi

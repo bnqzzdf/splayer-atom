@@ -1,6 +1,6 @@
 # SPlayer Atom 构建与打包
 
-> 最后更新：2026-11-30
+> 最后更新：2026-12-04
 
 本文描述 Linux x86-64/aarch64 Core + Web Control 的构建。**Node 是默认正式基线**；
 Bun 是共用构建与验收流程的**实验性 Runtime Flavor**，尚待真实播放/发布验收。
@@ -197,6 +197,26 @@ DIRETTA_SDK_ROOT=/path/to/DirettaHostSDK_148 \
 Diretta SDK 148 的 ACQUA 库在旧 glibc 上所需的整数解析符号由本仓库兼容层提供。
 
 构建容器定义位于 [`docker/atom-debian11/`](https://github.com/bnqzzdf/splayer-atom/tree/dev/docker/atom-debian11)。驱动默认使用 host 网络，并用 Docker 卷缓存依赖和编译结果。需要 bridge 网络时设置 `ATOM_DEBIAN11_NETWORK=default`。
+
+## 飞牛 fnOS 安装包
+
+将飞牛的 `fnpack` 加入构建机的 `PATH`，然后运行：
+
+```bash
+pnpm package:core:fnos
+```
+
+命令先构建并校验 Debian 11 x86-64 system-runtime 归档，再将这一次的归档封装为
+`out/*-fnos.fpk`。默认不带 Diretta，可传入上面的 Diretta 参数。
+`manifest` 声明 `nodejs_v24` 依赖，Node 由应用中心安装。
+
+FPK 默认沿用 Core 版本。需要为同一 Core 版本发布新的飞牛应用包时，传入
+`--fnos-revision=N` 设置版本的 `-N` 后缀，例如 `2026.11.20-2`。本地测试可传入
+`--allow-unpublished`。
+
+在飞牛应用中心选择「手动安装」并上传 `.fpk`。桌面入口打开 Web Control，默认端口为
+`14558`。在「应用设置 → 可访问的文件」授权音乐目录后，应用会将授权目录同步到曲库。
+Core 的持久数据位于飞牛的 `$TRIM_PKGVAR/data`，缓存位于 `$TRIM_PKGTMP/cache`。
 
 ## Artifact smoke
 

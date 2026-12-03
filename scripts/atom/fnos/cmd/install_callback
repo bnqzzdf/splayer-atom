@@ -1,0 +1,15 @@
+#!/bin/bash
+
+set -u
+
+VAR_DIR="${TRIM_PKGVAR:?}"
+
+mkdir -p "${VAR_DIR}/data/config" "${VAR_DIR}/data/database" "${VAR_DIR}/data/plugins"
+chmod 0755 "${VAR_DIR}/data" 2>/dev/null || true
+
+if [ -n "${TRIM_APPDEST:-}" ]; then
+    chmod -R u+rwX,go+rX "${TRIM_APPDEST}/core" 2>/dev/null || true
+    chmod 0755 "${TRIM_APPDEST}/core/bin/splayer-atom-core" 2>/dev/null || true
+fi
+
+exit 0

@@ -1,0 +1,8 @@
+{
+    "defaults": {
+        "run-as": "package"
+    },
+    "username": "splayer-atom",
+    "groupname": "splayer-atom",
+    "join-groups": ["audio"]
+}
