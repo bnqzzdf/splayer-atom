@@ -73,11 +73,12 @@ const selectProvider = (id: string | number | boolean): void => {
     :description="request?.track.title"
     width="min(720px, calc(100vw - 24px))"
     height="min(680px, calc(100dvh - 32px))"
+    cover
     destroy-on-close
   >
     <div class="flex h-full min-h-0 flex-col">
       <div
-        class="flex shrink-0 items-center justify-between gap-2 px-3 sm:px-5 border-b border-solid border-outline-variant/30"
+        class="flex shrink-0 items-center justify-between gap-2 px-3 sm:px-5 border-x-0 border-t-0 border-b border-solid border-outline-variant/30"
       >
         <div class="min-w-0 overflow-x-auto">
           <STabs
@@ -93,6 +94,7 @@ const selectProvider = (id: string | number | boolean): void => {
             :model-value="providerId"
             :options="options"
             :aria-label="t('trackInfo.provider')"
+              cover
             @update:model-value="selectProvider"
           />
         </div>

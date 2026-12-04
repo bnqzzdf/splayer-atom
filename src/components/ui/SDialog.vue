@@ -109,7 +109,7 @@ const setOpen = (val: boolean): void => {
             : 'data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out',
           'focus:outline-none',
           cover
-            ? 'bg-black/55 backdrop-blur-xl backdrop-saturate-160 border border-solid border-white/10 text-cover'
+            ? 's-dialog-cover backdrop-blur-xl backdrop-saturate-150 border border-solid border-white/15 text-on-surface'
             : 'bg-surface-alt border border-solid border-outline-variant/30 text-on-surface',
         ]"
       >
@@ -118,7 +118,7 @@ const setOpen = (val: boolean): void => {
           <DialogTitle class="text-lg font-semibold">{{ title }}</DialogTitle>
           <DialogDescription
             v-if="description"
-            :class="['text-xs mt-1', cover ? 'text-cover/50' : 'text-on-surface/50']"
+            :class="['text-xs mt-1', cover ? 'text-on-surface-variant' : 'text-on-surface/50']"
           >
             {{ description }}
           </DialogDescription>
@@ -166,3 +166,18 @@ const setOpen = (val: boolean): void => {
     </DialogPortal>
   </DialogRoot>
 </template>
+
+<style scoped>
+.s-dialog-cover {
+  --s-primary: var(--s-cover, 239 239 239);
+  --s-on-surface: 246 246 248;
+  --s-on-surface-variant: 211 212 218;
+  --s-outline-variant: 164 168 179;
+  background-color: rgb(18 20 25 / 76%);
+  background-color: color-mix(
+    in srgb,
+    rgb(var(--s-cover-base, 20 20 28) / 76%) 38%,
+    rgb(18 20 25 / 76%)
+  );
+}
+</style>
