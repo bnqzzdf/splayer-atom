@@ -582,7 +582,8 @@ pub fn scan_directories(
             if let Some(cover) = unchanged_cover {
                 if cover_cache_dir.is_none_or(|dir| {
                     cover.is_some_and(|cover| {
-                        Path::new(cover) == metadata::cover_thumb_path(&path_str, dir)
+                        let cover = Path::new(cover);
+                        cover == metadata::cover_thumb_path(&path_str, dir) && cover.is_file()
                     })
                 }) {
                     continue;
@@ -892,6 +893,38 @@ mod tests {
         let track = probe_fast(path.to_str().unwrap(), cache.to_str()).unwrap();
         let cover = track.cover.expect("DSF embedded cover should be cached");
         assert!(Path::new(&cover).exists());
+    }
+
+    #[test]
+    fn incremental_scan_rebuilds_missing_embedded_cover() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("tagged.dsf");
+        let cache = temp.path().join("cache");
+        write_tagged_dsf(&path);
+
+        let source = path.to_str().unwrap();
+        let track = probe_fast(source, cache.to_str()).unwrap();
+        let cover = track.cover.unwrap();
+        let original = fs::read(&cover).unwrap();
+        fs::remove_file(&cover).unwrap();
+        let (mtime, _, size) = file_stat(&path).unwrap();
+        let records = [FileRecord {
+            path: source.to_owned(),
+            mtime,
+            size,
+            cover_path: Some(cover.clone()),
+            force_probe: false,
+        }];
+
+        scan_directories(
+            &[temp.path().to_str().unwrap().to_owned()],
+            cache.to_str(),
+            Some(&records),
+            true,
+            &AtomicBool::new(false),
+            &|_| {},
+        );
+        assert_eq!(fs::read(&cover).unwrap(), original);
     }
 
     #[test]

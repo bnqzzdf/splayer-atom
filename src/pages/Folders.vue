@@ -1834,7 +1834,7 @@ onBeforeUnmount(() => {
 
           <div
             v-else-if="item.kind === 'container-track'"
-            class="mx-5 flex min-h-14 items-center gap-3 border-0 border-l-2 border-solid border-primary/20 px-4 py-2 transition-colors hover:bg-primary/6"
+            class="mx-5 flex min-h-14 items-center gap-3 border-0 border-l-2 border-solid border-primary/20 py-2 pl-4 pr-1 transition-colors hover:bg-primary/6"
             :class="batchActive && batchSelectedKeys.has(item.key) ? 'bg-primary/10' : ''"
             @click="batchActive ? toggleBatchKey(item.key) : undefined"
           >
@@ -1894,6 +1894,7 @@ onBeforeUnmount(() => {
                 </SButton>
               </template>
             </SDropdownMenu>
+            <div class="w-18 shrink-0" aria-hidden="true" />
           </div>
 
           <div
@@ -1998,36 +1999,38 @@ onBeforeUnmount(() => {
               {{ entryTechnicalSummary(item.entry) }}
             </div>
 
-            <IconChevronRight
-              v-if="item.entry.kind === 'directory' && !batchActive"
-              class="size-4 shrink-0 opacity-30"
-            />
-            <SButton
-              v-else-if="item.entry.kind !== 'material' && !batchActive"
-              variant="text"
-              circle
-              size="small"
-              @click="runAction(item.entry.path, 'play', false)"
-            >
-              <template #icon><IconPlay /></template>
-            </SButton>
-            <SDropdownMenu
-              v-if="!batchActive && entryMenu(item.entry).length"
-              :items="entryMenu(item.entry)"
-              align="end"
-              @select="(key: string) => handleEntryMenu(item.entry, key)"
-            >
-              <template #trigger>
-                <SButton variant="text" circle size="small">
-                  <template #icon><IconEllipsis /></template>
-                </SButton>
-              </template>
-            </SDropdownMenu>
+            <div v-if="!batchActive" class="flex w-19 shrink-0 items-center justify-between">
+              <div v-if="item.entry.kind === 'directory'" class="flex w-8 justify-center">
+                <IconChevronRight class="size-4 opacity-30" />
+              </div>
+              <SButton
+                v-else-if="item.entry.kind !== 'material'"
+                variant="text"
+                circle
+                size="small"
+                @click="runAction(item.entry.path, 'play', false)"
+              >
+                <template #icon><IconPlay /></template>
+              </SButton>
+              <SDropdownMenu
+                v-if="entryMenu(item.entry).length"
+                :items="entryMenu(item.entry)"
+                align="end"
+                @select="(key: string) => handleEntryMenu(item.entry, key)"
+              >
+                <template #trigger>
+                  <SButton variant="text" circle size="small">
+                    <template #icon><IconEllipsis /></template>
+                  </SButton>
+                </template>
+              </SDropdownMenu>
+            </div>
             <div
-              v-if="item.entry.kind !== 'directory'"
-              class="shrink-0 whitespace-nowrap text-right text-xs tabular-nums text-on-surface-variant/55"
+              class="w-18 shrink-0 whitespace-nowrap text-right text-xs tabular-nums text-on-surface-variant/55"
             >
-              {{ formatFileSize(item.entry.size) }}
+              <template v-if="item.entry.kind !== 'directory'">
+                {{ formatFileSize(item.entry.size) }}
+              </template>
             </div>
           </div>
         </template>

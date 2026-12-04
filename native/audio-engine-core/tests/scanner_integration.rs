@@ -424,10 +424,9 @@ fn incremental_scan_repairs_shared_cover_without_probing_unchanged_audio() {
             let (mtime, _, size) = file_stat(&wav).unwrap();
             let path = wav.to_str().unwrap();
             let cover_path = if i == 2 {
-                cover_thumb_path(path, cache_dir)
-                    .to_str()
-                    .unwrap()
-                    .to_owned()
+                let embedded = cover_thumb_path(path, cache_dir);
+                fs::copy(&shared_cover, &embedded).unwrap();
+                embedded.to_str().unwrap().to_owned()
             } else {
                 shared_cover.clone()
             };
@@ -477,6 +476,6 @@ fn incremental_scan_repairs_shared_cover_without_probing_unchanged_audio() {
     fs::remove_file(&shared_cover).unwrap();
     scan();
     assert_eq!(fs::read(&shared_cover).unwrap(), refreshed);
-    assert!(!PathBuf::from(records[2].cover_path.as_ref().unwrap()).exists());
+    assert_eq!(fs::read(records[2].cover_path.as_ref().unwrap()).unwrap(), original);
     fs::remove_dir_all(&dir).unwrap();
 }

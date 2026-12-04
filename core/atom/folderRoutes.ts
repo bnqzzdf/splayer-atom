@@ -394,7 +394,7 @@ export const buildFolderRoutes = (): Hono => {
     if (!input) return c.json({ error: "path_required" }, 400);
     try {
       const bytes = await makeFolderDirectoryThumbnail(input);
-      if (!bytes) return c.body(null, 404);
+      if (!bytes) return c.body(null, 404, { "Cache-Control": "no-store" });
       return new Response(Uint8Array.from(bytes).buffer, {
         headers: {
           "Content-Type": "image/jpeg",

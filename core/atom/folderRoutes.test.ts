@@ -114,6 +114,7 @@ test("Folder HTTP routes keep material streaming and path authorization inside l
       `http://folder.test/library/folders/directory/thumbnail?path=${encodeURIComponent(emptyDir)}`,
     );
     assert.equal(emptyDirectoryThumb.status, 404);
+    assert.equal(emptyDirectoryThumb.headers.get("cache-control"), "no-store");
 
     const outsideDirectoryThumb = await app.request(
       `http://folder.test/library/folders/directory/thumbnail?path=${encodeURIComponent(outside)}`,
