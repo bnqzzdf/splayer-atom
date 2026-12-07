@@ -62,7 +62,10 @@ const https = (value?: string): string | undefined => {
   }
 };
 
-const legacyEntry = (item: MusicCommentItem): TrackInfoEntry => {
+const legacyEntry = (item: MusicCommentItem): TrackInfoEntry | undefined => {
+  if (![item?.id, item?.userName, item?.text].every((value) => typeof value === "string" && value.trim())) {
+    return;
+  }
   const links: NonNullable<TrackInfoEntry["links"]> = [];
   const facts: NonNullable<TrackInfoEntry["facts"]> = [];
   for (const detail of item.reply ?? []) {
@@ -96,9 +99,8 @@ export const trackInfoClient = {
         limit: 50,
       });
       if (!result.ok) return { status: "unavailable" };
-      return result.data.list.length
-        ? { status: "ok", entries: result.data.list.map(legacyEntry) }
-        : { status: "empty" };
+      const entries = result.data.list.map(legacyEntry).filter((entry) => entry !== undefined);
+      return entries.length ? { status: "ok", entries } : { status: "empty" };
     }
     const query: PluginTrackInfoQuery = {
       pluginId: provider.pluginId,

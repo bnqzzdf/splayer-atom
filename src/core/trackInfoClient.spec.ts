@@ -1,3 +1,4 @@
+import type { MusicCommentItem } from "@shared/types/comment";
 import type { PluginAction, PluginInfo } from "@shared/types/plugin";
 import type { Track } from "@shared/types/player";
 import { expect, it, vi } from "vitest";
@@ -78,6 +79,7 @@ it("projects a native lookup without local paths and converts existing comment-s
   const [legacy] = getTrackInfoProviders([
     source("atom.liner-notes", 3, "liner-notes", ["musicSearch", "musicComment"]),
   ]);
+  const truncated = { id: null, userName: null, text: null } as unknown as MusicCommentItem;
   const get = vi.spyOn(commentsClient, "get").mockResolvedValue({
     ok: true,
     data: {
@@ -91,6 +93,7 @@ it("projects a native lookup without local paths and converts existing comment-s
             { id: "work", userName: "Work", text: "Come Together" },
           ],
         },
+        truncated,
       ],
       total: 1,
       page: 1,
@@ -111,4 +114,10 @@ it("projects a native lookup without local paths and converts existing comment-s
   expect(get).toHaveBeenCalledWith(
     expect.objectContaining({ sourceId: LINER_NOTES_SOURCE_ID, type: "hot" }),
   );
+
+  get.mockResolvedValueOnce({
+    ok: true,
+    data: { list: [truncated], total: 1, page: 1, limit: 50 },
+  });
+  await expect(trackInfoClient.get(legacy, track, "editions")).resolves.toEqual({ status: "empty" });
 });
