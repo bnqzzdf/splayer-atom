@@ -26,6 +26,7 @@
   },
   "scripts": {
     "format": "prettier --write .",
+    "format:check": "prettier --check",
     "lint": "eslint --cache .",
     "lint:fix": "eslint --fix .",
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json --composite false",

@@ -67,6 +67,9 @@ jobs:
       - name: Test
         run: pnpm test
 
+      - name: Docs check
+        run: pnpm docs:stamp:check && pnpm docs:build
+
       - name: Rust clippy
         run: cargo clippy --workspace --all-targets
 
