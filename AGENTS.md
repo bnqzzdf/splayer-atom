@@ -70,3 +70,8 @@
 - When changing code, update or delete the comments it invalidates; a stale comment is worse than
   none. Remove redundant comments only in code you touch; do not mass-delete existing comments.
 - Follow repository formatting and auto-import/component-registration conventions.
+
+## AI documentation
+
+- [ai/README.md](ai/README.md) indexes AI instructions, skills, and non-authoritative analysis.
+  Tool-mandated entrypoints (`AGENTS.md`, `CLAUDE.md`, `.github/...`) stay at their paths.
