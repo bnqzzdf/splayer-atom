@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
@@ -240,4 +240,59 @@ test("native addon types are imported from @splayer/* and never via relative nat
     }
   }
   assert.deepEqual(violations, []);
+});
+
+test("Web Control sessionClient endpoints match Core headless session routes", () => {
+  const clientSource = readRepo("src/core/sessionClient.ts");
+  const routesSource = readRepo("core/atom/headless/routes.ts");
+  const clientPaths = [
+    ...clientSource.matchAll(/coreResult<[^>]+>\(\s*["'`](\/session(?:\/[a-z0-9-]+)*)["'`]/g),
+  ].map((m) => m[1]!);
+  assert.ok(clientPaths.length > 0);
+  const missing = clientPaths.filter(
+    (routePath) => !new RegExp(`["']${routePath.replace(/\//g, "\\/")}["']`).test(routesSource),
+  );
+  assert.deepEqual(
+    missing,
+    [],
+    `sessionClient calls Core route missing from headless/routes.ts:\n${missing.join("\n")}`,
+  );
+});
+
+test("visibilitychange listeners in Web Control always pair addEventListener with removeEventListener", () => {
+  const files = walkFiles("src", [".ts", ".tsx", ".vue"]);
+  const violations: string[] = [];
+  for (const file of files) {
+    const content = readRepo(file);
+    const hasAdd = /addEventListener\(\s*["']visibilitychange["']/.test(content);
+    const hasRemove = /removeEventListener\(\s*["']visibilitychange["']/.test(content);
+    if (hasAdd && !hasRemove) violations.push(file);
+  }
+  assert.deepEqual(
+    violations,
+    [],
+    `visibilitychange addEventListener without removeEventListener:\n${violations.join("\n")}`,
+  );
+});
+
+test("agent instructions stay concise, single-source, and free of stale contradictions", () => {
+  const agents = readRepo("AGENTS.md");
+  const byteSize = Buffer.byteLength(agents, "utf8");
+  assert.ok(byteSize <= 2500, `AGENTS.md grew to ${byteSize} bytes (budget <= 2500)`);
+  for (const obsolete of [
+    "CLAUDE.md",
+    ".github/copilot-instructions.md",
+    ".github/instructions/review.instructions.md",
+  ]) {
+    assert.equal(existsSync(path.join(repoRoot, obsolete)), false, `${obsolete} must stay deleted`);
+  }
+  for (const doc of walkFiles("docs", [".md"], false)) {
+    const content = readRepo(doc);
+    assert.doesNotMatch(content, /used on \.133/, `${doc} leaks private LAN IP`);
+    assert.doesNotMatch(
+      content,
+      /Use concise JSDoc for JS\/TS/,
+      `${doc} contradicts AGENTS.md comment convention`,
+    );
+  }
 });
