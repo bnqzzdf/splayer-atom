@@ -1,20 +1,16 @@
-FROM debian:11
+# Bullseye 安全源已停止提供所需包，使用与主仓库开发头文件版本匹配的镜像。
+FROM debian:bullseye-20240926
 
 ARG NODE_VERSION=24.22.2
 ARG PNPM_VERSION=11.5.2
-ARG DEBIAN_SECURITY_SNAPSHOT=20260803T000000Z
 
 ENV DEBIAN_FRONTEND=noninteractive \
     CI=true \
     LIBCLANG_PATH=/usr/lib/llvm-11/lib
 
-RUN printf '%s\n' \
-      'deb http://mirrors.tuna.tsinghua.edu.cn/debian bullseye main' \
-      'deb http://mirrors.tuna.tsinghua.edu.cn/debian bullseye-updates main' \
-      "deb https://snapshot.debian.org/archive/debian-security/${DEBIAN_SECURITY_SNAPSHOT} bullseye-security main" \
-    > /etc/apt/sources.list \
-    && apt-get -o Acquire::Check-Valid-Until=false -o Acquire::https::Verify-Peer=false update \
-    && apt-get -o Acquire::Check-Valid-Until=false -o Acquire::https::Verify-Peer=false install -y --no-install-recommends \
+RUN sed -i '/bullseye-security/d' /etc/apt/sources.list \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends \
       ca-certificates \
       build-essential \
       clang \

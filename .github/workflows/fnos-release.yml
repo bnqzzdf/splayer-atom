@@ -1,0 +1,123 @@
+name: Release fnOS FPK
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 发布到 GitHub Releases
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fnos-release
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: 24.22.2
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out dev
+        uses: actions/checkout@v5
+        with:
+          ref: dev
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check source
+        run: pnpm typecheck && pnpm lint && pnpm test
+
+      - name: Install fnpack
+        run: |
+          mkdir -p "$RUNNER_TEMP/fnpack"
+          fnpack="$RUNNER_TEMP/fnpack/fnpack"
+          curl --fail --location --retry 3 --output "$fnpack" \
+            https://raw.githubusercontent.com/fnnas-apps/fnpack/ea254f2f0ec7fa88faf157a38c242b74d59766d1/archives/fnpack-1.2.3-linux-amd64
+          printf '%s  %s\n' 54b97fa7b70968c4d05c79840f5daeff508957d0bb2062fdb0376d00d9615c93 "$fnpack" | sha256sum --check
+          chmod +x "$fnpack"
+          echo "$RUNNER_TEMP/fnpack" >> "$GITHUB_PATH"
+
+      - name: Bump release version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH: ${{ inputs.publish }}
+          TZ: Asia/Shanghai
+        run: |
+          release_commit=$(git log -1 --format=%H --grep="^Actions-Run: $GITHUB_RUN_ID$")
+          if [[ -n "$release_commit" ]]; then
+            git checkout --detach "$release_commit"
+          else
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            pnpm release:bump --commit
+            git commit --amend --no-edit --trailer "Actions-Run: $GITHUB_RUN_ID"
+            if [[ "$PUBLISH" == true ]]; then
+              gh auth setup-git
+              git push origin HEAD:refs/heads/dev
+              git fetch origin dev
+            fi
+          fi
+          echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Build Debian 11 fnOS package
+        env:
+          PUBLISH: ${{ inputs.publish }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if [[ "$PUBLISH" == true ]]; then
+            pnpm package:core:fnos
+          else
+            pnpm package:core:fnos --allow-unpublished
+          fi
+          set -- out/*-fnos.fpk
+          test "$#" -eq 1
+          test -f "$1"
+          asset="splayer-atom-${VERSION}-fnos-x86_64.fpk"
+          mv -- "$1" "out/$asset"
+          (cd out && sha256sum "$asset" > "$asset.sha256")
+
+      - name: Publish GitHub Release
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          gh auth setup-git
+          tag="v$VERSION"
+          asset="splayer-atom-${VERSION}-fnos-x86_64.fpk"
+          if ! git show-ref --verify --quiet "refs/tags/$tag"; then
+            pnpm release:tag --push
+          fi
+          test "$(git rev-list -n 1 "$tag")" = "$(git rev-parse HEAD)"
+
+          if release=$(gh release view "$tag" --json isDraft,assets); then
+            if jq -e '.isDraft == false' <<< "$release" >/dev/null; then
+              jq -e --arg asset "$asset" \
+                '[.assets[].name] | contains([$asset, ($asset + ".sha256")])' \
+                <<< "$release" >/dev/null
+              exit
+            fi
+          else
+            gh release create "$tag" --verify-tag --draft --title "$tag" --generate-notes
+          fi
+          gh release upload "$tag" "out/$asset" "out/$asset.sha256" --clobber
+          gh release edit "$tag" --draft=false --latest=false
