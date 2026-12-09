@@ -110,6 +110,45 @@ export const setAvTransportUri = (
     CurrentURIMetaData: buildDidlLite(resource),
   });
 
+export const supportsSetNextAvTransportUri = async (
+  renderer: UpnpRendererDescriptor,
+): Promise<boolean> => {
+  const url = renderer.avTransport.scpdUrl;
+  if (!url) return false;
+  const response = await fetch(url, { signal: AbortSignal.timeout(SOAP_TIMEOUT_MS) });
+  if (!response.ok) throw new Error(`UPnP AVTransport SCPD failed HTTP ${response.status}`);
+  const actions: unknown = parser.parse(await response.text())?.scpd?.actionList?.action;
+  return [actions]
+    .flat()
+    .some(
+      (action) =>
+        action != null &&
+        typeof action === "object" &&
+        "name" in action &&
+        action.name === "SetNextAVTransportURI",
+    );
+};
+
+export const setNextAvTransportUri = (
+  renderer: UpnpRendererDescriptor,
+  resource: UpnpMediaResource | null,
+): Promise<Record<string, unknown>> =>
+  soapAction(renderer, "SetNextAVTransportURI", {
+    InstanceID: 0,
+    NextURI: resource?.url ?? "",
+    NextURIMetaData: resource ? buildDidlLite(resource) : "",
+  });
+
+const readUri = (value: unknown): string =>
+  typeof value === "string" && value !== "NOT_IMPLEMENTED" ? value : "";
+
+export const getMediaInfo = async (
+  renderer: UpnpRendererDescriptor,
+): Promise<{ currentUri: string; nextUri: string }> => {
+  const response = await soapAction(renderer, "GetMediaInfo", { InstanceID: 0 });
+  return { currentUri: readUri(response.CurrentURI), nextUri: readUri(response.NextURI) };
+};
+
 export const playAvTransport = (
   renderer: UpnpRendererDescriptor,
 ): Promise<Record<string, unknown>> => soapAction(renderer, "Play", { InstanceID: 0, Speed: 1 });
@@ -141,10 +180,11 @@ export const getTransportInfo = async (renderer: UpnpRendererDescriptor): Promis
 
 export const getPositionInfo = async (
   renderer: UpnpRendererDescriptor,
-): Promise<{ positionMs: number; durationMs: number }> => {
+): Promise<{ positionMs: number; durationMs: number; trackUri: string }> => {
   const response = await soapAction(renderer, "GetPositionInfo", { InstanceID: 0 });
   return {
     positionMs: parseUpnpTime(response.RelTime),
     durationMs: parseUpnpTime(response.TrackDuration),
+    trackUri: readUri(response.TrackURI),
   };
 };

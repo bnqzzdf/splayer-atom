@@ -56,6 +56,7 @@ const applyCoreSettingChange = (keyPath: string): void => {
     case "player.songLevel":
     case "player.allowTrialPlay":
     case "player.preloadNextTrack":
+    case "player.sacdUpnpFormat":
       refreshPlaybackPreload();
       break;
     case "listenbrainz.enabled":

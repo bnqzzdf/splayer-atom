@@ -1,18 +1,23 @@
 import type { AudioDevice, PlayerState } from "@shared/types/player";
 import { scanUpnpRenderers, type UpnpRendererDescriptor } from "@main/atom/upnp/discovery";
 import {
+  getMediaInfo,
   getPositionInfo,
   getTransportInfo,
   pauseAvTransport,
   playAvTransport,
   seekAvTransport,
   setAvTransportUri,
+  setNextAvTransportUri,
   stopAvTransport,
+  supportsSetNextAvTransportUri,
 } from "@main/atom/upnp/transport";
 import {
+  discardPreparedUpnpMedia,
   registerMediaFile,
   releaseMediaResource,
   shutdownUpnpMedia,
+  type PreparedUpnpMedia,
   type UpnpMediaResource,
 } from "@main/atom/upnp/media";
 
@@ -29,6 +34,7 @@ export interface UpnpOutputStatus {
 export interface UpnpOutputObservation {
   generation: number;
   status: UpnpOutputStatus;
+  boundary?: number;
 }
 
 export interface UpnpEndTracker {
@@ -100,9 +106,16 @@ interface UpnpLoadOptions {
 }
 
 const descriptors = new Map<string, UpnpRendererDescriptor>();
+const nextUriSupport = new WeakMap<UpnpRendererDescriptor, boolean>();
 let selectedId: string | null = null;
 let selectedDescriptor: UpnpRendererDescriptor | null = null;
 let currentResource: UpnpMediaResource | null = null;
+interface UpnpStagedTrack {
+  renderer: UpnpRendererDescriptor;
+  token: number;
+  resource: UpnpMediaResource;
+}
+let stagedTrack: UpnpStagedTrack | null = null;
 let generation = 0;
 let positionEpoch = 0;
 let endTracker: UpnpEndTracker = createUpnpEndTracker();
@@ -126,8 +139,8 @@ const runCommand = <T>(operation: () => Promise<T>): Promise<T> => {
   return result;
 };
 
-const notifyObserver = (): void => {
-  observer?.({ generation, status: { ...status } });
+const notifyObserver = (boundary?: number): void => {
+  observer?.({ generation, status: { ...status }, boundary });
 };
 
 const mapTransportState = (value: string): PlayerState => {
@@ -164,11 +177,52 @@ const ensureDescriptor = async (): Promise<UpnpRendererDescriptor> => {
   return discovered;
 };
 
+const releaseStagedTrack = async (staged: UpnpStagedTrack): Promise<void> => {
+  if (stagedTrack !== staged) return;
+  stagedTrack = null;
+  ++positionEpoch;
+  await releaseMediaResource(staged.resource);
+};
+
+const clearStagedTrack = async (staged: UpnpStagedTrack): Promise<void> => {
+  try {
+    await setNextAvTransportUri(staged.renderer, null);
+  } finally {
+    const info = await getMediaInfo(staged.renderer).catch(() => null);
+    if (info && info.nextUri !== staged.resource.url && info.currentUri !== staged.resource.url) {
+      await releaseStagedTrack(staged);
+    }
+  }
+};
+
+const commitStagedTrack = (
+  staged: UpnpStagedTrack,
+  state: "playing" | "paused",
+  position: Awaited<ReturnType<typeof getPositionInfo>>,
+): void => {
+  const previous = currentResource;
+  currentResource = staged.resource;
+  stagedTrack = null;
+  ++generation;
+  ++positionEpoch;
+  endTracker = { ...createUpnpEndTracker(), seenPlaying: state === "playing" };
+  const sameTrack = position.trackUri === staged.resource.url;
+  status = {
+    state,
+    position: sameTrack ? position.positionMs : 0,
+    duration: staged.resource.durationMs || (sameTrack ? position.durationMs : 0),
+    isFinished: false,
+  };
+  notifyObserver(staged.token);
+  void releaseMediaResource(previous);
+};
+
 const refreshStatus = async (): Promise<void> => {
   if (refreshPending) return refreshPending;
   refreshPending = (async () => {
     const refreshGeneration = generation;
     const refreshEpoch = positionEpoch;
+    const staged = stagedTrack;
     const renderer = await ensureDescriptor();
     const transportState = await getTransportInfo(renderer);
     let positionAvailable = true;
@@ -177,10 +231,10 @@ const refreshStatus = async (): Promise<void> => {
       return {
         positionMs: status.position,
         durationMs: status.duration,
+        trackUri: "",
       };
     });
-    if (refreshGeneration !== generation || refreshEpoch !== positionEpoch) return;
-    const nextState = mapTransportState(transportState);
+    let nextState = mapTransportState(transportState);
     const duration = position.durationMs || status.duration;
     const evaluated = advanceUpnpEndTracker(endTracker, {
       state: nextState,
@@ -188,18 +242,40 @@ const refreshStatus = async (): Promise<void> => {
       durationMs: duration,
       positionAvailable,
     });
+    let isFinished = evaluated.isFinished;
+    if (staged?.renderer === renderer) {
+      const info =
+        !position.trackUri || isFinished || nextState === "stopped"
+          ? await getMediaInfo(renderer).catch(() => null)
+          : null;
+      const advanced = (info?.currentUri || position.trackUri) === staged.resource.url;
+      if (advanced && nextState !== "playing") {
+        nextState = mapTransportState(await getTransportInfo(renderer));
+      }
+      if (refreshGeneration !== generation || refreshEpoch !== positionEpoch) return;
+      if (advanced && (nextState === "playing" || nextState === "paused")) {
+        commitStagedTrack(staged, nextState, position);
+        return;
+      }
+      if (advanced && nextState === "loading") return;
+      // 已预排时，先确认仍停在旧资源，避免把下一首进度归零当作旧曲结束。
+      isFinished =
+        info !== null &&
+        ((nextState === "stopped" && (isFinished || advanced)) ||
+          (isFinished && info.nextUri !== staged.resource.url));
+      if (advanced && !isFinished) return;
+    }
+    if (refreshGeneration !== generation || refreshEpoch !== positionEpoch) return;
     endTracker = evaluated.tracker;
     const observedPosition =
-      (nextState === "stopped" || evaluated.isFinished) &&
-      position.positionMs === 0 &&
-      status.position > 0
+      (nextState === "stopped" || isFinished) && position.positionMs === 0 && status.position > 0
         ? status.position
         : position.positionMs;
     status = {
       state: nextState,
       position: observedPosition,
       duration,
-      isFinished: evaluated.isFinished,
+      isFinished,
     };
     notifyObserver();
   })().finally(() => {
@@ -246,6 +322,64 @@ export const setUpnpOutputObserver = (
   observer = listener;
 };
 
+export const canStageUpnpNext = async (): Promise<boolean> => {
+  const renderer = selectedDescriptor;
+  if (!renderer || !currentResource || status.isFinished) return false;
+  if (status.state !== "playing" && status.state !== "paused") return false;
+  const known = nextUriSupport.get(renderer);
+  if (known !== undefined) return known;
+  const supported = await supportsSetNextAvTransportUri(renderer);
+  nextUriSupport.set(renderer, supported);
+  return supported;
+};
+
+export const stageUpnpNext = (
+  token: number,
+  media: PreparedUpnpMedia,
+  title: string,
+  isCurrent: () => boolean,
+): Promise<void> => {
+  const currentGeneration = generation;
+  const renderer = selectedDescriptor;
+  return runCommand(async () => {
+    let resource: UpnpMediaResource | null = null;
+    let registeredForPlayback = false;
+    try {
+      if (!renderer || !isCurrent() || currentGeneration !== generation || status.isFinished)
+        return;
+      if (stagedTrack) await clearStagedTrack(stagedTrack);
+      if (stagedTrack) return;
+      resource = await registerMediaFile(media.filePath, {
+        ...media,
+        rendererHost: new URL(renderer.location).hostname,
+        title,
+      });
+      if (!isCurrent() || currentGeneration !== generation || status.isFinished) return;
+      const staged = { renderer, token, resource };
+      stagedTrack = staged;
+      registeredForPlayback = true;
+      ++positionEpoch;
+      try {
+        await setNextAvTransportUri(renderer, staged.resource);
+      } catch (error) {
+        const info = await getMediaInfo(renderer).catch(() => null);
+        if (info && info.nextUri !== resource.url && info.currentUri !== resource.url) {
+          await releaseStagedTrack(staged);
+        }
+        throw error;
+      }
+    } finally {
+      if (!resource) await discardPreparedUpnpMedia(media);
+      else if (!registeredForPlayback) await releaseMediaResource(resource);
+    }
+  });
+};
+
+export const cancelUpnpNext = (token: number): Promise<void> =>
+  runCommand(async () => {
+    if (stagedTrack?.token === token) await clearStagedTrack(stagedTrack);
+  });
+
 export const loadUpnpFile = async (options: UpnpLoadOptions): Promise<void> => {
   const nextGeneration = ++generation;
   ++positionEpoch;
@@ -260,6 +394,7 @@ export const loadUpnpFile = async (options: UpnpLoadOptions): Promise<void> => {
   notifyObserver();
   await runCommand(async () => {
     const renderer = await ensureDescriptor();
+    if (stagedTrack) await clearStagedTrack(stagedTrack).catch(() => {});
     const rendererHost = new URL(renderer.location).hostname;
     const resource = await registerMediaFile(options.filePath, {
       rendererHost,
@@ -277,6 +412,7 @@ export const loadUpnpFile = async (options: UpnpLoadOptions): Promise<void> => {
       const previous = currentResource;
       currentResource = resource;
       await releaseMediaResource(previous);
+      if (stagedTrack) await clearStagedTrack(stagedTrack).catch(() => {});
       status = {
         state: "stopped",
         position: 0,
@@ -329,14 +465,19 @@ export const stopUpnpOutput = async (): Promise<void> => {
   try {
     await runCommand(async () => {
       const renderer = selectedId ? await ensureDescriptor() : null;
-      if (renderer) await stopAvTransport(renderer);
+      try {
+        if (renderer) await stopAvTransport(renderer);
+      } finally {
+        if (stagedTrack) await clearStagedTrack(stagedTrack).catch(() => {});
+      }
     });
   } finally {
     const previous = currentResource;
+    const next = stagedTrack;
     currentResource = null;
     status = { state: "stopped", position: 0, duration: 0, isFinished: false };
     notifyObserver();
-    await releaseMediaResource(previous);
+    await Promise.all([releaseMediaResource(previous), next && releaseStagedTrack(next)]);
   }
 };
 
@@ -382,6 +523,7 @@ export const releaseUpnpOutput = async (): Promise<void> => {
   ++positionEpoch;
   endTracker = createUpnpEndTracker();
   stopPolling();
+  await commandChain;
   const previous = currentResource;
   currentResource = null;
   selectedDescriptor = null;
@@ -389,5 +531,6 @@ export const releaseUpnpOutput = async (): Promise<void> => {
   status = { state: "stopped", position: 0, duration: 0, isFinished: false };
   notifyObserver();
   await releaseMediaResource(previous);
+  if (stagedTrack) await releaseStagedTrack(stagedTrack);
   await shutdownUpnpMedia();
 };

@@ -71,7 +71,7 @@ test("UPnP P2 keeps renderer observations and output switching inside existing C
   assert.match(upnpOutput, /advanceUpnpEndTracker/);
   assert.match(upnpOutput, /isNearUpnpEnd/);
   assert.match(session, /handleUpnpObservation/);
-  assert.match(session, /remote\.isFinished && observation\.generation !== upnpEndedGeneration/);
+  assert.match(session, /remote\.isFinished &&\s+observation\.generation !== upnpEndedGeneration/);
   assert.match(session, /prepareUpnpOutput\(deviceId!\)/);
   assert.doesNotMatch(session, /切换到 UPnP 将在 P2 实现|从 UPnP 切换输出将在 P2 实现/);
 });
@@ -80,7 +80,7 @@ test("UPnP stop always releases local execution state after a remote failure", (
   const commandIndex = stopUpnpOutput.indexOf("await runCommand");
   const finallyIndex = stopUpnpOutput.indexOf("finally");
   const resetIndex = stopUpnpOutput.indexOf('status = { state: "stopped"');
-  const releaseIndex = stopUpnpOutput.indexOf("await releaseMediaResource(previous)");
+  const releaseIndex = stopUpnpOutput.indexOf("releaseMediaResource(previous)");
   assert.ok(commandIndex >= 0);
   assert.ok(finallyIndex > commandIndex);
   assert.ok(resetIndex > finallyIndex);
@@ -99,7 +99,8 @@ test("UPnP online input reuses exact-byte materialization without provider or Di
   assert.doesNotMatch(upnpLoad, /materializeDirectInput/);
   assert.doesNotMatch(upnpLoad, /materializeUpnpInput|extractUpnpCue|extractUpnpSacd/);
   assert.match(upnpLoad, /preparedMedia \?\? \(await prepareUpnpPlaybackMedia\(item, resolved\)\)/);
-  assert.match(upnpLoad, /cacheAfterLoad\(media\.filePath\)/);
+  assert.match(upnpLoad, /cacheUpnpMedia\(resolved, media\)/);
+  assert.match(session, /cacheAfterLoad\(media\.filePath\)/);
 });
 
 test("terminal Core commands invalidate pending slow UPnP media preparation", () => {
@@ -133,7 +134,7 @@ test("UPnP projects quality from the actual local representation", () => {
   assert.match(session, /quality: mediaInfo\.quality, externalLyrics: \[\]/);
 });
 
-test("UPnP next-media preparation stays Core-side and does not touch Renderer transport", () => {
+test("UPnP uses the Core preloader and keeps renderer commands in the output", () => {
   assert.match(preloader, /startsWith\("upnp:"\)/);
   assert.match(preloader, /prepareUpnpPlaybackMedia\(item, source\)/);
   assert.match(preloader, /upnpMedia\?: PreparedUpnpMedia/);
@@ -143,7 +144,9 @@ test("UPnP next-media preparation stays Core-side and does not touch Renderer tr
   );
   assert.doesNotMatch(preloader, /setAvTransportUri|playUpnpOutput|registerMediaFile/);
   assert.doesNotMatch(upnpMedia, /setAvTransportUri|playAvTransport|scanUpnpDevices/);
-  assert.doesNotMatch(upnpOutput, /SetNextAVTransportURI|setNextAvTransportUri/);
+  assert.match(preloader, /stageUpnpNext\(/);
+  assert.match(upnpOutput, /setNextAvTransportUri\(renderer, staged\.resource\)/);
+  assert.match(session, /consumeUpnpPlaybackBoundary\(observation\.boundary, queue\)/);
   assert.match(
     preloader,
     /store\.get\("player\.preloadNextTrack"\) === true \|\|[\s\S]*isLocalDirectOutput\(store\.get\("player\.outputDevice"\)\)/,

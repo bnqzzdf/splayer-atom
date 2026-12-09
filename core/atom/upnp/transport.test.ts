@@ -13,12 +13,14 @@ import {
 } from "./media";
 import {
   buildDidlLite,
+  getMediaInfo,
   getPositionInfo,
   getTransportInfo,
   parseUpnpTime,
   playAvTransport,
   seekAvTransport,
   setAvTransportUri,
+  setNextAvTransportUri,
 } from "./transport";
 
 test("UPnP transport emits AVTransport SOAP and parses status", async () => {
@@ -40,7 +42,13 @@ test("UPnP transport emits AVTransport SOAP and parses status", async () => {
       }
       if (action === "GetPositionInfo") {
         response.end(
-          `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:GetPositionInfoResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><TrackDuration>0:03:04.500</TrackDuration><RelTime>0:01:02.250</RelTime></u:GetPositionInfoResponse></s:Body></s:Envelope>`,
+          `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:GetPositionInfoResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><TrackDuration>0:03:04.500</TrackDuration><RelTime>0:01:02.250</RelTime><TrackURI>http://host/current</TrackURI></u:GetPositionInfoResponse></s:Body></s:Envelope>`,
+        );
+        return;
+      }
+      if (action === "GetMediaInfo") {
+        response.end(
+          `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:GetMediaInfoResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><CurrentURI>http://host/current</CurrentURI><NextURI>NOT_IMPLEMENTED</NextURI></u:GetMediaInfoResponse></s:Body></s:Envelope>`,
         );
         return;
       }
@@ -75,12 +83,19 @@ test("UPnP transport emits AVTransport SOAP and parses status", async () => {
 
   try {
     await setAvTransportUri(renderer, resource);
+    await setNextAvTransportUri(renderer, resource);
+    await setNextAvTransportUri(renderer, null);
     await playAvTransport(renderer);
     await seekAvTransport(renderer, 62250);
     assert.equal(await getTransportInfo(renderer), "PLAYING");
     assert.deepEqual(await getPositionInfo(renderer), {
       positionMs: 62250,
       durationMs: 184500,
+      trackUri: "http://host/current",
+    });
+    assert.deepEqual(await getMediaInfo(renderer), {
+      currentUri: "http://host/current",
+      nextUri: "",
     });
 
     const setUri = requests.find((request) => request.action === "SetAVTransportURI");
@@ -88,6 +103,10 @@ test("UPnP transport emits AVTransport SOAP and parses status", async () => {
     assert.match(setUri.body, /<InstanceID>0<\/InstanceID>/);
     assert.match(setUri.body, /A &amp;amp; B &amp;lt;Track&amp;gt;/);
     assert.match(setUri.body, /a=1&amp;amp;b=2/);
+    const [stage, clear] = requests.filter((request) => request.action === "SetNextAVTransportURI");
+    assert.match(stage.body, /<NextURI>[^<]+a=1&amp;b=2<\/NextURI>/);
+    assert.match(stage.body, /<NextURIMetaData>.*A &amp;amp; B/);
+    assert.match(clear.body, /<NextURI><\/NextURI><NextURIMetaData><\/NextURIMetaData>/);
     const seek = requests.find((request) => request.action === "Seek");
     assert.match(seek?.body ?? "", /<Target>0:01:02<\/Target>/);
   } finally {

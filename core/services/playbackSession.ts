@@ -32,6 +32,7 @@ import {
   consumeDirectPlaybackBoundary,
   consumeProcessedPlaybackBoundary,
   consumePlaybackPreload,
+  consumeUpnpPlaybackBoundary,
   invalidatePlaybackPreload,
   schedulePlaybackPreload,
   waitForPlaybackPreloadIdle,
@@ -128,6 +129,8 @@ let autoClose = {
 };
 let autoCloseTimer: NodeJS.Timeout | null = null;
 let upnpEndedGeneration = -1;
+let upnpLoadedGeneration = -1;
+let upnpPlayingGeneration = -1;
 
 const MAX_CONSECUTIVE_LOAD_FAILURES = 5;
 
@@ -333,8 +336,46 @@ const handleUpnpNaturalEnd = (): void => {
 const handleUpnpObservation = (observation: UpnpOutputObservation): void => {
   if (!isUpnpSelected() || getSelectedUpnpOutput() !== selectedOutputId()) return;
   const remote = observation.status;
+  if (observation.boundary !== undefined) {
+    if (upnpLoadedGeneration !== loadGeneration || !ownsPlayback()) return;
+    const prepared = consumeUpnpPlaybackBoundary(observation.boundary, queue);
+    if (!prepared) {
+      handleUpnpNaturalEnd();
+      return;
+    }
+    upnpLoadedGeneration = ++loadGeneration;
+    const { item, source, media } = prepared;
+    const duration = Math.max(media.durationMs, remote.duration);
+    cacheUpnpMedia(source, media);
+    const mediaInfo = beginUpnpTrack(item, media, duration, remote.state === "playing");
+    const track = mediaInfo.quality ? { ...item.track, quality: mediaInfo.quality } : item.track;
+    const detail = mediaInfo.quality
+      ? { quality: mediaInfo.quality, externalLyrics: [] }
+      : undefined;
+    commitGaplessSessionProjection(
+      prepared.queueIndex,
+      { ...item, track },
+      source.source,
+      duration,
+      detail,
+      mediaInfo,
+      remote,
+    );
+  }
   publishUpnpObservedStatus(remote);
-  if (remote.isFinished && observation.generation !== upnpEndedGeneration) {
+  if (
+    remote.state === "playing" &&
+    observation.generation !== upnpPlayingGeneration &&
+    upnpLoadedGeneration === loadGeneration
+  ) {
+    upnpPlayingGeneration = observation.generation;
+    scheduleNextPlaybackPreload();
+  }
+  if (
+    remote.isFinished &&
+    observation.generation !== upnpEndedGeneration &&
+    upnpLoadedGeneration === loadGeneration
+  ) {
     upnpEndedGeneration = observation.generation;
     handleUpnpNaturalEnd();
   }
@@ -374,6 +415,35 @@ const assertUpnpResolvedTrackSupported = (
   }
 };
 
+const cacheUpnpMedia = (resolved: ResolvedPlaybackSource, media: PreparedUpnpMedia): void => {
+  if (media.deleteOnRelease && /^https?:\/\//i.test(resolved.source) && resolved.cacheAfterLoad) {
+    void resolved
+      .cacheAfterLoad(media.filePath)
+      .catch((error) => playerLog.warn(`[upnp] source cache failed: ${String(error)}`));
+  }
+};
+
+const beginUpnpTrack = (
+  item: PlaybackQueueItem,
+  media: PreparedUpnpMedia,
+  duration: number,
+  playing: boolean,
+  preserveListenBrainzSession = false,
+): MediaInfo => {
+  const track = item.track;
+  neteaseScrobble.onTrackLoaded(track, item.context, duration, playing);
+  if (!preserveListenBrainzSession) listenbrainz.onTrackLoaded(track, duration, playing);
+  beginCorePlayStats({ ...track, duration, quality: media.quality }, playing);
+  return {
+    title: track.title,
+    artists: track.artists,
+    album: track.album,
+    duration,
+    cover: track.cover,
+    quality: media.quality,
+  };
+};
+
 const loadUpnpResolvedTrack = async (
   item: PlaybackQueueItem,
   resolved: ResolvedPlaybackSource,
@@ -393,11 +463,7 @@ const loadUpnpResolvedTrack = async (
     await discardPreparedUpnpMedia(media);
     return null;
   }
-  if (media.deleteOnRelease && /^https?:\/\//i.test(resolved.source) && resolved.cacheAfterLoad) {
-    void resolved
-      .cacheAfterLoad(media.filePath)
-      .catch((error) => playerLog.warn(`[upnp] source cache failed: ${String(error)}`));
-  }
+  cacheUpnpMedia(resolved, media);
   try {
     await loadUpnpFile({
       filePath: media.filePath,
@@ -413,17 +479,7 @@ const loadUpnpResolvedTrack = async (
   }
   const observed = getUpnpOutputStatus();
   const duration = Math.max(media.durationMs || 0, observed.duration || 0);
-  neteaseScrobble.onTrackLoaded(track, item.context, duration, false);
-  if (!preserveListenBrainzSession) listenbrainz.onTrackLoaded(track, duration, false);
-  beginCorePlayStats({ ...track, duration, quality: media.quality }, false);
-  return {
-    title: track.title,
-    artists: track.artists,
-    album: track.album,
-    duration,
-    cover: track.cover,
-    quality: media.quality,
-  };
+  return beginUpnpTrack(item, media, duration, false, preserveListenBrainzSession);
 };
 
 const scheduleNextPlaybackPreload = (): void => {
@@ -431,15 +487,23 @@ const scheduleNextPlaybackPreload = (): void => {
     invalidatePlaybackPreload();
     return;
   }
+  const upnp = isUpnpSelected();
+  if (upnp) {
+    const { state } = getUpnpOutputStatus();
+    if (state !== "playing" && state !== "paused") return;
+  }
   const effectiveRepeat = mode === "personalFm" ? "list" : repeat;
-  const targetIndex = nextPlaybackPreloadIndex(
-    index,
-    queue.length,
-    effectiveRepeat,
-    shuffle,
-    (candidate) =>
-      store.get("player.fuckDjMode") === true ? shouldSkipDjTrack(queue[candidate].track) : false,
-  );
+  const shouldSkip = (candidate: number): boolean =>
+    store.get("player.fuckDjMode") === true && shouldSkipDjTrack(queue[candidate].track);
+  const upnpRepeatsCurrent =
+    upnp &&
+    mode === "queue" &&
+    (effectiveRepeat === "one" || (effectiveRepeat === "list" && queue.length === 1)) &&
+    queue[index] != null &&
+    !shouldSkip(index);
+  const targetIndex = upnpRepeatsCurrent
+    ? index
+    : nextPlaybackPreloadIndex(index, queue.length, effectiveRepeat, shuffle, shouldSkip);
   if (targetIndex === null) {
     invalidatePlaybackPreload();
     return;
@@ -510,6 +574,7 @@ const loadIndex = async (
     nowPlaying.update({ ...item.track, duration }, detail);
     publish();
     publishTrackLoaded(item, resolved.source, autoPlay, detail ?? undefined, mediaInfo);
+    upnpLoadedGeneration = generation;
     if (autoPlay) await playUpnpOutput();
     else publishUpnpObservedStatus();
     scheduleNextPlaybackPreload();
@@ -838,6 +903,7 @@ export const play = async (): Promise<void> => {
   }
   if (isUpnpSelected()) {
     await playUpnpOutput();
+    scheduleNextPlaybackPreload();
     return;
   }
   await getPlayer().play();
@@ -1178,6 +1244,7 @@ const commitGaplessSessionProjection = (
   duration: number,
   detail?: TrackDetail,
   mediaInfo?: MediaInfo,
+  upnpStatus?: UpnpOutputStatus,
 ): void => {
   const track = item.track;
   if (mode === "personalFm") {
@@ -1195,11 +1262,12 @@ const commitGaplessSessionProjection = (
   }
   active = index >= 0;
   sourceRecoveryAttempts = 0;
+  const playing = !upnpStatus || upnpStatus.state === "playing";
   nowPlaying.update({ ...track, duration }, detail ?? null);
-  nowPlaying.onPosition(0, true);
-  nowPlaying.onPlayStateChange("playing");
+  nowPlaying.onPosition(upnpStatus?.position ?? 0, playing);
+  nowPlaying.onPlayStateChange(upnpStatus?.state ?? "playing");
   publish();
-  publishTrackLoaded(item, source, true, detail, {
+  publishTrackLoaded(item, source, playing, detail, {
     ...mediaInfo,
     duration,
     quality: mediaInfo?.quality ?? detail?.quality,

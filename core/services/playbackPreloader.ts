@@ -20,6 +20,7 @@ import {
   prepareUpnpPlaybackMedia,
   type PreparedUpnpMedia,
 } from "@main/atom/upnp/media";
+import { canStageUpnpNext, cancelUpnpNext, stageUpnpNext } from "@main/atom/upnp/output";
 import {
   resolvePlaybackSource,
   type ResolvedPlaybackSource,
@@ -40,6 +41,7 @@ interface PreparedPlaybackSource {
   processedDetail?: TrackDetail;
   processedMediaInfo?: MediaInfo;
   upnpMedia?: PreparedUpnpMedia;
+  upnpStage?: { token: number; media: PreparedUpnpMedia };
 }
 
 export interface ConsumedPlaybackPreload {
@@ -74,7 +76,8 @@ let directStageChain: Promise<void> = Promise.resolve();
 
 const shouldPrepareNextInput = (): boolean =>
   store.get("player.preloadNextTrack") === true ||
-  isLocalDirectOutput(store.get("player.outputDevice"));
+  isLocalDirectOutput(store.get("player.outputDevice")) ||
+  store.get("player.outputDevice")?.startsWith("upnp:") === true;
 
 const buildPreloadKey = (queueIndex: number, item: PlaybackQueueItem): string =>
   [
@@ -92,6 +95,7 @@ const buildPreloadKey = (queueIndex: number, item: PlaybackQueueItem): string =>
     store.get("player.songLevel"),
     store.get("player.allowTrialPlay"),
     store.get("player.outputDevice") ?? "",
+    store.get("player.outputDevice")?.startsWith("upnp:") ? store.get("player.sacdUpnpFormat") : "",
     store.get("player.alsaPlaybackMode"),
   ].join("::");
 
@@ -129,10 +133,17 @@ const queueUpnpCleanup = (media: PreparedUpnpMedia | undefined): void => {
   );
 };
 
+const cancelUpnpStage = (token: number): void => {
+  void cancelUpnpNext(token).catch((error) =>
+    playerLog.warn(`[session] UPnP next cancellation failed: ${String(error)}`),
+  );
+};
+
 const clearPrepared = (cleanupOwned: boolean): void => {
   const directSource = prepared?.directSource ?? null;
   const processedSource = prepared?.processedSource ?? null;
   const upnpMedia = prepared?.upnpMedia;
+  const upnpStage = prepared?.upnpStage;
   pendingKey = null;
   prepared = null;
   if (cleanupOwned) {
@@ -141,6 +152,7 @@ const clearPrepared = (cleanupOwned: boolean): void => {
     queueDirectCleanup(directSource);
     queueDirectCleanup(processedSource);
     queueUpnpCleanup(upnpMedia);
+    if (upnpStage) cancelUpnpStage(upnpStage.token);
   }
 };
 
@@ -335,6 +347,13 @@ export const schedulePlaybackPreload = (queueIndex: number, item: PlaybackQueueI
 
   void (async () => {
     try {
+      const upnp = store.get("player.outputDevice")?.startsWith("upnp:") === true;
+      const stageUpnp = upnp && (await canStageUpnpNext().catch(() => false));
+      if (token !== preloadToken) return;
+      if (upnp && !stageUpnp && store.get("player.preloadNextTrack") !== true) {
+        pendingKey = null;
+        return;
+      }
       let source = await resolvePlaybackSource(item.track);
       if (token !== preloadToken || buildPreloadKey(queueIndex, item) !== key) return;
 
@@ -372,7 +391,7 @@ export const schedulePlaybackPreload = (queueIndex: number, item: PlaybackQueueI
           directDetail = staged.detail;
           directMediaInfo = staged.mediaInfo;
         }
-      } else if (store.get("player.outputDevice")?.startsWith("upnp:") === true) {
+      } else if (upnp) {
         try {
           upnpMedia = await prepareUpnpPlaybackMedia(item, source);
         } catch (error) {
@@ -420,8 +439,18 @@ export const schedulePlaybackPreload = (queueIndex: number, item: PlaybackQueueI
         processedSource,
         processedDetail,
         processedMediaInfo,
-        upnpMedia,
+        upnpMedia: stageUpnp ? undefined : upnpMedia,
+        upnpStage: stageUpnp && upnpMedia ? { token, media: upnpMedia } : undefined,
       };
+      if (stageUpnp && upnpMedia) {
+        await stageUpnpNext(
+          token,
+          upnpMedia,
+          item.track.title || upnpMedia.filePath.split("/").pop() || upnpMedia.filePath,
+          () => token === preloadToken && buildPreloadKey(queueIndex, item) === key,
+        ).catch((error) => playerLog.warn(`[session] UPnP next staging failed: ${String(error)}`));
+        return;
+      }
       playerLog.debug(
         directGeneration !== null
           ? `[session] preloaded Direct next: ${item.track.title} generation=${directGeneration}`
@@ -458,10 +487,24 @@ export const consumePlaybackPreload = (
     upnpMedia: prepared.upnpMedia,
   };
   preloadToken++;
+  if (prepared.upnpStage) cancelUpnpStage(prepared.upnpStage.token);
   cancelDirectStageNow();
   cancelProcessedStageNow();
   clearPrepared(false);
   return result;
+};
+
+export const consumeUpnpPlaybackBoundary = (token: number, queue: readonly PlaybackQueueItem[]) => {
+  if (!prepared || prepared.upnpStage?.token !== token) return null;
+  const { queueIndex, key, source, upnpStage } = prepared;
+  const item = queue[queueIndex];
+  if (!item || buildPreloadKey(queueIndex, item) !== key) {
+    invalidatePlaybackPreload();
+    return null;
+  }
+  preloadToken++;
+  clearPrepared(false);
+  return { queueIndex, item, source, media: upnpStage.media };
 };
 
 export const consumeDirectPlaybackBoundary = (
