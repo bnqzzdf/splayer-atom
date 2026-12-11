@@ -76,7 +76,7 @@ start_process() {
         export ATOM_DATA_DIR="${DATA_DIR}"
         export ATOM_CACHE_DIR="${CACHE_DIR}"
         export ATOM_MUSIC_DIR="${MUSIC_HOME}"
-        export ATOM_TEMP_DIR="${CACHE_DIR}"
+        export ATOM_TEMP_DIR="${ATOM_TEMP_DIR:-${TRIM_PKGTMP:-$VAR_DIR}}"
         export ATOM_SERVER_PORT="${PORT}"
         export ATOM_APP_PACKAGED=1
         export NODE_ENV=production

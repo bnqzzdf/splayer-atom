@@ -48,12 +48,22 @@ interface RegisterMediaOptions {
 const resources = new Map<string, UpnpMediaResource>();
 let server: http.Server | null = null;
 let port = 0;
+let tempDir: string | null = null;
 
-const inputTempRoot = (): string =>
-  path.join(runtimeEnvironment.tempDir, "splayer-atom-upnp-input", String(process.pid));
+export const initializeUpnpMediaTemp = (): string => {
+  if (tempDir === null) {
+    const base = path.resolve(runtimeEnvironment.tempDir);
+    fs.mkdirSync(base, { recursive: true });
+    tempDir = fs.mkdtempSync(path.join(base, "splayer-atom-upnp-"));
+  }
+  return tempDir;
+};
 
-const generatedTempRoot = (): string =>
-  path.join(runtimeEnvironment.tempDir, "splayer-atom-upnp-generated", String(process.pid));
+export const cleanupUpnpMediaTemp = (): void => {
+  if (tempDir === null) return;
+  fs.rmSync(tempDir, { recursive: true, force: true });
+  tempDir = null;
+};
 
 const extensionForSource = (source: string): string => {
   try {
@@ -397,7 +407,7 @@ export const registerMediaFile = async (
 
 export const materializeUpnpInput = async (source: string): Promise<string> => {
   const filePath = path.join(
-    inputTempRoot(),
+    initializeUpnpMediaTemp(),
     `${crypto.randomUUID()}${extensionForSource(source)}`,
   );
   await writeExactHttpInput(source, filePath);
@@ -414,7 +424,7 @@ export const extractUpnpCueWav = async (
   cuePath: string,
   trackNum: number,
 ): Promise<UpnpGeneratedInput> => {
-  const filePath = path.join(generatedTempRoot(), `${crypto.randomUUID()}.wav`);
+  const filePath = path.join(initializeUpnpMediaTemp(), `${crypto.randomUUID()}.wav`);
   try {
     const result = await getEngine().extractCueWav(cuePath, trackNum, filePath);
     return { filePath, durationMs: Math.max(0, result.durationMs) };
@@ -428,7 +438,7 @@ export const extractUpnpCueDsf = async (
   cuePath: string,
   trackNum: number,
 ): Promise<UpnpGeneratedInput> => {
-  const filePath = path.join(generatedTempRoot(), `${crypto.randomUUID()}.dsf`);
+  const filePath = path.join(initializeUpnpMediaTemp(), `${crypto.randomUUID()}.dsf`);
   try {
     const result = await getEngine().extractCueDsf(cuePath, trackNum, filePath);
     return { filePath, durationMs: Math.max(0, result.durationMs) };
@@ -442,7 +452,7 @@ export const extractUpnpSacdDsf = async (
   isoPath: string,
   trackNum: number,
 ): Promise<UpnpGeneratedInput> => {
-  const filePath = path.join(generatedTempRoot(), `${crypto.randomUUID()}.dsf`);
+  const filePath = path.join(initializeUpnpMediaTemp(), `${crypto.randomUUID()}.dsf`);
   try {
     const result = await getEngine().extractSacdDsf(isoPath, trackNum, filePath);
     return { filePath, durationMs: Math.max(0, result.durationMs) };
@@ -456,7 +466,7 @@ export const extractUpnpSacdDff = async (
   isoPath: string,
   trackNum: number,
 ): Promise<UpnpGeneratedInput> => {
-  const filePath = path.join(generatedTempRoot(), `${crypto.randomUUID()}.dff`);
+  const filePath = path.join(initializeUpnpMediaTemp(), `${crypto.randomUUID()}.dff`);
   try {
     const result = await getEngine().extractSacdDff(isoPath, trackNum, filePath);
     return {
@@ -472,8 +482,7 @@ export const extractUpnpSacdDff = async (
 
 export const discardUpnpInput = async (filePath: string): Promise<void> => {
   const candidate = path.resolve(filePath);
-  const roots = [inputTempRoot(), generatedTempRoot()].map((value) => path.resolve(value));
-  if (!roots.some((root) => candidate.startsWith(`${root}${path.sep}`))) return;
+  if (tempDir === null || !candidate.startsWith(`${tempDir}${path.sep}`)) return;
   await fsp.rm(candidate, { force: true }).catch(() => {});
 };
 
@@ -500,8 +509,4 @@ export const shutdownUpnpMedia = async (): Promise<void> => {
     port = 0;
     await new Promise<void>((resolve) => current.close(() => resolve()));
   }
-  await Promise.all([
-    fsp.rm(inputTempRoot(), { recursive: true, force: true }).catch(() => {}),
-    fsp.rm(generatedTempRoot(), { recursive: true, force: true }).catch(() => {}),
-  ]);
 };

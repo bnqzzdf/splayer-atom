@@ -1,27 +1,42 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { access, mkdtemp, readdir, readFile, readlink, rm, writeFile } from "node:fs/promises";
+import {
+  access,
+  mkdtemp,
+  readdir,
+  readFile,
+  readlink,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import {
+  cleanupUpnpMediaTemp,
   discardPreparedUpnpMedia,
   discardUpnpInput,
   inferUpnpMime,
+  initializeUpnpMediaTemp,
   materializeUpnpInput,
   registerMediaFile,
   releaseMediaResource,
   shutdownUpnpMedia,
 } from "./media";
 
-test("UPnP HTTP input and cleanup use the configured Core temporary directory", async () => {
+test("UPnP HTTP input uses a private directory kept until Core exit", async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), "splayer-atom-upnp-temp-"));
   const previous = process.env.ATOM_TEMP_DIR;
   const bytes = Buffer.from("ID3-fixture");
   const server = http.createServer((_request, response) => response.end(bytes));
   process.env.ATOM_TEMP_DIR = dir;
   try {
+    const workDir = initializeUpnpMediaTemp();
+    assert.equal(path.dirname(workDir), dir);
+    assert.match(path.basename(workDir), /^splayer-atom-upnp-/);
+    if (process.platform !== "win32") assert.equal((await stat(workDir)).mode & 0o777, 0o700);
     const listening = once(server, "listening");
     server.listen(0, "127.0.0.1");
     await listening;
@@ -29,19 +44,24 @@ test("UPnP HTTP input and cleanup use the configured Core temporary directory", 
     assert.ok(address && typeof address === "object");
 
     const filePath = await materializeUpnpInput(`http://127.0.0.1:${address.port}/track.mp3`);
-    try {
-      assert.equal(
-        path.dirname(filePath),
-        path.join(dir, "splayer-atom-upnp-input", String(process.pid)),
-      );
-      assert.deepEqual(await readFile(filePath), bytes);
-    } finally {
-      await discardUpnpInput(filePath);
-    }
+    assert.equal(path.dirname(filePath), workDir);
+    assert.deepEqual(await readFile(filePath), bytes);
+    await discardUpnpInput(filePath);
     await assert.rejects(access(filePath), { code: "ENOENT" });
+
+    await shutdownUpnpMedia();
+    assert.equal(initializeUpnpMediaTemp(), workDir);
+    await access(workDir);
+
+    const leftover = path.join(workDir, "interrupted.part");
+    await writeFile(leftover, bytes);
+    cleanupUpnpMediaTemp();
+    await assert.rejects(access(workDir), { code: "ENOENT" });
+    await access(dir);
+    assert.notEqual(initializeUpnpMediaTemp(), workDir);
   } finally {
     try {
-      await shutdownUpnpMedia();
+      cleanupUpnpMediaTemp();
     } finally {
       if (previous === undefined) delete process.env.ATOM_TEMP_DIR;
       else process.env.ATOM_TEMP_DIR = previous;

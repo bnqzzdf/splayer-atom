@@ -39,6 +39,7 @@ const start = async (): Promise<void> => {
     { registerPluginControlEvents },
     listenbrainz,
     { streamingControl },
+    { initializeUpnpMediaTemp, cleanupUpnpMediaTemp },
   ] = await Promise.all([
     import("@main/utils/logger"),
     import("@main/database"),
@@ -52,9 +53,34 @@ const start = async (): Promise<void> => {
     import("@main/services/pluginControl"),
     import("@main/services/listenbrainz"),
     import("@main/services/streaming/control"),
+    import("@main/atom/upnp/media"),
   ]);
 
   initLogger();
+  const shutdown = (signal: NodeJS.Signals): void => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    coreLog.info(`Atom Core 收到 ${signal}，保存用户配置后退出`);
+    let exitCode = 0;
+    try {
+      store.flushImmediate();
+    } catch (error) {
+      exitCode = 1;
+      coreLog.error("退出前保存用户配置失败", error);
+    }
+    process.exit(exitCode);
+  };
+
+  process.once("SIGINT", () => shutdown("SIGINT"));
+  process.once("SIGTERM", () => shutdown("SIGTERM"));
+  process.once("exit", () => {
+    try {
+      cleanupUpnpMediaTemp();
+    } catch (error) {
+      coreLog.warn("退出时清理 UPnP 临时目录失败", error);
+    }
+  });
+  initializeUpnpMediaTemp();
   if (migrationBackup) coreLog.info(`Core 数据迁移备份已创建: ${migrationBackup}`);
   database.initDatabase();
   await songCache.init();
@@ -76,22 +102,6 @@ const start = async (): Promise<void> => {
     .then(({ repairCorruptedWavTags }) => repairCorruptedWavTags())
     .catch((error) => coreLog.warn("WAV 标签编码修复失败", error));
 
-  const shutdown = (signal: NodeJS.Signals): void => {
-    if (shuttingDown) return;
-    shuttingDown = true;
-    coreLog.info(`Atom Core 收到 ${signal}，保存用户配置后退出`);
-    let exitCode = 0;
-    try {
-      store.flushImmediate();
-    } catch (error) {
-      exitCode = 1;
-      coreLog.error("退出前保存用户配置失败", error);
-    }
-    process.exit(exitCode);
-  };
-
-  process.once("SIGINT", () => shutdown("SIGINT"));
-  process.once("SIGTERM", () => shutdown("SIGTERM"));
   coreLog.info(`Atom Core 已启动: ${status.host ?? "0.0.0.0"}:${status.port ?? 14558}`);
 };
 

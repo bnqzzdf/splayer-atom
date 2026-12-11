@@ -28,3 +28,11 @@ test("Core shutdown flushes durable settings and exits without graceful runtime 
     assert.doesNotMatch(shutdown, new RegExp(forbidden.replace(".", "\\.")));
   }
 });
+
+test("Core initializes UPnP media storage and cleans it on exit", () => {
+  assert.match(coreEntry, /process.once\("exit", \(\) => \{\s*try \{\s*cleanupUpnpMediaTemp\(\)/);
+  assert.ok(
+    coreEntry.indexOf("initializeUpnpMediaTemp();") <
+      coreEntry.indexOf("await server.startServer()"),
+  );
+});
