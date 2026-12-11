@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
-import { defineConfig } from "vite";
+import { defineConfig, type ConfigEnv, type UserConfig } from "vite";
 import UnoCSS from "unocss/vite";
 import vue from "@vitejs/plugin-vue";
 import AutoImport from "unplugin-auto-import/vite";
@@ -20,7 +20,7 @@ const getGitCommit = (): string => sourceIdentity?.commit ?? "unknown";
 
 const getGitDate = (): string => sourceIdentity?.date ?? "unknown";
 
-export default defineConfig({
+const config = ({ command }: ConfigEnv): UserConfig => ({
   root,
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
@@ -84,8 +84,11 @@ export default defineConfig({
       },
     }),
     Components({
+      dts: command === "serve",
       dirs: ["src/components"],
       resolvers: [RekaResolver(), IconsResolver({ prefix: "icon", customCollections: ["sp"] })],
     }),
   ],
 });
+
+export default defineConfig(config);
