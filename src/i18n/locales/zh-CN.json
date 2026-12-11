@@ -213,7 +213,6 @@
     "platforms": "流媒体"
   },
   "home": {
-    "greetingLine": "{greeting}，{name}",
     "greeting": {
       "dawn": "凌晨好",
       "morning": "早上好",
@@ -223,8 +222,8 @@
     },
     "stats": {
       "weekDuration": "本周时长",
-      "newFavorites": "新增收藏",
       "listenStreak": "连续收听",
+      "localTracks": "本地曲库",
       "unitHour": "h",
       "unitSong": "首",
       "unitDay": "天"
@@ -235,81 +234,72 @@
       "minutes": "{minutes} 分钟"
     },
     "subtitle": {
-      "plain1": "愿今天有好音乐与你相伴",
-      "plain2": "戴上耳机，让世界安静一会儿",
-      "plain3": "音乐已就绪，挑一首开始吧",
-      "streak": "你已连续收听 {days} 天，继续保持",
-      "weekListened": "本周已经听了 {duration}",
-      "weekMore": "本周比上周多听了 {duration}",
-      "weekLess": "本周比上周少听了 {duration}",
-      "favorites": "本周新收藏了 {count} 首歌",
-      "recent": "今天想听点什么？继续上次的 {count} 首最近播放吧"
+      "plain": "音乐已就绪，挑一张专辑开始聆听",
+      "today": "今天已听 {duration}",
+      "todayWithLibrary": "今天已听 {duration} · 本地共 {albums} 张专辑",
+      "weekListened": "本周累计收听 {duration}",
+      "weekWithStreak": "本周已听 {duration} · 已连续收听 {days} 天",
+      "library": "本地曲库共 {albums} 张专辑 · {tracks} 首曲目"
     },
     "quickActions": {
-      "luck": {
-        "title": "试试手气",
-        "desc": "随机播放一首",
-        "empty": "曲库里还没有歌曲"
+      "shuffleLocal": {
+        "title": "本地随机漫游",
+        "desc": "从本地曲库随机生成队列",
+        "empty": "本地曲库里还没有曲目"
       },
-      "daily": {
-        "title": "每日推荐",
-        "desc": "每天为你精选"
+      "localAlbums": {
+        "title": "本地专辑",
+        "desc": "按专辑浏览本地曲库"
       },
-      "heartMode": {
-        "title": "心动模式",
-        "desc": "根据喜好智能播放"
-      },
-      "fm": {
-        "title": "私人 FM",
-        "desc": "为你不停推荐"
-      }
-    },
-    "continue": {
-      "repeatTitle": "反复聆听",
-      "repeatSubtitle": "你最常听的 {count} 首歌",
-      "continueTitle": "继续聆听",
-      "continueSubtitle": "你最近在听的 {count} 首歌",
-      "empty": "还没有播放记录，去听点什么吧",
-      "playCount": "播放 {count} 次"
-    },
-    "recommend": {
-      "title": "专属歌单",
-      "titleGuest": "推荐歌单",
-      "subtitle": "为你量身定制的歌单精选",
-      "subtitleGuest": "大家都在听的热门歌单"
-    },
-    "radar": {
-      "title": "雷达歌单",
-      "subtitle": "持续推荐符合你的音乐口味"
-    },
-    "artists": {
-      "title": "歌手推荐",
-      "subtitle": "发现你可能喜欢的音乐人"
-    },
-    "albums": {
-      "title": "新碟上架",
-      "subtitle": "新鲜出炉的专辑"
-    },
-    "hero": {
-      "play": "立即播放",
-      "addQueue": "添加到队列",
-      "empty": "暂无可播放的曲目",
-      "added": "已添加 {count} 首到播放队列",
-      "daily": {
-        "tag": "每日推荐",
-        "title": "从「{song}」听起",
-        "subtitle": "根据你的口味精选 · {count} 首"
-      },
-      "local": {
-        "tag": "本地曲库",
-        "title": "随机翻到了「{song}」",
-        "subtitle": "从本地曲库随机精选 · {count} 首"
+      "folders": {
+        "title": "文件夹",
+        "desc": "按目录结构直接选歌"
       },
       "liked": {
-        "tag": "我的最爱",
-        "title": "听听你喜欢的音乐吧~",
-        "subtitle": "你收藏的全部音乐 · {count} 首"
+        "title": "我喜欢的",
+        "desc": "重温本地红心收藏"
       }
+    },
+    "history": {
+      "title": "播放记录",
+      "tabRecent": "最近播放",
+      "tabTop": "最常循环",
+      "viewAll": "查看全部",
+      "empty": "还没有播放记录，先挑一首听听吧",
+      "justNow": "刚刚",
+      "minutesAgo": "{count} 分钟前",
+      "hoursAgo": "{count} 小时前",
+      "daysAgo": "{count} 天前",
+      "playCount": "{count} 次",
+      "sourceLocal": "本地"
+    },
+    "recentlyAdded": {
+      "title": "最近入库",
+      "subtitle": "新加入本地曲库的专辑",
+      "viewAll": "全部专辑"
+    },
+    "rediscover": {
+      "title": "重新发现",
+      "subtitle": "从本地曲库挑几张好久没听的专辑",
+      "refresh": "换一批"
+    },
+    "playlists": {
+      "title": "我的歌单",
+      "subtitle": "你在本地整理的自建歌单"
+    },
+    "hero": {
+      "albumTag": "今日选碟",
+      "localTag": "本地随机",
+      "play": "立即播放",
+      "addQueue": "加入队列",
+      "shuffle": "换一张",
+      "empty": "暂无可播放的曲目",
+      "added": "已添加 {count} 首到播放队列",
+      "randomSubtitle": "从本地曲库随机挑选 · {count} 首",
+      "emptyTitle": "还没有本地音乐",
+      "emptyDesc": "添加你的本地音乐目录后，这里会为你展示专辑选碟、最近入库和播放记录",
+      "addFolder": "添加音乐文件夹",
+      "browsePlatforms": "去流媒体看看"
     }
   },
   "login": {
@@ -1818,8 +1808,23 @@
     "newSongs": "新歌首发",
     "newAlbums": "新碟首发",
     "ncmNewAlbums": "新碟上架",
+    "ncmRecommendPlaylists": "推荐歌单",
     "ncmSpecialRanks": "云音乐特色榜",
     "ncmGlobalRanks": "全球媒体榜",
+    "ncmQuick": {
+      "daily": {
+        "title": "每日推荐",
+        "desc": "每天为你精选"
+      },
+      "heartMode": {
+        "title": "心动模式",
+        "desc": "根据喜好智能播放"
+      },
+      "fm": {
+        "title": "私人 FM",
+        "desc": "为你不停推荐"
+      }
+    },
     "hotArtists": "热门歌手",
     "fansCount": "{count} 粉丝",
     "ranks": "榜单",

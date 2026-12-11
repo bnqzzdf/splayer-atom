@@ -213,7 +213,6 @@
     "platforms": "Streaming"
   },
   "home": {
-    "greetingLine": "{greeting}, {name}",
     "greeting": {
       "dawn": "Good morning",
       "morning": "Good morning",
@@ -223,8 +222,8 @@
     },
     "stats": {
       "weekDuration": "This week",
-      "newFavorites": "New favorites",
       "listenStreak": "Streak",
+      "localTracks": "Local tracks",
       "unitHour": "h",
       "unitSong": "songs",
       "unitDay": "days"
@@ -235,81 +234,72 @@
       "minutes": "{minutes} min"
     },
     "subtitle": {
-      "plain1": "May good music keep you company today",
-      "plain2": "Put on your headphones and let the world quiet down",
-      "plain3": "Music's ready — pick a track to start",
-      "streak": "You've listened {days} days straight, keep it up",
-      "weekListened": "You've listened for {duration} this week",
-      "weekMore": "That's {duration} more than last week",
-      "weekLess": "That's {duration} less than last week",
-      "favorites": "You added {count} new favorites this week",
-      "recent": "What to play today? Pick up your {count} recently played"
+      "plain": "Music is ready — pick an album to start",
+      "today": "Listened {duration} today",
+      "todayWithLibrary": "Listened {duration} today · {albums} local albums",
+      "weekListened": "Listened {duration} this week",
+      "weekWithStreak": "Listened {duration} this week · {days}-day streak",
+      "library": "{albums} albums · {tracks} tracks in your local library"
     },
     "quickActions": {
-      "luck": {
-        "title": "Feeling lucky",
-        "desc": "Play a random track",
-        "empty": "No tracks available yet"
+      "shuffleLocal": {
+        "title": "Shuffle Local",
+        "desc": "Play a random local mix",
+        "empty": "No tracks in your local library yet"
       },
-      "daily": {
-        "title": "Daily picks",
-        "desc": "Fresh picks every day"
+      "localAlbums": {
+        "title": "Local Albums",
+        "desc": "Browse library by album"
       },
-      "heartMode": {
-        "title": "Heart mode",
-        "desc": "Smart play by your taste"
-      },
-      "fm": {
-        "title": "Personal FM",
-        "desc": "Endless recommendations"
-      }
-    },
-    "continue": {
-      "repeatTitle": "On Repeat",
-      "repeatSubtitle": "Your {count} most-played tracks",
-      "continueTitle": "Continue Listening",
-      "continueSubtitle": "{count} tracks you recently played",
-      "empty": "No play history yet — go listen to something",
-      "playCount": "Played {count} time | Played {count} times"
-    },
-    "recommend": {
-      "title": "Made For You",
-      "titleGuest": "Recommended Playlists",
-      "subtitle": "Playlists handpicked for your taste",
-      "subtitleGuest": "Popular playlists everyone's listening to"
-    },
-    "radar": {
-      "title": "Radar",
-      "subtitle": "Keeps recommending music for your taste"
-    },
-    "artists": {
-      "title": "Artists",
-      "subtitle": "Discover artists you may like"
-    },
-    "albums": {
-      "title": "New Releases",
-      "subtitle": "Freshly released albums"
-    },
-    "hero": {
-      "play": "Play now",
-      "addQueue": "Add to queue",
-      "empty": "No playable tracks",
-      "added": "Added {count} tracks to the queue",
-      "daily": {
-        "tag": "Daily Mix",
-        "title": "Start with “{song}”",
-        "subtitle": "Picked for your taste · {count} tracks"
-      },
-      "local": {
-        "tag": "Local",
-        "title": "Randomly landed on “{song}”",
-        "subtitle": "Random picks from your library · {count} tracks"
+      "folders": {
+        "title": "Folders",
+        "desc": "Browse by directory"
       },
       "liked": {
-        "tag": "Favorites",
-        "title": "Revisit your favorites~",
-        "subtitle": "All your liked music · {count} tracks"
+        "title": "Favorites",
+        "desc": "Revisit your liked tracks"
       }
+    },
+    "history": {
+      "title": "Listening History",
+      "tabRecent": "Recently Played",
+      "tabTop": "Most Played",
+      "viewAll": "View all",
+      "empty": "No play history yet — pick something to play",
+      "justNow": "Just now",
+      "minutesAgo": "{count}m ago",
+      "hoursAgo": "{count}h ago",
+      "daysAgo": "{count}d ago",
+      "playCount": "{count} plays",
+      "sourceLocal": "Local"
+    },
+    "recentlyAdded": {
+      "title": "Recently Added",
+      "subtitle": "Latest albums added to your library",
+      "viewAll": "All albums"
+    },
+    "rediscover": {
+      "title": "Rediscover",
+      "subtitle": "Local albums to revisit today",
+      "refresh": "Shuffle"
+    },
+    "playlists": {
+      "title": "My Playlists",
+      "subtitle": "Your local curated playlists"
+    },
+    "hero": {
+      "albumTag": "Album Spotlight",
+      "localTag": "Local Mix",
+      "play": "Play now",
+      "addQueue": "Add to queue",
+      "shuffle": "Another",
+      "empty": "No playable tracks",
+      "added": "Added {count} tracks to the queue",
+      "randomSubtitle": "Random picks from your library · {count} tracks",
+      "emptyTitle": "No local music yet",
+      "emptyDesc": "Add your local music folders to see album spotlights, recent additions, and playback history here",
+      "addFolder": "Add music folder",
+      "browsePlatforms": "Explore platforms"
     }
   },
   "login": {
@@ -1818,8 +1808,23 @@
     "newSongs": "New Releases",
     "newAlbums": "New Albums",
     "ncmNewAlbums": "New Albums",
+    "ncmRecommendPlaylists": "Recommended Playlists",
     "ncmSpecialRanks": "Featured Charts",
     "ncmGlobalRanks": "Global Media Charts",
+    "ncmQuick": {
+      "daily": {
+        "title": "Daily Picks",
+        "desc": "Fresh picks every day"
+      },
+      "heartMode": {
+        "title": "Heart Mode",
+        "desc": "Smart play by your taste"
+      },
+      "fm": {
+        "title": "Personal FM",
+        "desc": "Endless recommendations"
+      }
+    },
     "hotArtists": "Popular Artists",
     "fansCount": "{count} fans",
     "ranks": "Ranks",

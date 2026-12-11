@@ -33,6 +33,9 @@ import {
   type NcmToplist,
   type NcmToplistEntry,
 } from "@/apis/playlist/netease";
+import { fetchRecommendPlaylists } from "@/apis/recommend/netease";
+import { useHeartMode } from "@/composables/useHeartMode";
+import { useFmMode } from "@/composables/useFmMode";
 import { formatCompact } from "@/utils/format";
 import {
   ALL_PLATFORMS,
@@ -61,11 +64,43 @@ import IconLucideRefreshCw from "~icons/lucide/refresh-cw";
 import IconLucideMusic from "~icons/lucide/music";
 import IconLucideDisc3 from "~icons/lucide/disc-3";
 import IconLucideChevronRight from "~icons/lucide/chevron-right";
+import IconLucideCalendarDays from "~icons/lucide/calendar-days";
+import IconLucideRadio from "~icons/lucide/radio";
+import IconSpHeartMode from "~icons/sp/heart-mode";
 
 const { t, locale } = useI18n();
 const providerSessions = useProviderSessionsStore();
 const coreCapabilities = useCoreCapabilitiesStore();
 const router = useRouter();
+const { enterHeartMode } = useHeartMode();
+const { enterFmMode } = useFmMode();
+
+const playHeartMode = useThrottleFn(() => enterHeartMode(), 800);
+const playFm = useThrottleFn(() => enterFmMode(), 800);
+
+const neteaseQuickActions = computed(() => [
+  {
+    key: "daily",
+    icon: IconLucideCalendarDays,
+    title: t("platformHome.ncmQuick.daily.title"),
+    desc: t("platformHome.ncmQuick.daily.desc"),
+    run: () => void router.push("/daily"),
+  },
+  {
+    key: "heartMode",
+    icon: IconSpHeartMode,
+    title: t("platformHome.ncmQuick.heartMode.title"),
+    desc: t("platformHome.ncmQuick.heartMode.desc"),
+    run: playHeartMode,
+  },
+  {
+    key: "fm",
+    icon: IconLucideRadio,
+    title: t("platformHome.ncmQuick.fm.title"),
+    desc: t("platformHome.ncmQuick.fm.desc"),
+    run: playFm,
+  },
+]);
 
 interface GenreItem {
   id: string;
@@ -346,6 +381,13 @@ const ncmHotArtistSection = (artists: CoverItem[]): HomeSection =>
     items: artists.slice(0, SHELF_LIMIT).map((artist) => coverToNeteaseItem(artist, "artist")),
   });
 
+const ncmRecommendPlaylistSection = (playlists: CoverItem[]): HomeSection => ({
+  key: "ncm-recommend-playlists",
+  title: t("platformHome.ncmRecommendPlaylists"),
+  variant: "cards",
+  items: playlists.slice(0, SHELF_LIMIT).map((item) => coverToNeteaseItem(item, "playlist")),
+});
+
 const SHELF_LOADERS: Record<string, (tab: string) => Promise<HomeSection | null>> = {
   "qm-new-songs": async (tab) => {
     const tracks = await fetchQQMusicNewSongs(30, Number(tab));
@@ -514,13 +556,15 @@ const load = async (): Promise<void> => {
       ];
       nextGenres = groupsToGenres(groups);
     } else {
-      const [newAlbums, hotArtists, toplist] = await Promise.all([
+      const [recommendPlaylists, newAlbums, hotArtists, toplist] = await Promise.all([
+        fetchRecommendPlaylists(true).catch(() => [] as CoverItem[]),
         loadShelf("ncm-new-albums"),
         loadShelf("ncm-hot-artists"),
         fetchNeteaseToplist().catch(() => null),
       ]);
       const rankGroups = toplist ? ncmRankGroups(toplist) : [];
       nextSections = [
+        ...(recommendPlaylists.length ? [ncmRecommendPlaylistSection(recommendPlaylists)] : []),
         ...presentShelves([newAlbums, hotArtists]),
         ...normalizeNeteaseRanks(rankGroups),
       ];
@@ -665,6 +709,30 @@ onMounted(async () => {
           </button>
         </div>
 
+
+        <div
+          v-if="platform === 'netease' && currentAuthed && !error"
+          class="grid grid-cols-1 gap-3 sm:grid-cols-3"
+        >
+          <SCard
+            v-for="action in neteaseQuickActions"
+            :key="action.key"
+            radius="xl"
+            hoverable
+            class="flex items-center gap-3"
+            @click="action.run()"
+          >
+            <div
+              class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"
+            >
+              <component :is="action.icon" class="size-5" />
+            </div>
+            <div class="min-w-0">
+              <div class="truncate text-sm font-medium text-on-surface">{{ action.title }}</div>
+              <div class="truncate text-xs text-on-surface-variant/50">{{ action.desc }}</div>
+            </div>
+          </SCard>
+        </div>
 
         <div
           v-if="loading && !sections.length"

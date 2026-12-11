@@ -270,7 +270,10 @@ export const kgHotArtistToItem = (artist: {
   kind: "artist",
 });
 
-export const coverToNeteaseItem = (cover: CoverItem, kind: "album" | "artist"): HomeItem => ({
+export const coverToNeteaseItem = (
+  cover: CoverItem,
+  kind: "album" | "artist" | "playlist",
+): HomeItem => ({
   id: cover.id,
   title: cover.title,
   subtitle: cover.subtitle || undefined,
