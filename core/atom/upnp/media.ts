@@ -8,6 +8,7 @@ import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 import { writeExactHttpInput } from "@main/atom/exactInput";
+import { runtimeEnvironment } from "@main/atom/runtime/environment";
 import { parseSacdPlaybackSource } from "@main/atom/sacdInput";
 import { getEngine } from "@main/services/engine";
 import { store } from "@main/store";
@@ -49,10 +50,10 @@ let server: http.Server | null = null;
 let port = 0;
 
 const inputTempRoot = (): string =>
-  path.join(os.tmpdir(), "splayer-atom-upnp-input", String(process.pid));
+  path.join(runtimeEnvironment.tempDir, "splayer-atom-upnp-input", String(process.pid));
 
 const generatedTempRoot = (): string =>
-  path.join(os.tmpdir(), "splayer-atom-upnp-generated", String(process.pid));
+  path.join(runtimeEnvironment.tempDir, "splayer-atom-upnp-generated", String(process.pid));
 
 const extensionForSource = (source: string): string => {
   try {

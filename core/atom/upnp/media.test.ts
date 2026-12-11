@@ -1,16 +1,55 @@
 import assert from "node:assert/strict";
-import { access, mkdtemp, readdir, readlink, rm, writeFile } from "node:fs/promises";
+import { once } from "node:events";
+import { access, mkdtemp, readdir, readFile, readlink, rm, writeFile } from "node:fs/promises";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import {
   discardPreparedUpnpMedia,
+  discardUpnpInput,
   inferUpnpMime,
+  materializeUpnpInput,
   registerMediaFile,
   releaseMediaResource,
   shutdownUpnpMedia,
 } from "./media";
+
+test("UPnP HTTP input and cleanup use the configured Core temporary directory", async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "splayer-atom-upnp-temp-"));
+  const previous = process.env.ATOM_TEMP_DIR;
+  const bytes = Buffer.from("ID3-fixture");
+  const server = http.createServer((_request, response) => response.end(bytes));
+  process.env.ATOM_TEMP_DIR = dir;
+  try {
+    const listening = once(server, "listening");
+    server.listen(0, "127.0.0.1");
+    await listening;
+    const address = server.address();
+    assert.ok(address && typeof address === "object");
+
+    const filePath = await materializeUpnpInput(`http://127.0.0.1:${address.port}/track.mp3`);
+    try {
+      assert.equal(
+        path.dirname(filePath),
+        path.join(dir, "splayer-atom-upnp-input", String(process.pid)),
+      );
+      assert.deepEqual(await readFile(filePath), bytes);
+    } finally {
+      await discardUpnpInput(filePath);
+    }
+    await assert.rejects(access(filePath), { code: "ENOENT" });
+  } finally {
+    try {
+      await shutdownUpnpMedia();
+    } finally {
+      if (previous === undefined) delete process.env.ATOM_TEMP_DIR;
+      else process.env.ATOM_TEMP_DIR = previous;
+      server.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+});
 
 test("UPnP media listener serves immutable file bytes with HEAD and single Range", async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), "splayer-atom-upnp-media-"));
