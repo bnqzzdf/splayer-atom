@@ -213,13 +213,6 @@
     "platforms": "流媒体"
   },
   "home": {
-    "greeting": {
-      "dawn": "凌晨好",
-      "morning": "早上好",
-      "noon": "中午好",
-      "afternoon": "下午好",
-      "evening": "晚上好"
-    },
     "stats": {
       "weekDuration": "本周时长",
       "listenStreak": "连续收听",
@@ -241,28 +234,10 @@
       "weekWithStreak": "本周已听 {duration} · 已连续收听 {days} 天",
       "library": "本地曲库共 {albums} 张专辑 · {tracks} 首曲目"
     },
-    "quickActions": {
-      "shuffleLocal": {
-        "title": "本地随机漫游",
-        "desc": "从本地曲库随机生成队列",
-        "empty": "本地曲库里还没有曲目"
-      },
-      "localAlbums": {
-        "title": "本地专辑",
-        "desc": "按专辑浏览本地曲库"
-      },
-      "folders": {
-        "title": "文件夹",
-        "desc": "按目录结构直接选歌"
-      },
-      "liked": {
-        "title": "我喜欢的",
-        "desc": "重温本地红心收藏"
-      }
-    },
     "history": {
       "title": "播放记录",
-      "tabRecent": "最近播放",
+      "tabAlbums": "最近专辑",
+      "tabRecent": "最近单曲",
       "tabTop": "最常循环",
       "viewAll": "查看全部",
       "empty": "还没有播放记录，先挑一首听听吧",
@@ -293,6 +268,7 @@
       "play": "立即播放",
       "addQueue": "加入队列",
       "shuffle": "换一张",
+      "viewAlbum": "查看专辑详情",
       "empty": "暂无可播放的曲目",
       "added": "已添加 {count} 首到播放队列",
       "randomSubtitle": "从本地曲库随机挑选 · {count} 首",

@@ -213,13 +213,6 @@
     "platforms": "Streaming"
   },
   "home": {
-    "greeting": {
-      "dawn": "Good morning",
-      "morning": "Good morning",
-      "noon": "Good afternoon",
-      "afternoon": "Good afternoon",
-      "evening": "Good evening"
-    },
     "stats": {
       "weekDuration": "This week",
       "listenStreak": "Streak",
@@ -241,28 +234,10 @@
       "weekWithStreak": "Listened {duration} this week · {days}-day streak",
       "library": "{albums} albums · {tracks} tracks in your local library"
     },
-    "quickActions": {
-      "shuffleLocal": {
-        "title": "Shuffle Local",
-        "desc": "Play a random local mix",
-        "empty": "No tracks in your local library yet"
-      },
-      "localAlbums": {
-        "title": "Local Albums",
-        "desc": "Browse library by album"
-      },
-      "folders": {
-        "title": "Folders",
-        "desc": "Browse by directory"
-      },
-      "liked": {
-        "title": "Favorites",
-        "desc": "Revisit your liked tracks"
-      }
-    },
     "history": {
       "title": "Listening History",
-      "tabRecent": "Recently Played",
+      "tabAlbums": "Recent Albums",
+      "tabRecent": "Recent Tracks",
       "tabTop": "Most Played",
       "viewAll": "View all",
       "empty": "No play history yet — pick something to play",
@@ -293,6 +268,7 @@
       "play": "Play now",
       "addQueue": "Add to queue",
       "shuffle": "Another",
+      "viewAlbum": "View album",
       "empty": "No playable tracks",
       "added": "Added {count} tracks to the queue",
       "randomSubtitle": "Random picks from your library · {count} tracks",

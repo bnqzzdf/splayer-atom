@@ -111,4 +111,35 @@ describe("Stats Core Protocol client", () => {
     expect(recent[0]?.playedAt).toBe(1700000000000);
     expect(recent[0]?.track.cover).toMatch(/\/cache\/covers\/recent\.jpg$/);
   });
+
+  it("fetches recent albums and projects cover URLs", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ protocol: { version: 1 } }))
+      .mockResolvedValueOnce(
+        jsonResponse([
+          {
+            playedAt: 1700000005000,
+            track: {
+              id: "track-3",
+              title: "Movement I",
+              source: "local",
+              artists: [{ name: "Bach" }],
+              album: { id: "alb-1", name: "Cello Suites" },
+              duration: 240000,
+              cover: "cache://covers/album.jpg",
+            },
+          },
+        ]),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { statsClient } = await import("./statsClient");
+    const recentAlbums = await statsClient.getRecentAlbums(6);
+
+    expect(fetchMock.mock.calls[1]?.[0]).toBe("http://localhost:14558/api/stats/recent-albums?limit=6");
+    expect(recentAlbums).toHaveLength(1);
+    expect(recentAlbums[0]?.track.album?.name).toBe("Cello Suites");
+    expect(recentAlbums[0]?.track.cover).toMatch(/\/cache\/covers\/album\.jpg$/);
+  });
 });

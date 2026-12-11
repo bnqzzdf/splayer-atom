@@ -28,16 +28,24 @@ describe("Home local album selection helpers", () => {
     expect(sortRecentlyAddedAlbums(albums, 3).map((a) => a.id)).toEqual(["c", "d", "a"]);
   });
 
-  it("pickSpotlightAlbum prefers albums with covers and excludes current album when possible", () => {
-    const withCover = makeAlbum("covered", 100, "/covers/a.jpg");
-    const withoutCover = makeAlbum("plain", 200);
+  it("pickSpotlightAlbum is deterministic per day, prefers covers, and cycles cleanly with step", () => {
+    const covered1 = makeAlbum("covered-1", 100, "/covers/1.jpg");
+    const covered2 = makeAlbum("covered-2", 150, "/covers/2.jpg");
+    const covered3 = makeAlbum("covered-3", 180, "/covers/3.jpg");
+    const plain = makeAlbum("plain", 200);
+    const albums = [plain, covered2, covered1, covered3];
 
-    for (let i = 0; i < 10; i++) {
-      expect(pickSpotlightAlbum([withoutCover, withCover])?.id).toBe("covered");
-    }
+    const first = pickSpotlightAlbum(albums, { dateKey: "2026-12-11" });
+    const second = pickSpotlightAlbum(albums, { dateKey: "2026-12-11" });
+    expect(first?.id).toBe(second?.id);
 
-    expect(pickSpotlightAlbum([withCover, withoutCover], "covered")?.id).toBe("plain");
-    expect(pickSpotlightAlbum([withCover], "covered")?.id).toBe("covered");
+    const stepPicks = [0, 1, 2].map(
+      (step) => pickSpotlightAlbum(albums, { dateKey: "2026-12-11", step })?.id,
+    );
+    expect(new Set(stepPicks).size).toBe(3);
+    expect(stepPicks).not.toContain("plain");
+
+    expect(pickSpotlightAlbum([plain], { dateKey: "2026-12-11" })?.id).toBe("plain");
     expect(pickSpotlightAlbum([])).toBeNull();
   });
 

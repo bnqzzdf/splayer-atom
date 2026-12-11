@@ -10,9 +10,6 @@ const tagEditorSource = read(
   new URL("../../src/components/modals/TagEditorDialog.vue", import.meta.url),
 );
 const searchSource = read(new URL("../../src/pages/Search.vue", import.meta.url));
-const quickActionsSource = read(
-  new URL("../../src/composables/home/useQuickActions.ts", import.meta.url),
-);
 const dailySource = read(
   new URL("../../src/composables/home/useLocalLibraryHome.ts", import.meta.url),
 );
@@ -42,13 +39,7 @@ test("active Library requests use the Core client and shared event envelope", ()
   );
 
   assert.match(tagEditorSource, /libraryClient\.readTags/);
-  for (const source of [
-    searchSource,
-    quickActionsSource,
-    dailySource,
-    artistLoaderSource,
-    playerSource,
-  ]) {
+  for (const source of [searchSource, dailySource, artistLoaderSource, playerSource]) {
     assert.match(source, /libraryClient\./);
     assert.doesNotMatch(source, /window\.api\.library\./);
   }

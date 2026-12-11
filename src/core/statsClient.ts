@@ -4,6 +4,7 @@ import type {
   HourlyPlayStats,
   LibraryStats,
   PlayStatsSummary,
+  RecentAlbum,
   RecentTrack,
   StatsApi,
   TopAlbum,
@@ -30,6 +31,11 @@ export const statsClient: StatsApi = {
     })),
   getRecentTracks: async (limit) =>
     (await request<RecentTrack[]>(`/stats/recent-tracks?limit=${limit}`)).map((item) => ({
+      ...item,
+      track: mapTrack(item.track),
+    })),
+  getRecentAlbums: async (limit) =>
+    (await request<RecentAlbum[]>(`/stats/recent-albums?limit=${limit}`)).map((item) => ({
       ...item,
       track: mapTrack(item.track),
     })),

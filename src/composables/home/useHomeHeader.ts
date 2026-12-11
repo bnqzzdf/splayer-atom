@@ -20,17 +20,6 @@ export const useHomeHeader = () => {
     return t("home.duration.minutes", { minutes });
   };
 
-  const greetingKey = computed(() => {
-    const hour = new Date().getHours();
-    if (hour < 6) return "home.greeting.dawn";
-    if (hour < 12) return "home.greeting.morning";
-    if (hour < 14) return "home.greeting.noon";
-    if (hour < 18) return "home.greeting.afternoon";
-    return "home.greeting.evening";
-  });
-
-  const greetingTitle = computed(() => t(greetingKey.value));
-
   const stats = ref<PlayStatsSummary | null>(null);
   const libraryStats = ref<LibraryStats | null>(null);
 
@@ -55,7 +44,7 @@ export const useHomeHeader = () => {
     },
   ]);
 
-  const greetingSub = computed(() => {
+  const statusSummary = computed(() => {
     const play = stats.value;
     const lib = libraryStats.value;
     if (play && play.todayListenedMs >= 60_000) {
@@ -95,5 +84,5 @@ export const useHomeHeader = () => {
     }
   };
 
-  return { greetingTitle, greetingSub, headerStats, load };
+  return { statusSummary, headerStats, load };
 };

@@ -1,6 +1,42 @@
 import type { AlbumSummary } from "@shared/types/library";
 import type { Track } from "@shared/types/player";
 
+export const getLocalDateKey = (date = new Date()): string => {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+};
+
+export const hashString = (input: string): number => {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return hash >>> 0;
+};
+
+const createSeededRandom = (seed: number): (() => number) => {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+};
+
+export const seededShuffle = <T>(items: readonly T[], seed: number): T[] => {
+  const list = [...items];
+  const nextRand = createSeededRandom(seed);
+  for (let i = list.length - 1; i > 0; i--) {
+    const j = Math.floor(nextRand() * (i + 1));
+    [list[i], list[j]] = [list[j]!, list[i]!];
+  }
+  return list;
+};
+
 const shuffleCopy = <T>(items: readonly T[]): T[] => {
   const list = [...items];
   for (let i = list.length - 1; i > 0; i--) {
@@ -31,16 +67,24 @@ export const sortRecentlyAddedAlbums = (
     .sort((a, b) => b.addedAt - a.addedAt || a.name.localeCompare(b.name))
     .slice(0, Math.max(0, limit));
 
+export interface SpotlightPickOptions {
+  dateKey?: string;
+  step?: number;
+}
+
 export const pickSpotlightAlbum = (
   albums: readonly AlbumSummary[],
-  excludeId?: string,
+  options: SpotlightPickOptions = {},
 ): AlbumSummary | null => {
   if (albums.length === 0) return null;
-  const candidates =
-    excludeId && albums.length > 1 ? albums.filter((album) => album.id !== excludeId) : albums;
-  const covered = candidates.filter((album) => Boolean(album.cover));
-  const pool = covered.length > 0 ? covered : candidates;
-  return pool[Math.floor(Math.random() * pool.length)] ?? null;
+  const covered = albums.filter((album) => Boolean(album.cover));
+  const pool = [...(covered.length > 0 ? covered : albums)].sort((a, b) =>
+    a.id.localeCompare(b.id),
+  );
+  const dateKey = options.dateKey ?? getLocalDateKey();
+  const ordered = seededShuffle(pool, hashString(dateKey));
+  const step = Math.abs(Math.trunc(options.step ?? 0));
+  return ordered[step % ordered.length] ?? null;
 };
 
 export const pickRediscoverAlbums = (

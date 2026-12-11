@@ -14,7 +14,7 @@ import {
 } from "./localSelection";
 
 const SECTION_LIMIT = 6;
-const HERO_PREVIEW_COUNT = 4;
+const HERO_PREVIEW_COUNT = 6;
 const RANDOM_FALLBACK_LIMIT = 50;
 
 export interface HomeHero {
@@ -41,6 +41,7 @@ export const useLocalLibraryHome = () => {
   const libraryEmpty = ref(false);
   const recentlyAddedAlbums = shallowRef<AlbumSummary[]>([]);
   const rediscoverAlbums = shallowRef<AlbumSummary[]>([]);
+  const spotlightStep = ref(0);
   let cachedRecentAlbumKeys = new Set<string>();
   let loadSeq = 0;
 
@@ -86,11 +87,11 @@ export const useLocalLibraryHome = () => {
     };
   };
 
-  const loadSpotlight = async (excludeAlbumId?: string): Promise<void> => {
+  const loadSpotlight = async (): Promise<void> => {
     const seq = ++loadSeq;
     heroLoading.value = true;
     try {
-      const album = pickSpotlightAlbum(allAlbums.value, excludeAlbumId);
+      const album = pickSpotlightAlbum(allAlbums.value, { step: spotlightStep.value });
       const nextHero = album ? await buildAlbumHero(album) : await buildRandomHero();
       if (seq !== loadSeq) return;
       hero.value = nextHero;
@@ -132,6 +133,7 @@ export const useLocalLibraryHome = () => {
 
   const load = async (recentTracks: readonly Track[] = []): Promise<void> => {
     cachedRecentAlbumKeys = collectRecentAlbumKeys(recentTracks);
+    spotlightStep.value = 0;
     heroLoading.value = true;
     const [albumsRes] = await Promise.all([
       libraryClient.getAlbums().catch(() => ({ success: false as const, data: undefined })),
@@ -178,7 +180,8 @@ export const useLocalLibraryHome = () => {
   };
 
   const shuffleHero = async (): Promise<void> => {
-    await loadSpotlight(hero.value?.album?.id);
+    spotlightStep.value += 1;
+    await loadSpotlight();
   };
 
   const playLocalAlbum = async (album: AlbumSummary): Promise<void> => {

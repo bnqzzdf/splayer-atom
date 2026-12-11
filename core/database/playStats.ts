@@ -8,6 +8,7 @@ import type {
   PlayStatsSummary,
   TopTrack,
   RecentTrack,
+  RecentAlbum,
   DailyPlayStats,
   HourlyPlayStats,
   TopAlbum,
@@ -187,6 +188,40 @@ export const getRecentTracks = (limit: number): RecentTrack[] => {
     }));
   } catch (error) {
     libraryLog.error("读取最近播放失败:", error);
+    return [];
+  }
+};
+
+export const getRecentAlbums = (limit: number): RecentAlbum[] => {
+  try {
+    const rows = getDb()
+      .prepare(
+        `SELECT track_json, started_at
+         FROM (
+           SELECT track_json, started_at,
+                  ROW_NUMBER() OVER (
+                    PARTITION BY source,
+                      COALESCE(
+                        json_extract(track_json, '$.album.id'),
+                        LOWER(json_extract(track_json, '$.album.name'))
+                      )
+                    ORDER BY started_at DESC, id DESC
+                  ) AS rn
+           FROM play_history
+           WHERE source != 'streaming'
+             AND TRIM(COALESCE(json_extract(track_json, '$.album.name'), '')) != ''
+         )
+         WHERE rn = 1
+         ORDER BY started_at DESC
+         LIMIT ?`,
+      )
+      .all(limit) as { track_json: string; started_at: number }[];
+    return rows.map((row) => ({
+      track: JSON.parse(row.track_json) as Track,
+      playedAt: row.started_at,
+    }));
+  } catch (error) {
+    libraryLog.error("读取最近播放专辑失败:", error);
     return [];
   }
 };

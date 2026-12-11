@@ -45,6 +45,7 @@ test("Web Stats queries and favorite mutation share one Core client", () => {
     "/stats/library",
     "/stats/top-tracks",
     "/stats/recent-tracks",
+    "/stats/recent-albums",
     "/stats/daily",
     "/stats/hourly",
     "/stats/top-albums",
