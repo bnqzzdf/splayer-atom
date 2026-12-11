@@ -50,7 +50,7 @@ test("Core production build targets Node 24 and keeps only better-sqlite3 extern
 });
 
 test("Web Control uses a standalone Vite build without Electron main or preload", () => {
-  assert.match(webConfigSource, /export default defineConfig\(\{/);
+  assert.match(webConfigSource, /export default defineConfig\(/);
   assert.match(webConfigSource, /out", "renderer"/);
   assert.match(webConfigSource, /index: resolve\(root, "index\.html"\)/);
   assert.doesNotMatch(webConfigSource, /electron|preload|ATOM_CORE_WEB_BUILD/);
