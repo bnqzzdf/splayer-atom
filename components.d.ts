@@ -80,6 +80,7 @@ declare module 'vue' {
     IconLucideEyeOff: typeof import('~icons/lucide/eye-off')['default']
     IconLucideFlame: typeof import('~icons/lucide/flame')['default']
     IconLucideFolderOpen: typeof import('~icons/lucide/folder-open')['default']
+    IconLucideFolderPlus: typeof import('~icons/lucide/folder-plus')['default']
     IconLucideGithub: typeof import('~icons/lucide/github')['default']
     IconLucideGripVertical: typeof import('~icons/lucide/grip-vertical')['default']
     IconLucideHardDrive: typeof import('~icons/lucide/hard-drive')['default']
