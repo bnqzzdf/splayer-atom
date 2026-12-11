@@ -115,6 +115,7 @@ import { getLibraryStats } from "@main/database";
 import {
   getPlayHistoryDaily,
   getPlayHistoryHourly,
+  getRecentTracks,
   getStatsSummary,
   getTopAlbums,
   getTopArtists,
@@ -492,6 +493,9 @@ export const buildHeadlessRoutes = (): Hono => {
   api.get("/stats/library", (c) => c.json(getLibraryStats()));
   api.get("/stats/top-tracks", (c) =>
     c.json(getTopTracks(boundedInt(c.req.query("limit"), 10, 1, 100))),
+  );
+  api.get("/stats/recent-tracks", (c) =>
+    c.json(getRecentTracks(boundedInt(c.req.query("limit"), 12, 1, 100))),
   );
   api.get("/stats/daily", (c) =>
     c.json(getPlayHistoryDaily(boundedInt(c.req.query("days"), 30, 1, 365))),

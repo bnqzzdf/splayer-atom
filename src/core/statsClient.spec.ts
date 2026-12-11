@@ -81,4 +81,34 @@ describe("Stats Core Protocol client", () => {
     };
     expect(favoriteBody.track.cover).toBe("cache://covers/favorite.jpg");
   });
+
+  it("fetches recent tracks and projects cover URLs", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ protocol: { version: 1 } }))
+      .mockResolvedValueOnce(
+        jsonResponse([
+          {
+            playedAt: 1700000000000,
+            track: {
+              id: "track-2",
+              title: "Recent Track",
+              source: "local",
+              artists: [{ name: "Artist" }],
+              duration: 240000,
+              cover: "cache://covers/recent.jpg",
+            },
+          },
+        ]),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { statsClient } = await import("./statsClient");
+    const recent = await statsClient.getRecentTracks(9);
+
+    expect(fetchMock.mock.calls[1]?.[0]).toBe("http://localhost:14558/api/stats/recent-tracks?limit=9");
+    expect(recent).toHaveLength(1);
+    expect(recent[0]?.playedAt).toBe(1700000000000);
+    expect(recent[0]?.track.cover).toMatch(/\/cache\/covers\/recent\.jpg$/);
+  });
 });

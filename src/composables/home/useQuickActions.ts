@@ -1,69 +1,59 @@
-import { useUserStore } from "@/stores/user";
-import { useHeartMode } from "@/composables/useHeartMode";
-import { useFmMode } from "@/composables/useFmMode";
 import { toast } from "@/composables/useToast";
 import * as player from "@/core/player";
 import { libraryClient } from "@/core/libraryClient";
-import IconDices from "~icons/lucide/dices";
-import IconCalendarDays from "~icons/lucide/calendar-days";
-import IconHeart from "~icons/sp/heart-mode";
-import IconRadio from "~icons/lucide/radio";
+import IconLucideShuffle from "~icons/lucide/shuffle";
+import IconLucideDisc3 from "~icons/lucide/disc-3";
+import IconLucideFolder from "~icons/lucide/folder";
+import IconMaterialSymbolsFavoriteOutline from "~icons/material-symbols/favorite-outline-rounded";
+
+const SHUFFLE_BATCH_SIZE = 50;
 
 export const useQuickActions = () => {
   const { t } = useI18n();
   const router = useRouter();
-  const user = useUserStore();
-  const { enterHeartMode } = useHeartMode();
-  const { enterFmMode } = useFmMode();
 
-  const playLucky = useThrottleFn(async (): Promise<void> => {
-    const online = user.likedPlaylistTracks;
-    const countRes = await libraryClient.getTrackCount();
-    const hasLocal = (countRes.success ? (countRes.data ?? 0) : 0) > 0;
-    const hasOnline = online.length > 0;
-    if (!hasLocal && !hasOnline) {
-      toast.warning(t("home.quickActions.luck.empty"));
+  const playShuffleLocal = useThrottleFn(async (): Promise<void> => {
+    const res = await libraryClient.getRandomTracks(SHUFFLE_BATCH_SIZE);
+    const tracks = res.success ? (res.data ?? []) : [];
+    if (tracks.length === 0) {
+      toast.warning(t("home.quickActions.shuffleLocal.empty"));
       return;
     }
-    const fromLocal = hasLocal && (!hasOnline || Math.random() < 0.5);
-    if (fromLocal) {
-      const trackRes = await libraryClient.getRandomTrack();
-      const localTrack = trackRes.success ? trackRes.data : null;
-      if (localTrack) await player.playNow(localTrack);
-      return;
-    }
-    const onlineTrack = online[Math.floor(Math.random() * online.length)];
-    if (onlineTrack) await player.playNow(onlineTrack);
+    await player.playFrom(tracks, 0, {
+      originId: "home-shuffle",
+      originType: "page",
+      originName: t("home.quickActions.shuffleLocal.title"),
+    });
   }, 800);
-
-  const playHeartMode = useThrottleFn(() => enterHeartMode(), 800);
-
-  const playFm = useThrottleFn(() => enterFmMode(), 800);
 
   const quickActions = computed(() => [
     {
-      icon: IconDices,
-      title: t("home.quickActions.luck.title"),
-      desc: t("home.quickActions.luck.desc"),
-      run: playLucky,
+      key: "shuffleLocal",
+      icon: IconLucideShuffle,
+      title: t("home.quickActions.shuffleLocal.title"),
+      desc: t("home.quickActions.shuffleLocal.desc"),
+      run: playShuffleLocal,
     },
     {
-      icon: IconCalendarDays,
-      title: t("home.quickActions.daily.title"),
-      desc: t("home.quickActions.daily.desc"),
-      run: () => router.push("/daily"),
+      key: "localAlbums",
+      icon: IconLucideDisc3,
+      title: t("home.quickActions.localAlbums.title"),
+      desc: t("home.quickActions.localAlbums.desc"),
+      run: () => void router.push("/albums/local"),
     },
     {
-      icon: IconHeart,
-      title: t("home.quickActions.heartMode.title"),
-      desc: t("home.quickActions.heartMode.desc"),
-      run: playHeartMode,
+      key: "folders",
+      icon: IconLucideFolder,
+      title: t("home.quickActions.folders.title"),
+      desc: t("home.quickActions.folders.desc"),
+      run: () => void router.push("/folders"),
     },
     {
-      icon: IconRadio,
-      title: t("home.quickActions.fm.title"),
-      desc: t("home.quickActions.fm.desc"),
-      run: playFm,
+      key: "liked",
+      icon: IconMaterialSymbolsFavoriteOutline,
+      title: t("home.quickActions.liked.title"),
+      desc: t("home.quickActions.liked.desc"),
+      run: () => void router.push("/liked"),
     },
   ]);
 

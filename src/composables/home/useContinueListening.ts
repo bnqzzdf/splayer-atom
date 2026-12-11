@@ -1,36 +1,37 @@
-import type { TopTrack } from "@shared/types/stats";
+import type { RecentTrack, TopTrack } from "@shared/types/stats";
 import { statsClient } from "@/core/statsClient";
 
-const MAX_ITEMS = 6;
-const REPEAT_TITLE_THRESHOLD = 2;
+const MAX_ITEMS = 9;
+
+export type HistoryTab = "recent" | "top";
 
 export const useContinueListening = () => {
-  const { t } = useI18n();
-
-  const items = shallowRef<TopTrack[]>([]);
-  const isRepeat = ref(false);
-
-  const title = computed(() =>
-    isRepeat.value ? t("home.continue.repeatTitle") : t("home.continue.continueTitle"),
-  );
-
-  const subtitle = computed(() => {
-    const count = items.value.length;
-    if (count === 0) return "";
-    return isRepeat.value
-      ? t("home.continue.repeatSubtitle", { count })
-      : t("home.continue.continueSubtitle", { count });
-  });
+  const activeTab = ref<HistoryTab>("recent");
+  const recentItems = shallowRef<RecentTrack[]>([]);
+  const topItems = shallowRef<TopTrack[]>([]);
+  const loading = ref(false);
 
   const load = async (): Promise<void> => {
+    loading.value = true;
     try {
-      const top = await statsClient.getTopTracks(MAX_ITEMS);
-      items.value = top;
-      isRepeat.value = (top[0]?.playCount ?? 0) >= REPEAT_TITLE_THRESHOLD;
-    } catch (error) {
-      console.warn("[home] getTopTracks failed:", error);
+      const [recentResult, topResult] = await Promise.allSettled([
+        statsClient.getRecentTracks(MAX_ITEMS),
+        statsClient.getTopTracks(MAX_ITEMS),
+      ]);
+      if (recentResult.status === "fulfilled") {
+        recentItems.value = recentResult.value;
+      } else {
+        console.warn("[home] getRecentTracks failed:", recentResult.reason);
+      }
+      if (topResult.status === "fulfilled") {
+        topItems.value = topResult.value;
+      } else {
+        console.warn("[home] getTopTracks failed:", topResult.reason);
+      }
+    } finally {
+      loading.value = false;
     }
   };
 
-  return { items, title, subtitle, load };
+  return { activeTab, recentItems, topItems, loading, load };
 };

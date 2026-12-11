@@ -14,7 +14,7 @@ const quickActionsSource = read(
   new URL("../../src/composables/home/useQuickActions.ts", import.meta.url),
 );
 const dailySource = read(
-  new URL("../../src/composables/home/useDailyRecommend.ts", import.meta.url),
+  new URL("../../src/composables/home/useLocalLibraryHome.ts", import.meta.url),
 );
 const artistLoaderSource = read(new URL("../../src/services/artistLoader.ts", import.meta.url));
 const playerSource = read(new URL("../../src/core/player/index.ts", import.meta.url));

@@ -28,6 +28,11 @@ export interface TopTrack {
   playCount: number;
 }
 
+export interface RecentTrack {
+  track: Track;
+  playedAt: number;
+}
+
 export interface LibraryStats {
   trackCount: number;
   albumCount: number;
@@ -62,6 +67,7 @@ export interface StatsApi {
   recordFavorite: (event: FavoriteEventInput) => void;
   getStatsSummary: () => Promise<PlayStatsSummary>;
   getTopTracks: (limit: number) => Promise<TopTrack[]>;
+  getRecentTracks: (limit: number) => Promise<RecentTrack[]>;
   getLibraryStats: () => Promise<LibraryStats>;
   getPlayHistoryDaily: (days: number) => Promise<DailyPlayStats[]>;
   getPlayHistoryHourly: () => Promise<HourlyPlayStats[]>;
