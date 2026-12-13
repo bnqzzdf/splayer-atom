@@ -8,6 +8,107 @@ use tracing::info;
 
 use super::{reverse_byte, DsdRate};
 
+const MAX_DSF_ID3_BYTES: u64 = 32 * 1024 * 1024;
+
+#[derive(Debug, Clone)]
+pub struct DsfHeaderInfo {
+    pub sample_rate: u32,
+    pub channels: u16,
+    pub duration_seconds: f64,
+    pub data_size: u64,
+    pub metadata_offset: u64,
+}
+
+pub fn probe_dsf_header<P: AsRef<Path>>(path: P) -> Result<DsfHeaderInfo> {
+    let mut file = File::open(path.as_ref())
+        .with_context(|| format!("Failed to open DSF file: {:?}", path.as_ref()))?;
+
+    let mut header = [0u8; 28];
+    file.read_exact(&mut header)
+        .context("Failed to read DSF header")?;
+
+    if &header[0..4] != b"DSD " {
+        bail!("Invalid DSF magic header, expected 'DSD '");
+    }
+
+    let metadata_offset = u64::from_le_bytes(header[20..28].try_into().unwrap());
+
+    let mut fmt_header = [0u8; 52];
+    file.read_exact(&mut fmt_header)
+        .context("Failed to read DSF fmt chunk")?;
+
+    if &fmt_header[0..4] != b"fmt " {
+        bail!("Invalid DSF format chunk, expected 'fmt '");
+    }
+
+    let fmt_size = u64::from_le_bytes(fmt_header[4..12].try_into().unwrap());
+    let format_id = u32::from_le_bytes(fmt_header[16..20].try_into().unwrap());
+    if format_id != 0 {
+        bail!("Unsupported DSF format ID: {format_id}");
+    }
+
+    let channels = u32::from_le_bytes(fmt_header[24..28].try_into().unwrap()) as u16;
+    let sample_rate = u32::from_le_bytes(fmt_header[28..32].try_into().unwrap());
+    let sample_count = u64::from_le_bytes(fmt_header[36..44].try_into().unwrap());
+
+    if channels == 0 {
+        bail!("Invalid DSF channel count: 0");
+    }
+
+    file.seek(SeekFrom::Start(28 + fmt_size))?;
+    let mut data_chunk_header = [0u8; 12];
+    file.read_exact(&mut data_chunk_header)
+        .context("Failed to read DSF data chunk header")?;
+
+    let data_size = if &data_chunk_header[0..4] == b"data" {
+        u64::from_le_bytes(data_chunk_header[4..12].try_into().unwrap()).saturating_sub(12)
+    } else {
+        let mut found = None;
+        while file.read_exact(&mut data_chunk_header).is_ok() {
+            let size = u64::from_le_bytes(data_chunk_header[4..12].try_into().unwrap());
+            if &data_chunk_header[0..4] == b"data" {
+                found = Some(size.saturating_sub(12));
+                break;
+            }
+            file.seek(SeekFrom::Current(size.saturating_sub(12) as i64))?;
+        }
+        found.context("Failed to locate DSF data chunk")?
+    };
+
+    let duration_seconds = if sample_rate > 0 {
+        sample_count as f64 / sample_rate as f64
+    } else {
+        0.0
+    };
+
+    Ok(DsfHeaderInfo {
+        sample_rate,
+        channels,
+        duration_seconds,
+        data_size,
+        metadata_offset,
+    })
+}
+
+pub fn read_dsf_id3v2_bytes<P: AsRef<Path>>(path: P, metadata_offset: u64) -> Option<Vec<u8>> {
+    if metadata_offset == 0 {
+        return None;
+    }
+    let mut file = File::open(path.as_ref()).ok()?;
+    let file_len = file.metadata().ok()?.len();
+    if metadata_offset >= file_len {
+        return None;
+    }
+    let remaining = file_len - metadata_offset;
+    if remaining < 10 || remaining > MAX_DSF_ID3_BYTES {
+        return None;
+    }
+    file.seek(SeekFrom::Start(metadata_offset)).ok()?;
+    let mut buf = vec![0u8; remaining as usize];
+    file.read_exact(&mut buf).ok()?;
+    buf.starts_with(b"ID3").then_some(buf)
+}
+
 pub struct DsfReader {
     file: File,
     pub sample_rate: u32,

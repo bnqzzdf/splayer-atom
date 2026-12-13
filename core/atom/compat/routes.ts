@@ -1,15 +1,19 @@
 import { Hono } from "hono";
 import {
   deleteTracksByDir,
+  getAlbumClassicalDetail,
   getAlbumList,
   getAlbumTracks,
   getAllTracks,
   getArtistList,
   getArtistTracks,
+  getLocalMetadataStatus,
   getRandomTrack,
   getRandomTracks,
+  getTrackClassicalMeta,
   getTrackCount,
   getTracksByIds,
+  quickSearchLocalLibrary,
   searchTracks,
 } from "@main/database";
 import {
@@ -103,6 +107,42 @@ export const buildAtomCompatRoutes = (): Hono => {
       return c.json({
         data: getAlbumTracks(c.req.param("albumId"), c.req.query("name")),
       });
+    } catch (error) {
+      return c.json({ error: errorMessage(error) }, 500);
+    }
+  });
+
+  api.get("/library/albums/:albumId/classical", (c) => {
+    try {
+      return c.json({
+        data: getAlbumClassicalDetail(c.req.param("albumId"), c.req.query("name")),
+      });
+    } catch (error) {
+      return c.json({ error: errorMessage(error) }, 500);
+    }
+  });
+
+  api.get("/library/tracks/:trackId/classical", (c) => {
+    try {
+      return c.json({ data: getTrackClassicalMeta(c.req.param("trackId")) });
+    } catch (error) {
+      return c.json({ error: errorMessage(error) }, 500);
+    }
+  });
+
+  api.get("/library/metadata-status", (c) => {
+    try {
+      return c.json({ data: getLocalMetadataStatus() });
+    } catch (error) {
+      return c.json({ error: errorMessage(error) }, 500);
+    }
+  });
+
+  api.get("/library/quick-search", (c) => {
+    try {
+      const query = (c.req.query("q") ?? "").trim();
+      const limit = Math.max(1, Math.min(50, Number(c.req.query("limit") ?? 8) || 8));
+      return c.json({ data: quickSearchLocalLibrary(query, limit) });
     } catch (error) {
       return c.json({ error: errorMessage(error) }, 500);
     }

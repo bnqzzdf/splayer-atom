@@ -11,7 +11,17 @@ export type ShuffleMode = "off" | "on";
 export type TrackSource = "local" | "streaming" | Platform;
 
 export type PlaybackOriginType =
-  "track" | "playlist" | "album" | "artist" | "radio" | "rank" | "page";
+  | "track"
+  | "playlist"
+  | "album"
+  | "artist"
+  | "radio"
+  | "rank"
+  | "page"
+  | "work"
+  | "recording"
+  | "composer"
+  | "folder";
 
 export interface PlaybackContext {
   provider?: TrackSource;
@@ -84,11 +94,27 @@ export interface Track {
   quality?: AudioQuality;
   fee?: TrackFee;
   cloud?: boolean;
+  composer?: string;
+  workId?: string;
+  workTitle?: string;
+  movementTitle?: string;
+  movementNumber?: number;
+  movementTotal?: number;
+  conductor?: string;
+  ensemble?: string;
+  discSubtitle?: string;
+  label?: string;
+  catalogNumber?: string;
+  recordingDate?: string;
+  genre?: string;
 }
 
 export interface PlaybackQueueItem {
   track: Track;
   context?: PlaybackContext;
+  groupId?: string;
+  groupTitle?: string;
+  workId?: string;
 }
 
 export interface TrackDetail {
@@ -142,10 +168,29 @@ export interface PlaybackSessionSnapshot {
 
 export type PlayerOutputPath = "exact-pcm" | "native-dsd" | "decoded-pcm" | "processed-pcm" | null;
 
+export type PlayerSignalPathTransport =
+  | "diretta"
+  | "alsa-direct"
+  | "alsa-processed"
+  | "upnp";
+
+export interface PlayerSignalPath {
+  transport: PlayerSignalPathTransport;
+  bitPerfect: boolean;
+  path: PlayerOutputPath | null;
+  inputCodec?: string;
+  inputSampleRate?: number;
+  inputBitsPerSample?: number;
+  inputChannels?: number;
+  isCue?: boolean;
+  isSacd?: boolean;
+}
+
 export interface PlayerOutputStatus {
   deviceId: string | null;
   path: PlayerOutputPath;
   sampleProcessingAvailable: boolean;
+  signalPath?: PlayerSignalPath;
 }
 
 export interface PlayerStatus {

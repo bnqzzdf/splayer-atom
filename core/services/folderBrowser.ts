@@ -39,7 +39,7 @@ import { localTrackContainerPath, sacdIsoPathFromVirtual } from "@main/utils/loc
 import { parseAlbum, parseArtists } from "@main/utils/metadata";
 import { store } from "@main/store";
 import { scannedToUpsert } from "./scanner";
-import { getCueAudioPath, inspectCueSheet, parseCueSheet } from "./cue";
+import { getCueAudioPaths, inspectCueSheet, parseCueSheet } from "./cue";
 import { getLibraryRevision, publishLibraryRevision } from "./libraryRevision";
 import { repairMissingCoverCache } from "./coverCacheRepair";
 import { publishCoreControlEvent } from "@main/services/coreControlEvents";
@@ -54,11 +54,13 @@ const ORDINARY_AUDIO_EXTENSIONS = new Set([
   "wma",
   "opus",
   "ape",
+  "aif",
+  "aiff",
   "dsf",
   "dff",
   "dsdiff",
 ]);
-const IMAGE_EXTENSIONS = new Set(["jpg", "jpeg", "png", "webp", "gif"]);
+const IMAGE_EXTENSIONS = new Set(["jpg", "jpeg", "png", "webp", "gif", "bmp"]);
 const TEXT_EXTENSIONS = new Set(["txt", "log", "nfo", "md"]);
 const MAX_BROWSE_LIMIT = 500;
 const DEFAULT_BROWSE_LIMIT = 200;
@@ -355,7 +357,9 @@ const verifyMaterialSignature = async (
             : ext === "webp"
               ? prefix.subarray(0, 4).toString("ascii") === "RIFF" &&
                 prefix.subarray(8, 12).toString("ascii") === "WEBP"
-              : false;
+              : ext === "bmp"
+                ? hasPrefix(prefix, [0x42, 0x4d])
+                : false;
   } else {
     valid = looksLikeText(prefix);
   }
@@ -507,18 +511,22 @@ const compareTracks = (a: Track, b: Track): number => {
 
 const inspectCueContainer = async (
   cuePath: string,
-): Promise<{ backingPath: string; trackCount: number } | null> => {
+): Promise<{ backingPaths: string[]; trackCount: number } | null> => {
   try {
     const stat = await fs.stat(cuePath);
     if (stat.size > MAX_CUE_BYTES) return null;
     const content = await readFileAutoEncoding(cuePath);
     const inspection = inspectCueSheet(content, cuePath);
     if (!inspection) return null;
-    await assertResolvedRealPath(resolveFolderPath(inspection.audioPath));
-    const audioStat = await fs.stat(inspection.audioPath);
-    if (!audioStat.isFile() || !isOrdinaryAudio(inspection.audioPath)) return null;
+    const backingPaths: string[] = [];
+    for (const audioPath of inspection.audioPaths) {
+      await assertResolvedRealPath(resolveFolderPath(audioPath));
+      const audioStat = await fs.stat(audioPath);
+      if (!audioStat.isFile() || !isOrdinaryAudio(audioPath)) return null;
+      backingPaths.push(path.resolve(audioPath));
+    }
     return {
-      backingPath: path.resolve(inspection.audioPath),
+      backingPaths,
       trackCount: inspection.indexedTrackCount,
     };
   } catch {
@@ -727,13 +735,13 @@ export const browseFolder = async (
   const associationTracks: Track[] = [];
   let associationsReliable = true;
 
-  const cueInspections = new Map<string, { backingPath: string; trackCount: number }>();
+  const cueInspections = new Map<string, { backingPaths: string[]; trackCount: number }>();
   const cueBackings = new Set<string>();
   for (const entry of files.filter((item) => extension(item.path) === "cue")) {
     const inspection = await inspectCueContainer(entry.path);
     if (!inspection) continue;
     cueInspections.set(pathKey(entry.path), inspection);
-    cueBackings.add(pathKey(inspection.backingPath));
+    for (const backingPath of inspection.backingPaths) cueBackings.add(pathKey(backingPath));
   }
 
   const entries: FolderBrowseEntry[] = [];
@@ -893,33 +901,53 @@ const probeCueTracks = async (cuePath: string): Promise<Track[]> => {
   const stat = await fs.stat(cuePath);
   if (stat.size > MAX_CUE_BYTES) throw new Error("FOLDER_CUE_TOO_LARGE");
   const content = await readFileAutoEncoding(cuePath);
-  const audioPath = getCueAudioPath(content, cuePath);
-  if (!audioPath) throw new Error("FOLDER_CUE_UNSUPPORTED");
-  await assertResolvedRealPath(resolveFolderPath(audioPath));
-  const canonical = getTracksByPhysicalPaths([audioPath]);
-  const audioTrack = canonicalForExactFile(canonical, audioPath);
-  const metadata = audioTrack
-    ? null
-    : await getEngine().probeScannedTrack(audioPath, getCoverCacheDir());
-  const duration = audioTrack?.duration ?? Math.round((metadata?.duration ?? 0) * 1000);
-  const cueTracks = parseCueSheet(content, cuePath, duration);
+  const audioPaths = getCueAudioPaths(content, cuePath);
+  if (audioPaths.length === 0) throw new Error("FOLDER_CUE_UNSUPPORTED");
+
+  const canonical = getTracksByPhysicalPaths(audioPaths);
+  const durationByPath = new Map<string, number>();
+  const infoByPath = new Map<
+    string,
+    {
+      audioTrack: Track | null;
+      metadata: Awaited<ReturnType<ReturnType<typeof getEngine>["probeScannedTrack"]>> | null;
+    }
+  >();
+
+  for (const audioPath of audioPaths) {
+    await assertResolvedRealPath(resolveFolderPath(audioPath));
+    const audioTrack = canonicalForExactFile(canonical, audioPath);
+    const metadata = audioTrack
+      ? null
+      : await getEngine().probeScannedTrack(audioPath, getCoverCacheDir());
+    const duration = audioTrack?.duration ?? Math.round((metadata?.duration ?? 0) * 1000);
+    if (duration > 0) {
+      durationByPath.set(audioPath, duration);
+      infoByPath.set(pathKey(audioPath), { audioTrack, metadata });
+    }
+  }
+
+  const cueTracks = parseCueSheet(content, cuePath, durationByPath);
   if (cueTracks.length === 0) throw new Error("FOLDER_CUE_EMPTY");
-  const audioArtists = audioTrack?.artists ?? parseArtists(metadata?.artist ?? "");
-  const audioAlbum = audioTrack?.album ?? parseAlbum(metadata?.album ?? "");
-  const cover = audioTrack?.cover ?? toCacheUrl(metadata?.cover);
-  const quality =
-    audioTrack?.quality ??
-    (metadata
-      ? {
-          codec: metadata.codec,
-          sampleRate: metadata.sampleRate,
-          bitRate: metadata.bitRate,
-          channels: metadata.channels,
-          bitsPerSample: metadata.bitsPerSample,
-        }
-      : undefined);
 
   return cueTracks.map((item) => {
+    const backing = infoByPath.get(pathKey(item.cueAudioPath));
+    const audioTrack = backing?.audioTrack ?? null;
+    const metadata = backing?.metadata ?? null;
+    const audioArtists = audioTrack?.artists ?? parseArtists(metadata?.artist ?? "");
+    const audioAlbum = audioTrack?.album ?? parseAlbum(metadata?.album ?? "");
+    const cover = audioTrack?.cover ?? toCacheUrl(metadata?.cover);
+    const quality =
+      audioTrack?.quality ??
+      (metadata
+        ? {
+            codec: metadata.codec,
+            sampleRate: metadata.sampleRate,
+            bitRate: metadata.bitRate,
+            channels: metadata.channels,
+            bitsPerSample: metadata.bitsPerSample,
+          }
+        : undefined);
     const album = item.album
       ? { ...item.album, year: item.album.year ?? audioAlbum?.year }
       : audioAlbum
@@ -934,7 +962,7 @@ const probeCueTracks = async (cuePath: string): Promise<Track[]> => {
       source: "local",
       path: item.path,
       cuePath: item.cuePath,
-      cueAudioPath: path.resolve(audioPath),
+      cueAudioPath: path.resolve(item.cueAudioPath),
       cueStartMs: item.cueStartMs,
       cueEndMs: item.cueEndMs,
       cueStartFrame75: item.cueStartFrame75,
@@ -943,13 +971,22 @@ const probeCueTracks = async (cuePath: string): Promise<Track[]> => {
       artists: item.artists.length > 0 ? item.artists : audioArtists,
       album,
       track: item.track,
-      disc: audioTrack?.disc ?? metadata?.disc ?? inferDiscNumberFromPath(audioPath),
+      disc: item.disc ?? audioTrack?.disc ?? metadata?.disc ?? inferDiscNumberFromPath(item.cueAudioPath),
       duration: item.duration,
       cover,
       quality,
       fileSize: audioTrack?.fileSize ?? metadata?.fileSize,
       mtime: stat.mtimeMs,
       ctime: stat.ctimeMs,
+      composer: item.composer ?? audioTrack?.composer,
+      workTitle: item.workTitle ?? audioTrack?.workTitle,
+      conductor: item.conductor ?? audioTrack?.conductor,
+      ensemble: item.ensemble ?? audioTrack?.ensemble,
+      discSubtitle: item.discSubtitle ?? audioTrack?.discSubtitle,
+      label: item.label ?? audioTrack?.label,
+      catalogNumber: item.catalogNumber ?? audioTrack?.catalogNumber,
+      recordingDate: item.recordingDate ?? audioTrack?.recordingDate,
+      genre: item.genre ?? audioTrack?.genre,
     } satisfies Track;
   });
 };
@@ -1095,7 +1132,9 @@ const resolveDirectoryAction = async (
       const tracks = options.canonicalize
         ? await canonicalizeContainer(file.path)
         : (await openFolderContainer(file.path)).tracks;
-      if (inspection && tracks.length > 0) backing.add(pathKey(inspection.backingPath));
+      if (inspection && tracks.length > 0) {
+        for (const backingPath of inspection.backingPaths) backing.add(pathKey(backingPath));
+      }
       directTracks.push(...tracks);
     } catch {
     }
@@ -1443,19 +1482,20 @@ export const searchFolders = async (
 
 const assertMaterial = async (
   input: string,
+  options: { allowCueText?: boolean } = {},
 ): Promise<{
   entry: FolderMaterialEntry;
   mime: string;
 }> => {
   const resolved = resolveFolderPath(input);
   const filePath = resolved.path;
-  const type = materialType(filePath);
+  const ext = extension(filePath);
+  const type = materialType(filePath) ?? (options.allowCueText && ext === "cue" ? "text" : null);
   if (!type) throw new Error("FOLDER_MATERIAL_UNSUPPORTED");
   const stat = await fs.stat(filePath);
   if (!stat.isFile()) throw new Error("FOLDER_MATERIAL_NOT_FOUND");
   await assertResolvedRealPath(resolved);
   await verifyMaterialSignature(filePath, type);
-  const ext = extension(filePath);
   const mime =
     type === "pdf"
       ? "application/pdf"
@@ -1467,7 +1507,9 @@ const assertMaterial = async (
             ? "image/webp"
             : ext === "gif"
               ? "image/gif"
-              : "image/jpeg";
+              : ext === "bmp"
+                ? "image/bmp"
+                : "image/jpeg";
   return {
     entry: {
       kind: "material",
@@ -1484,7 +1526,7 @@ const assertMaterial = async (
 export const getFolderMaterial = assertMaterial;
 
 export const readFolderTextMaterial = async (input: string): Promise<FolderTextMaterial> => {
-  const material = await assertMaterial(input);
+  const material = await assertMaterial(input, { allowCueText: true });
   if (material.entry.materialType !== "text") throw new Error("FOLDER_MATERIAL_NOT_TEXT");
   const handle = await fs.open(material.entry.path, "r");
   try {

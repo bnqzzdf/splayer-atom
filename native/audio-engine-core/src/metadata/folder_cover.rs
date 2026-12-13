@@ -3,30 +3,57 @@ use std::path::{Path, PathBuf};
 
 const COVER_NAMES: &[&str] = &["cover", "folder", "album", "front", "封面", "封套"];
 
-const COVER_SUBDIRS: &[&str] = &["artwork", "scans", "covers", "pictures", "封面"];
+const COVER_SUBDIRS: &[&str] = &["artwork", "scans", "covers", "pictures", "booklet", "封面"];
 
 const COVER_EXTS: &[&str] = &["jpg", "jpeg", "png", "webp", "bmp"];
 
-pub fn find_folder_cover(audio_path: &str) -> Option<PathBuf> {
-    let audio = Path::new(audio_path);
-    let dir = audio.parent()?;
+fn is_roman_numeral(s: &str) -> bool {
+    !s.is_empty()
+        && s.bytes()
+            .all(|b| matches!(b.to_ascii_lowercase(), b'i' | b'v' | b'x' | b'l' | b'c'))
+}
 
+pub(crate) fn is_disc_subdir_name(name: &str) -> bool {
+    let lower = name.trim().to_ascii_lowercase();
+    const PREFIXES: &[&str] = &[
+        "cd", "disc", "disk", "sacd", "dvd", "volume", "vol.", "vol", "part", "book",
+    ];
+    for prefix in PREFIXES {
+        let Some(rest) = lower.strip_prefix(prefix) else {
+            continue;
+        };
+        let trimmed = rest.trim_start_matches([' ', '-', '_', '.']);
+        let token = trimmed
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .next()
+            .unwrap_or("");
+        if token.is_empty() {
+            continue;
+        }
+        if token.bytes().all(|b| b.is_ascii_digit()) {
+            if token.parse::<u32>().is_ok_and(|n| n > 0) {
+                return true;
+            }
+        } else if rest.starts_with([' ', '-', '_', '.']) && is_roman_numeral(token) {
+            return true;
+        }
+    }
+    false
+}
+
+fn find_cover_in_dir(dir: &Path, audio_stem: Option<&str>) -> Option<PathBuf> {
     let entries = list_dir_images(dir)?;
 
-    for name in COVER_NAMES {
+    if let Some(path) = find_named_cover(&entries) {
+        return Some(path);
+    }
+
+    if let Some(stem) = audio_stem {
         for ext in COVER_EXTS {
-            let target = format!("{name}.{ext}");
+            let target = format!("{stem}.{ext}");
             if let Some(path) = find_case_insensitive(&entries, &target) {
                 return Some(path);
             }
-        }
-    }
-
-    let stem = audio.file_stem()?.to_str()?;
-    for ext in COVER_EXTS {
-        let target = format!("{stem}.{ext}");
-        if let Some(path) = find_case_insensitive(&entries, &target) {
-            return Some(path);
         }
     }
 
@@ -44,6 +71,26 @@ pub fn find_folder_cover(audio_path: &str) -> Option<PathBuf> {
 
     if entries.len() == 1 {
         return entries.into_iter().next();
+    }
+
+    None
+}
+
+pub fn find_folder_cover(audio_path: &str) -> Option<PathBuf> {
+    let audio = Path::new(audio_path);
+    let dir = audio.parent()?;
+    let stem = audio.file_stem().and_then(|s| s.to_str());
+
+    if let Some(found) = find_cover_in_dir(dir, stem) {
+        return Some(found);
+    }
+
+    // 多碟套装中音频常放在 CD01/Disc 1/Vol. 1 等子目录，此时回退查找上级专辑根目录封面
+    let dir_name = dir.file_name().and_then(|n| n.to_str())?;
+    if is_disc_subdir_name(dir_name) {
+        if let Some(parent) = dir.parent() {
+            return find_cover_in_dir(parent, None);
+        }
     }
 
     None
@@ -293,5 +340,74 @@ mod tests {
         let result = find_folder_cover(dir.join("song.flac").to_str().unwrap());
         assert_eq!(result, Some(artwork.join("cover.jpg")));
         cleanup(&dir);
+    }
+
+    #[test]
+    fn disc_subdir_falls_back_to_parent_album_root_cover() {
+        for subdir in [
+            "CD01",
+            "Disc 2 - Late Quartets",
+            "Vol. 3",
+            "Volume II",
+            "Part 1",
+            "Book 2",
+            "SACD 1",
+        ] {
+            let root = temp_dir();
+            let disc = root.join(subdir);
+            fs::create_dir(&disc).unwrap();
+            touch(&root, "cover.jpg");
+            touch(&disc, "01.flac");
+
+            let result = find_folder_cover(disc.join("01.flac").to_str().unwrap());
+            assert_eq!(
+                result,
+                Some(root.join("cover.jpg")),
+                "failed for disc dir {subdir}"
+            );
+            cleanup(&root);
+        }
+    }
+
+    #[test]
+    fn disc_subdir_falls_back_to_parent_booklet_or_artwork_subdir() {
+        let root = temp_dir();
+        let disc = root.join("CD 02");
+        let booklet = root.join("Booklet");
+        fs::create_dir(&disc).unwrap();
+        fs::create_dir(&booklet).unwrap();
+        touch(&booklet, "front.png");
+        touch(&disc, "01.flac");
+
+        let result = find_folder_cover(disc.join("01.flac").to_str().unwrap());
+        assert_eq!(result, Some(booklet.join("front.png")));
+        cleanup(&root);
+    }
+
+    #[test]
+    fn disc_subdir_own_cover_takes_priority_over_parent_cover() {
+        let root = temp_dir();
+        let disc = root.join("CD01");
+        fs::create_dir(&disc).unwrap();
+        touch(&root, "cover.jpg");
+        touch(&disc, "cover.png");
+        touch(&disc, "01.flac");
+
+        let result = find_folder_cover(disc.join("01.flac").to_str().unwrap());
+        assert_eq!(result, Some(disc.join("cover.png")));
+        cleanup(&root);
+    }
+
+    #[test]
+    fn non_disc_subdir_does_not_inherit_parent_cover() {
+        let root = temp_dir();
+        let album = root.join("Beethoven Symphonies");
+        fs::create_dir(&album).unwrap();
+        touch(&root, "cover.jpg");
+        touch(&album, "01.flac");
+
+        let result = find_folder_cover(album.join("01.flac").to_str().unwrap());
+        assert!(result.is_none());
+        cleanup(&root);
     }
 }

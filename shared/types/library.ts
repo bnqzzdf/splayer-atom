@@ -1,6 +1,109 @@
 import type { IpcResponse, Track } from "./player";
 import type { TrackTags, TagEditRequest, TagWriteOutcome } from "./tagEditor";
 
+export type AlbumMaterialKind =
+  | "booklet_pdf"
+  | "scan_image"
+  | "liner_text"
+  | "rip_log"
+  | "cue_sheet";
+
+export type AlbumMaterialTier = "primary" | "secondary";
+
+export interface AlbumMaterialItem {
+  id: string;
+  albumId: string;
+  path: string;
+  name: string;
+  kind: AlbumMaterialKind;
+  tier: AlbumMaterialTier;
+  size: number;
+  mtime: number;
+}
+
+export interface AlbumWorkGroup {
+  id: string;
+  workId: string;
+  disc: number;
+  composer?: string;
+  title: string;
+  catalogNumber?: string;
+  trackIds: string[];
+  durationMs: number;
+  source: "tag" | "heuristic";
+}
+
+export interface AlbumDiscInfo {
+  disc: number;
+  subtitle?: string;
+  trackCount: number;
+  durationMs: number;
+}
+
+export interface AlbumClassicalDetail {
+  albumId: string;
+  discSubtitles: Record<number, string>;
+  discs: AlbumDiscInfo[];
+  works: AlbumWorkGroup[];
+  hasClassicalGrouping: boolean;
+  yearRange?: string;
+  formats: string[];
+  label?: string;
+  catalogNumber?: string;
+  materials: AlbumMaterialItem[];
+}
+
+export interface LocalMetadataStatus {
+  currentVersion: number;
+  totalTracks: number;
+  staleTracks: number;
+  needsRefresh: boolean;
+}
+
+export interface LocalQuickSearchResult {
+  composers: Array<{ name: string; trackCount: number; albumCount: number }>;
+  works: Array<{
+    id: string;
+    title: string;
+    composer?: string;
+    catalogNumber?: string;
+    albumId: string;
+    albumName: string;
+    trackCount: number;
+    trackIds: string[];
+  }>;
+  albums: AlbumSummary[];
+  tracks: Track[];
+}
+
+export interface TrackClassicalMeta {
+  trackId: string;
+  composers: string[];
+  conductors: string[];
+  ensembles: string[];
+  performers: string[];
+  genres: string[];
+  workId?: string;
+  workTitle?: string;
+  grouping?: string;
+  movementTitle?: string;
+  movementNumber?: number;
+  movementTotal?: number;
+  discSubtitle?: string;
+  trackTotal?: number;
+  discTotal?: number;
+  label?: string;
+  catalogNumber?: string;
+  recordingDate?: string;
+  originalYear?: number;
+  comment?: string;
+  mbWorkId?: string;
+  mbRecordingId?: string;
+  mbReleaseId?: string;
+  mbReleaseGroupId?: string;
+  materials: AlbumMaterialItem[];
+}
+
 export interface AlbumSummary {
   id: string;
   name: string;
@@ -9,6 +112,11 @@ export interface AlbumSummary {
   trackCount: number;
   year?: number;
   addedAt: number;
+  discCount?: number;
+  yearRange?: string;
+  label?: string;
+  hasBooklet?: boolean;
+  composerSummary?: string;
 }
 
 export interface ArtistSummary {
@@ -36,6 +144,12 @@ export interface LibraryApi {
   getAlbums: () => Promise<IpcResponse<AlbumSummary[]>>;
   getArtists: () => Promise<IpcResponse<ArtistSummary[]>>;
   getAlbumTracks: (albumId: string, albumName?: string) => Promise<IpcResponse<Track[]>>;
+  getAlbumClassical?: (
+    albumId: string,
+    albumName?: string,
+  ) => Promise<IpcResponse<AlbumClassicalDetail>>;
+  getMetadataStatus?: () => Promise<IpcResponse<LocalMetadataStatus>>;
+  quickSearch?: (query: string, limit?: number) => Promise<IpcResponse<LocalQuickSearchResult>>;
   getArtistTracks: (artistName: string) => Promise<IpcResponse<Track[]>>;
   getTracksByIds: (ids: string[]) => Promise<IpcResponse<Track[]>>;
   searchTracks: (query: string) => Promise<IpcResponse<Track[]>>;

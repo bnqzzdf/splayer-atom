@@ -7,6 +7,7 @@ import type { AlbumSummary, ArtistSummary } from "@shared/types/library";
 import { useLibraryStore, type LibraryLoadState } from "@/stores/library";
 import { useSettingsDialog } from "@/settings/useSettingsDialog";
 import CoverList from "@/components/list/CoverList.vue";
+import MetadataRefreshBanner from "@/components/library/MetadataRefreshBanner.vue";
 import { navigateToAlbum, navigateToArtist } from "@/utils/navigate";
 import IconLucideUsers from "~icons/lucide/users";
 import IconLucideUserRound from "~icons/lucide/user-round";
@@ -87,7 +88,8 @@ const items = computed<CoverItem[]>(() => {
           id: item.id,
           title: item.name,
           cover: item.cover,
-          subtitle: item.artist || t("playlist.unknownArtist"),
+          subtitle: item.artist || item.composerSummary || t("playlist.unknownArtist"),
+          badge: item.discCount && item.discCount > 1 ? `${item.discCount} CD` : undefined,
           trackCount: item.trackCount,
           artist: item.artist,
           year: item.year,
@@ -247,6 +249,7 @@ onDeactivated(() => {
         </div>
       </div>
     </div>
+    <MetadataRefreshBanner />
     <div class="flex-1 min-h-0 flex flex-col">
       <div
         v-if="loadState === 'error'"

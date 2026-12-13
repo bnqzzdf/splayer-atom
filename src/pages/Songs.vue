@@ -6,6 +6,7 @@ import { useLibraryStore } from "@/stores/library";
 import { useLibraryTracks } from "@/composables/useLibraryTracks";
 import { useSettingsDialog } from "@/settings/useSettingsDialog";
 import SongList from "@/components/list/SongList.vue";
+import MetadataRefreshBanner from "@/components/library/MetadataRefreshBanner.vue";
 import { formatFileSize } from "@/utils/format";
 import * as player from "@/core/player";
 
@@ -93,6 +94,7 @@ useLibraryTracks();
         </SInput>
       </div>
     </div>
+    <MetadataRefreshBanner />
     <div
       v-if="tracksLoadState === 'error'"
       role="alert"

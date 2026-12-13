@@ -22,6 +22,10 @@ pub struct SacdTrack {
     pub track_num: u16,
     pub title: Option<String>,
     pub artist: Option<String>,
+    pub composer: Option<String>,
+    pub songwriter: Option<String>,
+    pub arranger: Option<String>,
+    pub message: Option<String>,
     pub album: Option<String>,
     pub channels: u16,
     pub sample_rate: u32,
@@ -50,12 +54,85 @@ pub struct SacdArea {
 pub struct SacdDisc {
     pub album_title: Option<String>,
     pub album_artist: Option<String>,
+    pub album_publisher: Option<String>,
+    pub album_catalog_number: Option<String>,
     pub disc_title: Option<String>,
     pub disc_artist: Option<String>,
+    pub disc_publisher: Option<String>,
+    pub disc_catalog_number: Option<String>,
     pub disc_num: u16,
+    pub disc_total: Option<u16>,
+    pub year: Option<u32>,
+    pub recording_date: Option<String>,
+    pub genres: Vec<String>,
     pub areas: Vec<SacdArea>,
     pub stereo_area_idx: Option<usize>,
     pub multichannel_area_idx: Option<usize>,
+}
+
+const SACD_GENERAL_GENRES: &[&str] = &[
+    "",
+    "",
+    "Adult Contemporary",
+    "Alternative Rock",
+    "Children's Music",
+    "Classical",
+    "Contemporary Christian",
+    "Country",
+    "Dance",
+    "Easy Listening",
+    "Erotic",
+    "Folk",
+    "Gospel",
+    "Hip Hop",
+    "Jazz",
+    "Latin",
+    "Musical",
+    "New Age",
+    "Opera",
+    "Operetta",
+    "Pop Music",
+    "RAP",
+    "Reggae",
+    "Rock Music",
+    "Rhythm & Blues",
+    "Sound Effects",
+    "Sound Track",
+    "Spoken Word",
+    "World Music",
+    "Blues",
+];
+
+fn parse_sacd_ascii(bytes: &[u8]) -> Option<String> {
+    let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+    let text = std::str::from_utf8(&bytes[..end]).ok()?.trim();
+    (!text.is_empty()).then(|| text.to_string())
+}
+
+fn parse_sacd_genres(slice: &[u8], out: &mut Vec<String>) {
+    for entry in slice.chunks_exact(4) {
+        let table = entry[0];
+        let index = u16::from_be_bytes([entry[2], entry[3]]) as usize;
+        if table == 1 {
+            if let Some(&name) = SACD_GENERAL_GENRES.get(index) {
+                if !name.is_empty() && !out.iter().any(|existing| existing == name) {
+                    out.push(name.to_string());
+                }
+            }
+        }
+    }
+}
+
+fn parse_sacd_date(year: u16, month: u8, day: u8) -> (Option<u32>, Option<String>) {
+    if !(1900..=2100).contains(&year) {
+        return (None, None);
+    }
+    let formatted = match (month, day) {
+        (1..=12, 1..=31) => format!("{year:04}-{month:02}-{day:02}"),
+        (1..=12, _) => format!("{year:04}-{month:02}"),
+        _ => format!("{year:04}"),
+    };
+    (Some(u32::from(year)), Some(formatted))
 }
 
 pub fn decode_scarletbook_charset(bytes: &[u8], charset_code: u8) -> String {
@@ -110,14 +187,32 @@ pub fn extract_disc_num_from_filename(path: &Path) -> u16 {
 
 impl SacdDisc {
     pub fn parse(iso_reader: &mut IsoReader) -> anyhow::Result<Self> {
-        let disc_num = extract_disc_num_from_filename(&iso_reader.path);
-
         let mut master_data = vec![0u8; MASTER_TOC_LEN as usize * SACD_SECTOR_SIZE];
         iso_reader.read_sectors(START_OF_MASTER_TOC, MASTER_TOC_LEN, &mut master_data)?;
 
         if &master_data[0..8] != b"SACDMTOC" {
             anyhow::bail!("Not a valid ScarletBook SACD ISO: Master TOC magic missing");
         }
+
+        let album_set_size = u16::from_be_bytes(master_data[16..18].try_into()?);
+        let album_sequence_number = u16::from_be_bytes(master_data[18..20].try_into()?);
+        let disc_total = (album_set_size > 0).then_some(album_set_size);
+        let disc_num = if album_sequence_number > 0 {
+            album_sequence_number
+        } else {
+            extract_disc_num_from_filename(&iso_reader.path)
+        };
+
+        let album_catalog_number = parse_sacd_ascii(&master_data[24..40]);
+        let disc_catalog_number = parse_sacd_ascii(&master_data[96..112]);
+        let mut genres = Vec::new();
+        parse_sacd_genres(&master_data[40..56], &mut genres);
+        parse_sacd_genres(&master_data[112..128], &mut genres);
+
+        let disc_year = u16::from_be_bytes(master_data[128..130].try_into()?);
+        let disc_month = master_data[130];
+        let disc_day = master_data[131];
+        let (year, recording_date) = parse_sacd_date(disc_year, disc_month, disc_day);
 
         let area1_toc1_start = u32::from_be_bytes(master_data[64..68].try_into()?);
         let area1_toc_size = u16::from_be_bytes(master_data[84..86].try_into()?);
@@ -127,41 +222,66 @@ impl SacdDisc {
 
         let mut album_title: Option<String> = None;
         let mut album_artist: Option<String> = None;
+        let mut album_publisher: Option<String> = None;
         let mut disc_title: Option<String> = None;
         let mut disc_artist: Option<String> = None;
+        let mut disc_publisher: Option<String> = None;
 
         for text_sec_idx in 0..8 {
             let offset = (1 + text_sec_idx) * SACD_SECTOR_SIZE;
             if offset + 2048 <= master_data.len() && &master_data[offset..offset + 8] == b"SACDText"
             {
+                let channel_charset = master_data
+                    .get(144 + text_sec_idx * 8 + 2)
+                    .copied()
+                    .filter(|&code| code != 0)
+                    .unwrap_or(2);
                 let text_chunk = &master_data[offset..offset + 2048];
                 let title_pos = u16::from_be_bytes(text_chunk[16..18].try_into()?) as usize;
                 let artist_pos = u16::from_be_bytes(text_chunk[18..20].try_into()?) as usize;
+                let album_pub_pos = u16::from_be_bytes(text_chunk[20..22].try_into()?) as usize;
                 let disc_title_pos = u16::from_be_bytes(text_chunk[24..26].try_into()?) as usize;
                 let disc_artist_pos = u16::from_be_bytes(text_chunk[26..28].try_into()?) as usize;
+                let disc_pub_pos = u16::from_be_bytes(text_chunk[28..30].try_into()?) as usize;
 
                 if title_pos > 0 && title_pos < 2048 && album_title.is_none() {
-                    let s = decode_scarletbook_charset(&text_chunk[title_pos..], 2);
+                    let s = decode_scarletbook_charset(&text_chunk[title_pos..], channel_charset);
                     if !s.is_empty() {
                         album_title = Some(s);
                     }
                 }
                 if artist_pos > 0 && artist_pos < 2048 && album_artist.is_none() {
-                    let s = decode_scarletbook_charset(&text_chunk[artist_pos..], 2);
+                    let s = decode_scarletbook_charset(&text_chunk[artist_pos..], channel_charset);
                     if !s.is_empty() {
                         album_artist = Some(s);
                     }
                 }
+                if album_pub_pos > 0 && album_pub_pos < 2048 && album_publisher.is_none() {
+                    let s =
+                        decode_scarletbook_charset(&text_chunk[album_pub_pos..], channel_charset);
+                    if !s.is_empty() {
+                        album_publisher = Some(s);
+                    }
+                }
                 if disc_title_pos > 0 && disc_title_pos < 2048 && disc_title.is_none() {
-                    let s = decode_scarletbook_charset(&text_chunk[disc_title_pos..], 2);
+                    let s =
+                        decode_scarletbook_charset(&text_chunk[disc_title_pos..], channel_charset);
                     if !s.is_empty() {
                         disc_title = Some(s);
                     }
                 }
                 if disc_artist_pos > 0 && disc_artist_pos < 2048 && disc_artist.is_none() {
-                    let s = decode_scarletbook_charset(&text_chunk[disc_artist_pos..], 2);
+                    let s =
+                        decode_scarletbook_charset(&text_chunk[disc_artist_pos..], channel_charset);
                     if !s.is_empty() {
                         disc_artist = Some(s);
+                    }
+                }
+                if disc_pub_pos > 0 && disc_pub_pos < 2048 && disc_publisher.is_none() {
+                    let s =
+                        decode_scarletbook_charset(&text_chunk[disc_pub_pos..], channel_charset);
+                    if !s.is_empty() {
+                        disc_publisher = Some(s);
                     }
                 }
             }
@@ -208,9 +328,17 @@ impl SacdDisc {
         Ok(Self {
             album_title,
             album_artist,
+            album_publisher,
+            album_catalog_number,
             disc_title,
             disc_artist,
+            disc_publisher,
+            disc_catalog_number,
             disc_num,
+            disc_total,
+            year,
+            recording_date,
+            genres,
             areas,
             stereo_area_idx,
             multichannel_area_idx,
@@ -251,7 +379,15 @@ impl SacdDisc {
         let mut track_dur_frames: Vec<u32> = Vec::new();
         let mut track_titles: Vec<Option<String>> = vec![None; track_count as usize];
         let mut track_artists: Vec<Option<String>> = vec![None; track_count as usize];
-        let track_text_charset = area_data.get(90).copied().unwrap_or(2);
+        let mut track_songwriters: Vec<Option<String>> = vec![None; track_count as usize];
+        let mut track_composers: Vec<Option<String>> = vec![None; track_count as usize];
+        let mut track_arrangers: Vec<Option<String>> = vec![None; track_count as usize];
+        let mut track_messages: Vec<Option<String>> = vec![None; track_count as usize];
+        let track_text_charset = area_data
+            .get(90)
+            .copied()
+            .filter(|&code| code != 0)
+            .unwrap_or(2);
         let mut sacd_text_idx = 0usize;
 
         let mut offset = SACD_SECTOR_SIZE;
@@ -328,16 +464,28 @@ impl SacdDisc {
                                 &text_ptr[start_p..p],
                                 track_text_charset,
                             );
-                            if track_type == 0x01
-                                && track_titles[i].is_none()
-                                && !item_str.is_empty()
-                            {
-                                track_titles[i] = Some(item_str);
-                            } else if track_type == 0x02
-                                && track_artists[i].is_none()
-                                && !item_str.is_empty()
-                            {
-                                track_artists[i] = Some(item_str);
+                            if !item_str.is_empty() {
+                                match track_type {
+                                    0x01 if track_titles[i].is_none() => {
+                                        track_titles[i] = Some(item_str);
+                                    }
+                                    0x02 if track_artists[i].is_none() => {
+                                        track_artists[i] = Some(item_str);
+                                    }
+                                    0x03 if track_songwriters[i].is_none() => {
+                                        track_songwriters[i] = Some(item_str);
+                                    }
+                                    0x04 if track_composers[i].is_none() => {
+                                        track_composers[i] = Some(item_str);
+                                    }
+                                    0x05 if track_arrangers[i].is_none() => {
+                                        track_arrangers[i] = Some(item_str);
+                                    }
+                                    0x06 if track_messages[i].is_none() => {
+                                        track_messages[i] = Some(item_str);
+                                    }
+                                    _ => {}
+                                }
                             }
                             p += 1;
                         }
@@ -380,6 +528,10 @@ impl SacdDisc {
                 track_num,
                 title: Some(title),
                 artist,
+                composer: track_composers[i].clone(),
+                songwriter: track_songwriters[i].clone(),
+                arranger: track_arrangers[i].clone(),
+                message: track_messages[i].clone(),
                 album: album_title.map(|s| s.to_string()),
                 channels: channel_count as u16,
                 sample_rate: SACD_SAMPLING_FREQUENCY,

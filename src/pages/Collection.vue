@@ -1,5 +1,10 @@
 <script setup lang="ts">
 import type {
+  AlbumClassicalDetail,
+  AlbumMaterialItem,
+  AlbumWorkGroup,
+} from "@shared/types/library";
+import type {
   Artist,
   AudioQuality,
   PlaybackContext,
@@ -10,6 +15,7 @@ import type { Collection, CollectionType } from "@/types/collection";
 import { createControlAction, type ControlAction } from "@/actions/model";
 import { controlActionsToMenuItems } from "@/actions/menu";
 import { folderBrowserClient } from "@/core/folderBrowserClient";
+import { useLibraryStore } from "@/stores/library";
 import { loadCollection as loadCollectionService } from "@/services/collection";
 import { getCollectionShareUrl } from "@/utils/format/shareUrl";
 import { htmlToText } from "@/utils/format/html";
@@ -22,8 +28,15 @@ import { toast } from "@/composables/useToast";
 import { useSettingsStore } from "@/stores/settings";
 import { getQualityLabel, type QualityLevel } from "@/utils/quality";
 import SongList from "@/components/list/SongList.vue";
+import MaterialViewerDialog from "@/components/library/MaterialViewerDialog.vue";
 import { formatTime } from "@/utils/time";
 import * as player from "@/core/player";
+import IconLucideBookOpen from "~icons/lucide/book-open";
+import IconLucideChevronLeft from "~icons/lucide/chevron-left";
+import IconLucideChevronRight from "~icons/lucide/chevron-right";
+import IconLucideDisc3 from "~icons/lucide/disc-3";
+import IconLucideLayers from "~icons/lucide/layers";
+import IconLucideList from "~icons/lucide/list";
 import IconLucidePencil from "~icons/lucide/pencil";
 import IconLucideTrash2 from "~icons/lucide/trash-2";
 import IconLucideListChecks from "~icons/lucide/list-checks";
@@ -38,12 +51,14 @@ const router = useRouter();
 const { copy } = useCopyText();
 const { enqueueMany: enqueueDownloads } = useDownload();
 const settings = useSettingsStore();
+const libraryStore = useLibraryStore();
 
 const source = route.params.source as TrackSource;
 const type = route.params.type as CollectionType;
 const id = route.params.id as string;
 
 const collection = shallowRef<Collection | null>(null);
+const classicalDetail = shallowRef<AlbumClassicalDetail | null>(null);
 const loading = ref(false);
 const error = ref("");
 let loadAbort: AbortController | null = null;
@@ -54,6 +69,11 @@ const folderChoiceOpen = ref(false);
 const folderOpening = ref(false);
 const folderChoices = shallowRef<string[]>([]);
 const selectedDisc = ref("all");
+const groupByWorkEnabled = ref(true);
+const discDrawerOpen = ref(false);
+const discSearchQuery = ref("");
+const materialViewerOpen = ref(false);
+const performersPopoverOpen = ref(false);
 
 const descriptionText = computed(() => htmlToText(collection.value?.description));
 
@@ -73,16 +93,29 @@ const loadCollection = async (): Promise<void> => {
   loadAbort = myAbort;
   loading.value = true;
   error.value = "";
+  classicalDetail.value = null;
 
   try {
+    const fallbackName = typeof route.query.name === "string" ? route.query.name : undefined;
+    const classicalPromise =
+      source === "local" && type === "album"
+        ? libraryStore.getAlbumClassical(decodeURIComponent(id), fallbackName)
+        : null;
     await loadCollectionService(source, type, id, {
-      fallbackName: typeof route.query.name === "string" ? route.query.name : undefined,
+      fallbackName,
       signal: myAbort.signal,
       onUpdate: (next) => {
         if (myAbort.signal.aborted) return;
         collection.value = next;
       },
     });
+    if (classicalPromise) {
+      const classicalRes = await classicalPromise;
+      if (!myAbort.signal.aborted && classicalRes.success && classicalRes.data) {
+        classicalDetail.value = classicalRes.data;
+        groupByWorkEnabled.value = classicalRes.data.hasClassicalGrouping;
+      }
+    }
   } catch (err) {
     if (myAbort.signal.aborted) return;
     error.value = err instanceof Error ? err.message : String(err);
@@ -128,8 +161,20 @@ const creatorText = computed(() => {
   return artistText.value || collection.value?.creator || "";
 });
 
+const HEADER_ARTIST_LIMIT = 3;
+const LARGE_BOX_DISC_THRESHOLD = 8;
+
+const allArtists = computed<Artist[]>(() => collection.value?.artists ?? []);
+const visibleHeaderArtists = computed<Artist[]>(() =>
+  allArtists.value.slice(0, HEADER_ARTIST_LIMIT),
+);
+const hiddenArtistCount = computed(() =>
+  Math.max(0, allArtists.value.length - HEADER_ARTIST_LIMIT),
+);
+
 const albumYear = computed(() => {
   if (type !== "album" || !collection.value) return "";
+  if (classicalDetail.value?.yearRange) return classicalDetail.value.yearRange;
   const years = new Set(
     collection.value.tracks
       .map((track) => track.album?.year)
@@ -137,33 +182,167 @@ const albumYear = computed(() => {
         (year): year is number => typeof year === "number" && Number.isInteger(year) && year > 0,
       ),
   );
-  return years.size === 1 ? String([...years][0]) : "";
+  if (years.size === 0) return "";
+  if (years.size === 1) return String([...years][0]);
+  const sorted = [...years].sort((a, b) => a - b);
+  return `${sorted[0]}–${sorted[sorted.length - 1]}`;
 });
 
 const trackDiscNumber = (track: Track): number =>
   Number.isInteger(track.disc) && (track.disc ?? 0) > 0 ? track.disc! : 1;
 
-const discCount = computed(() => {
-  if (type !== "album" || !collection.value?.tracks.length) return 0;
-  return new Set(collection.value.tracks.map(trackDiscNumber)).size;
-});
+interface DiscNavItem {
+  disc: number;
+  count: number;
+  durationMs: number;
+  subtitle?: string;
+  composers: string[];
+  works: string[];
+}
 
-const discOptions = computed(() => {
+const discItems = computed<DiscNavItem[]>(() => {
   if (type !== "album" || !collection.value?.tracks.length) return [];
-  const counts = new Map<number, number>();
+  const counts = new Map<number, { count: number; durationMs: number; subtitle?: string }>();
   for (const track of collection.value.tracks) {
     const disc = trackDiscNumber(track);
-    counts.set(disc, (counts.get(disc) ?? 0) + 1);
+    const current = counts.get(disc) ?? {
+      count: 0,
+      durationMs: 0,
+      subtitle: classicalDetail.value?.discSubtitles?.[disc] || track.discSubtitle,
+    };
+    current.count += 1;
+    current.durationMs += Math.max(0, track.duration || 0);
+    if (!current.subtitle && track.discSubtitle) current.subtitle = track.discSubtitle;
+    counts.set(disc, current);
+  }
+  if (classicalDetail.value?.discs.length) {
+    for (const info of classicalDetail.value.discs) {
+      const existing = counts.get(info.disc);
+      if (existing) {
+        if (!existing.subtitle && info.subtitle) existing.subtitle = info.subtitle;
+        if (existing.durationMs === 0 && info.durationMs > 0) existing.durationMs = info.durationMs;
+      }
+    }
   }
   if (counts.size <= 1) return [];
-  return [...counts.entries()].sort(([a], [b]) => a - b).map(([disc, count]) => ({ disc, count }));
+  const worksByDisc = new Map<number, { composers: Set<string>; works: string[] }>();
+  for (const work of classicalDetail.value?.works ?? []) {
+    const entry = worksByDisc.get(work.disc) ?? { composers: new Set<string>(), works: [] };
+    if (work.composer) entry.composers.add(work.composer);
+    entry.works.push(work.title);
+    worksByDisc.set(work.disc, entry);
+  }
+  return [...counts.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([disc, info]) => {
+      const workMeta = worksByDisc.get(disc);
+      return {
+        disc,
+        count: info.count,
+        durationMs: info.durationMs,
+        subtitle: info.subtitle,
+        composers: workMeta ? [...workMeta.composers] : [],
+        works: workMeta ? workMeta.works : [],
+      };
+    });
 });
+
+const discCount = computed(() => {
+  if (type !== "album" || !collection.value?.tracks.length) return 0;
+  return discItems.value.length || new Set(collection.value.tracks.map(trackDiscNumber)).size;
+});
+
+const discOptions = discItems;
+
+const isLargeBoxSet = computed(() => discItems.value.length > LARGE_BOX_DISC_THRESHOLD);
+
+const selectedDiscItem = computed<DiscNavItem | null>(() => {
+  if (selectedDisc.value === "all") return null;
+  const num = Number(selectedDisc.value);
+  return discItems.value.find((item) => item.disc === num) ?? null;
+});
+
+const selectedDiscPosition = computed(() => {
+  if (!selectedDiscItem.value) return -1;
+  return discItems.value.findIndex((item) => item.disc === selectedDiscItem.value!.disc);
+});
+
+const filteredDiscItems = computed(() => {
+  const query = discSearchQuery.value.trim().toLowerCase();
+  if (!query) return discItems.value;
+  return discItems.value.filter((item) => {
+    const haystack = [
+      String(item.disc),
+      `disc ${item.disc}`,
+      `cd ${item.disc}`,
+      `碟 ${item.disc}`,
+      item.subtitle ?? "",
+      ...item.composers,
+      ...item.works,
+    ]
+      .join(" ")
+      .toLowerCase();
+    return haystack.includes(query);
+  });
+});
+
+const stepSelectedDisc = (delta: number): void => {
+  if (discItems.value.length === 0) return;
+  const currentIdx = selectedDiscPosition.value;
+  if (currentIdx < 0) {
+    selectedDisc.value = String(discItems.value[0]!.disc);
+    return;
+  }
+  const nextIdx = currentIdx + delta;
+  if (nextIdx >= 0 && nextIdx < discItems.value.length) {
+    selectedDisc.value = String(discItems.value[nextIdx]!.disc);
+  }
+};
+
+const pickDiscFromDrawer = (value: string): void => {
+  selectedDisc.value = value;
+  discDrawerOpen.value = false;
+};
 
 const visibleTracks = computed(() => {
   const tracks = collection.value?.tracks ?? [];
   if (selectedDisc.value === "all") return tracks;
   const disc = Number(selectedDisc.value);
   return tracks.filter((track) => trackDiscNumber(track) === disc);
+});
+
+const hasClassicalGrouping = computed(
+  () => type === "album" && !!classicalDetail.value?.hasClassicalGrouping,
+);
+
+const groupByWorkActive = computed(
+  () => hasClassicalGrouping.value && groupByWorkEnabled.value,
+);
+
+const visibleWorkGroups = computed<AlbumWorkGroup[]>(() => {
+  const works = classicalDetail.value?.works ?? [];
+  if (!groupByWorkActive.value || works.length === 0) return [];
+  if (selectedDisc.value === "all") return works;
+  const disc = Number(selectedDisc.value);
+  return works.filter((work) => work.disc === disc);
+});
+
+const albumMaterials = computed<AlbumMaterialItem[]>(
+  () => classicalDetail.value?.materials ?? [],
+);
+
+const primaryMaterialCount = computed(
+  () => albumMaterials.value.filter((item) => item.tier === "primary").length,
+);
+
+const materialBadgeCount = computed(
+  () => primaryMaterialCount.value || albumMaterials.value.length,
+);
+
+const formatChips = computed<string[]>(() => {
+  if (type !== "album") return [];
+  if (classicalDetail.value?.formats?.length) return classicalDetail.value.formats;
+  return qualitySummary.value ? [qualitySummary.value] : [];
 });
 
 watch(discOptions, (options) => {
@@ -250,7 +429,11 @@ const primaryFacts = computed(() => {
 });
 
 const secondaryFacts = computed(() =>
-  [type === "album" ? qualitySummary.value : "", sourceText.value].filter(Boolean),
+  [
+    type === "album" ? classicalDetail.value?.label : "",
+    type === "album" ? classicalDetail.value?.catalogNumber : "",
+    sourceText.value,
+  ].filter(Boolean),
 );
 
 const canOpenArtist = (artist: Artist): boolean =>
@@ -286,6 +469,40 @@ const handleAddToQueue = (): void => {
   const count = player.insertManyToQueue(collection.value.tracks, "end", playbackContext.value);
   if (count > 0) toast.success(t("collection.queueAdded", { count }));
   else toast.warning(t("collection.queueAllPresent"));
+};
+
+const handlePlayWork = async (
+  group: AlbumWorkGroup,
+  action: "replace" | "play-next" | "append",
+): Promise<void> => {
+  const tracks = collection.value?.tracks ?? [];
+  if (!tracks.length) return;
+  const byId = new Map(tracks.map((track) => [track.id, track]));
+  const workTracks = group.trackIds
+    .map((trackId) => byId.get(trackId))
+    .filter((track): track is Track => track !== undefined);
+  if (!workTracks.length) return;
+  await player.playWork(workTracks, {
+    workId: group.workId,
+    workTitle: group.title,
+    startIndex: 0,
+    action,
+    autoPlay: action === "replace",
+    context: {
+      provider: source,
+      originId: group.workId,
+      originType: "work",
+      originName: group.composer ? `${group.composer} · ${group.title}` : group.title,
+    },
+  });
+  if (action === "play-next") toast.success(t("classical.workAddedToNext"));
+  else if (action === "append") toast.success(t("classical.workAddedToQueue"));
+};
+
+const handlePlayDisc = (disc: number): void => {
+  const tracks = (collection.value?.tracks ?? []).filter((track) => trackDiscNumber(track) === disc);
+  if (!tracks.length) return;
+  void player.playFrom(tracks, 0, playbackContext.value);
 };
 
 const folderHint = (track: Track): string => {
@@ -562,8 +779,9 @@ onBeforeUnmount(() => {
             :class="collapsed ? 'gap-0.5' : 'gap-2.5'"
           >
             <h1
-              class="min-w-0 font-bold text-on-surface truncate lh-normal transition-[font-size,line-height] duration-300"
-              :class="collapsed ? 'text-xl' : 'text-3xl lg:text-4xl'"
+              class="min-w-0 font-bold text-on-surface lh-snug transition-[font-size,line-height] duration-300"
+              :class="collapsed ? 'text-xl truncate' : 'text-2xl sm:text-3xl lg:text-4xl line-clamp-2 break-words'"
+              :title="collection.title"
             >
               {{ collection.title }}
             </h1>
@@ -574,11 +792,11 @@ onBeforeUnmount(() => {
               <div class="overflow-hidden flex flex-col gap-2.5">
 
                 <div
-                  v-if="type === 'album' && collection.artists?.length"
+                  v-if="type === 'album' && visibleHeaderArtists.length"
                   class="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-base sm:text-lg text-on-surface-variant/80"
                 >
                   <template
-                    v-for="(artist, index) in collection.artists"
+                    v-for="(artist, index) in visibleHeaderArtists"
                     :key="`${artist.id ?? ''}:${artist.name}`"
                   >
                     <button
@@ -595,12 +813,52 @@ onBeforeUnmount(() => {
                       {{ artist.name }}
                     </button>
                     <span
-                      v-if="index < collection.artists.length - 1"
+                      v-if="index < visibleHeaderArtists.length - 1"
                       class="text-on-surface-variant/35"
                     >
                       /
                     </span>
                   </template>
+                  <SPopover
+                    v-if="hiddenArtistCount > 0"
+                    v-model:open="performersPopoverOpen"
+                    trigger="click"
+                    side="bottom"
+                    align="start"
+                    content-class="w-72 max-h-72 overflow-y-auto p-3"
+                  >
+                    <template #trigger>
+                      <button
+                        type="button"
+                        class="ml-1 inline-flex items-center rounded-full border border-solid border-on-surface/15 bg-on-surface/5 px-2.5 py-0.5 text-xs font-medium text-on-surface-variant transition-colors hover:border-primary/30 hover:text-primary"
+                      >
+                        {{ t("classical.morePerformers", { count: hiddenArtistCount }) }}
+                      </button>
+                    </template>
+                    <div class="mb-2 text-xs font-semibold text-on-surface-variant/70">
+                      {{ t("classical.allPerformers") }} ({{ allArtists.length }})
+                    </div>
+                    <div class="flex flex-wrap gap-1.5">
+                      <button
+                        v-for="artist in allArtists"
+                        :key="`all:${artist.id ?? ''}:${artist.name}`"
+                        type="button"
+                        class="rounded-full bg-on-surface/6 px-2.5 py-1 text-xs text-on-surface transition-colors"
+                        :class="
+                          canOpenArtist(artist)
+                            ? 'cursor-pointer hover:bg-primary/14 hover:text-primary'
+                            : 'cursor-default opacity-70'
+                        "
+                        :disabled="!canOpenArtist(artist)"
+                        @click="
+                          performersPopoverOpen = false;
+                          openArtist(artist);
+                        "
+                      >
+                        {{ artist.name }}
+                      </button>
+                    </div>
+                  </SPopover>
                 </div>
                 <p
                   v-else-if="creatorText"
@@ -622,17 +880,23 @@ onBeforeUnmount(() => {
                   </template>
                 </div>
                 <div
-                  v-if="secondaryFacts.length"
-                  class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm text-on-surface-variant/55"
+                  v-if="formatChips.length || secondaryFacts.length"
+                  class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5 text-sm text-on-surface-variant/55"
                 >
+                  <STag
+                    v-for="fmt in formatChips"
+                    :key="fmt"
+                    type="primary"
+                    size="small"
+                    round
+                  >
+                    {{ fmt }}
+                  </STag>
                   <template v-for="(fact, index) in secondaryFacts" :key="`${fact}:${index}`">
-                    <span class="truncate">{{ fact }}</span>
-                    <span
-                      v-if="index < secondaryFacts.length - 1"
-                      class="text-on-surface-variant/25"
-                    >
+                    <span v-if="index > 0 || formatChips.length > 0" class="text-on-surface-variant/25">
                       ·
                     </span>
+                    <span class="truncate">{{ fact }}</span>
                   </template>
                 </div>
 
@@ -662,7 +926,73 @@ onBeforeUnmount(() => {
 
           <div class="mt-4 sm:mt-auto flex flex-col items-start gap-3">
             <div
-              v-if="discOptions.length > 1 && !collapsed"
+              v-if="discOptions.length > 1 && isLargeBoxSet && !collapsed"
+              class="flex max-w-full flex-wrap items-center gap-1.5"
+            >
+              <button
+                type="button"
+                class="h-8 shrink-0 rounded-full border border-solid px-3 text-sm transition-colors"
+                :class="
+                  selectedDisc === 'all'
+                    ? 'border-primary/30 bg-primary/12 text-on-surface font-medium'
+                    : 'border-on-surface/15 bg-on-surface/3 text-on-surface-variant hover:bg-on-surface/6'
+                "
+                @click="selectedDisc = 'all'"
+              >
+                {{ t("collection.allDiscs") }} · {{ collection?.tracks.length ?? 0 }}
+              </button>
+              <div
+                class="inline-flex min-w-0 max-w-full items-center gap-0.5 rounded-full border border-solid border-on-surface/15 bg-on-surface/3 p-0.5"
+              >
+                <SButton
+                  v-if="selectedDiscItem"
+                  variant="ghost"
+                  circle
+                  size="tiny"
+                  :disabled="selectedDiscPosition <= 0"
+                  @click="stepSelectedDisc(-1)"
+                >
+                  <template #icon><IconLucideChevronLeft class="size-3.5" /></template>
+                </SButton>
+                <button
+                  type="button"
+                  class="flex h-7 min-w-0 max-w-[min(360px,70vw)] items-center gap-1.5 rounded-full px-3 text-sm transition-colors hover:bg-on-surface/6"
+                  :class="selectedDiscItem ? 'text-on-surface font-medium' : 'text-on-surface-variant'"
+                  @click="discDrawerOpen = true"
+                >
+                  <IconLucideDisc3 class="size-3.5 shrink-0 text-primary" />
+                  <span class="truncate">
+                    <template v-if="selectedDiscItem">
+                      {{
+                        t("classical.discCountOf", {
+                          current: selectedDiscItem.disc,
+                          total: discOptions.length,
+                        })
+                      }}
+                      <template v-if="selectedDiscItem.subtitle">
+                        · {{ selectedDiscItem.subtitle }}
+                      </template>
+                    </template>
+                    <template v-else>
+                      {{ t("classical.selectDisc") }} ({{ discOptions.length }})
+                    </template>
+                  </span>
+                </button>
+                <SButton
+                  v-if="selectedDiscItem"
+                  variant="ghost"
+                  circle
+                  size="tiny"
+                  :disabled="selectedDiscPosition >= discOptions.length - 1"
+                  @click="stepSelectedDisc(1)"
+                >
+                  <template #icon><IconLucideChevronRight class="size-3.5" /></template>
+                </SButton>
+              </div>
+            </div>
+
+            <div
+              v-else-if="discOptions.length > 1 && !collapsed"
               class="inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-full border border-solid border-on-surface/15 bg-on-surface/3 p-0.5"
             >
               <button
@@ -681,15 +1011,24 @@ onBeforeUnmount(() => {
                 v-for="option in discOptions"
                 :key="option.disc"
                 type="button"
-                class="h-8 shrink-0 rounded-full px-3 text-sm transition-colors"
+                class="inline-flex h-8 max-w-52 shrink-0 items-center gap-1 rounded-full px-3 text-sm transition-colors"
                 :class="
                   selectedDisc === String(option.disc)
                     ? 'bg-primary/12 text-on-surface font-medium'
                     : 'text-on-surface-variant hover:bg-on-surface/6'
                 "
+                :title="
+                  option.subtitle
+                    ? `${t('songList.disc', { number: option.disc })} · ${option.subtitle}`
+                    : t('songList.disc', { number: option.disc })
+                "
                 @click="selectedDisc = String(option.disc)"
               >
-                {{ t("songList.disc", { number: option.disc }) }} · {{ option.count }}
+                <span class="shrink-0">{{ t("songList.disc", { number: option.disc }) }}</span>
+                <span v-if="option.subtitle" class="min-w-0 truncate text-xs opacity-75">
+                  · {{ option.subtitle }}
+                </span>
+                <span v-else class="shrink-0 text-xs opacity-65">· {{ option.count }}</span>
               </button>
             </div>
 
@@ -761,6 +1100,35 @@ onBeforeUnmount(() => {
                 }}
               </SButton>
               <SButton
+                v-if="albumMaterials.length > 0"
+                variant="secondary"
+                round
+                @click="materialViewerOpen = true"
+              >
+                <template #icon>
+                  <IconLucideBookOpen />
+                </template>
+                <span>{{ t("classical.bookletsAndMaterials") }}</span>
+                <span
+                  class="ml-0.5 inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-primary/18 px-1 text-[11px] font-semibold tabular-nums text-primary"
+                >
+                  {{ materialBadgeCount }}
+                </span>
+              </SButton>
+              <SButton
+                v-if="hasClassicalGrouping"
+                :type="groupByWorkActive ? 'primary' : 'default'"
+                variant="secondary"
+                round
+                @click="groupByWorkEnabled = !groupByWorkEnabled"
+              >
+                <template #icon>
+                  <IconLucideLayers v-if="groupByWorkActive" />
+                  <IconLucideList v-else />
+                </template>
+                {{ groupByWorkActive ? t("classical.groupByWork") : t("classical.flatTracks") }}
+              </SButton>
+              <SButton
                 v-if="openFolderAction?.visible"
                 variant="secondary"
                 round
@@ -810,10 +1178,15 @@ onBeforeUnmount(() => {
           :playback-context="playbackContext"
           :can-remove="manage.canManage.value"
           :group-by-disc="type === 'album' && selectedDisc === 'all'"
+          :group-by-work="groupByWorkActive"
+          :work-groups="visibleWorkGroups"
+          :disc-subtitles="classicalDetail?.discSubtitles"
           enable-sort
           :sort-scope="type === 'album' ? 'album' : 'playlist'"
           @scroll="handleListScroll"
           @change="handleTracksRemoved"
+          @play-work="handlePlayWork"
+          @play-disc="handlePlayDisc"
         >
           <template #headerActions>
             <SInput
@@ -935,5 +1308,109 @@ onBeforeUnmount(() => {
         </SButton>
       </template>
     </SDialog>
+
+    <SDrawer
+      v-model:open="discDrawerOpen"
+      side="right"
+      width="min(420px, calc(100vw - 24px))"
+      :title="`${t('classical.selectDisc')} (${discOptions.length})`"
+    >
+      <div class="flex h-full flex-col gap-3 px-4 pb-4">
+        <SInput
+          v-model="discSearchQuery"
+          :placeholder="t('classical.searchDiscPlaceholder')"
+          clearable
+          round
+        >
+          <template #prefix>
+            <IconLucideSearch class="size-4 text-on-surface-variant/45 shrink-0" />
+          </template>
+        </SInput>
+
+        <button
+          type="button"
+          class="flex items-center justify-between gap-2 rounded-xl border border-solid px-3 py-2.5 text-left text-sm transition-colors"
+          :class="
+            selectedDisc === 'all'
+              ? 'border-primary/35 bg-primary/12 font-medium text-primary'
+              : 'border-outline-variant/25 text-on-surface hover:bg-on-surface/5'
+          "
+          @click="pickDiscFromDrawer('all')"
+        >
+          <span>{{ t("collection.allDiscs") }}</span>
+          <span class="text-xs tabular-nums opacity-70">
+            {{ t("common.totalSongs", { count: collection?.tracks.length ?? 0 }) }}
+          </span>
+        </button>
+
+        <div class="flex flex-1 flex-col gap-1.5 overflow-y-auto pr-0.5">
+          <div
+            v-for="item in filteredDiscItems"
+            :key="item.disc"
+            class="flex items-start gap-2 rounded-xl border border-solid p-2.5 transition-colors"
+            :class="
+              selectedDisc === String(item.disc)
+                ? 'border-primary/35 bg-primary/10'
+                : 'border-outline-variant/20 hover:bg-on-surface/5'
+            "
+          >
+            <button
+              type="button"
+              class="min-w-0 flex-1 text-left"
+              @click="pickDiscFromDrawer(String(item.disc))"
+            >
+              <div class="flex items-baseline justify-between gap-2">
+                <span class="text-sm font-semibold text-on-surface">
+                  {{ t("songList.disc", { number: item.disc }) }}
+                </span>
+                <span class="shrink-0 text-xs tabular-nums text-on-surface-variant/60">
+                  {{ t("common.totalSongs", { count: item.count }) }}
+                  <template v-if="item.durationMs > 0">
+                    · {{ formatTime(item.durationMs) }}
+                  </template>
+                </span>
+              </div>
+              <div
+                v-if="item.subtitle"
+                class="mt-0.5 text-xs font-medium text-on-surface-variant line-clamp-2 break-words"
+              >
+                {{ item.subtitle }}
+              </div>
+              <div
+                v-if="item.composers.length || item.works.length"
+                class="mt-1 text-[11px] text-on-surface-variant/60 line-clamp-2 break-words"
+              >
+                {{
+                  item.works.length
+                    ? item.works.slice(0, 3).join(" · ")
+                    : item.composers.join(" / ")
+                }}
+              </div>
+            </button>
+            <SButton
+              variant="ghost"
+              circle
+              size="small"
+              :title="t('classical.playDisc')"
+              @click.stop="handlePlayDisc(item.disc)"
+            >
+              <template #icon><IconLucidePlay class="size-3.5" /></template>
+            </SButton>
+          </div>
+          <div
+            v-if="filteredDiscItems.length === 0"
+            class="py-10 text-center text-sm text-on-surface-variant/50"
+          >
+            {{ t("classical.noMatchingDiscs") }}
+          </div>
+        </div>
+      </div>
+    </SDrawer>
+
+    <MaterialViewerDialog
+      v-model:open="materialViewerOpen"
+      :materials="albumMaterials"
+      :title="collection?.title"
+    />
   </div>
 </template>

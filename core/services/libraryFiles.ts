@@ -1,5 +1,5 @@
 import fs from "node:fs/promises";
-import { getAllTracks, getTracksByIds, upsertTracks } from "@main/database";
+import { getKnownTrackPaths, getTracksByIds, hasTrackPath, upsertTracks } from "@main/database";
 import { scannedToUpsert } from "@main/services/scanner";
 import { getEngine } from "@main/services/engine";
 import { fetchBytes } from "@main/utils/fetchBytes";
@@ -9,17 +9,8 @@ import type { JsTagWriteRequest } from "@splayer/audio-engine";
 import type { TrackTags, TagEditRequest, TagWriteOutcome } from "@shared/types/tagEditor";
 import { publishLibraryRevision } from "@main/services/libraryRevision";
 
-const knownLibraryPaths = (): Set<string> =>
-  new Set(
-    getAllTracks()
-      .map((track) => track.path)
-      .filter(
-        (filePath): filePath is string => typeof filePath === "string" && filePath.length > 0,
-      ),
-  );
-
 const assertKnownLibraryPath = (filePath: string): void => {
-  if (!knownLibraryPaths().has(filePath)) throw new Error("LIBRARY_FILE_NOT_FOUND");
+  if (!hasTrackPath(filePath)) throw new Error("LIBRARY_FILE_NOT_FOUND");
 };
 export const readLibraryTags = async (filePath: string): Promise<TrackTags> => {
   assertKnownLibraryPath(filePath);
@@ -27,7 +18,7 @@ export const readLibraryTags = async (filePath: string): Promise<TrackTags> => {
 };
 
 export const writeLibraryTags = async (edits: TagEditRequest[]): Promise<TagWriteOutcome[]> => {
-  const known = knownLibraryPaths();
+  const known = getKnownTrackPaths(edits.map((edit) => edit.path));
   if (edits.some((edit) => !known.has(edit.path))) throw new Error("LIBRARY_FILE_NOT_FOUND");
 
   const requests: JsTagWriteRequest[] = [];

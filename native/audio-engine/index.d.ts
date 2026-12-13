@@ -162,6 +162,30 @@ export interface JsScannedTrack {
   fileSize: number
   mtime: number
   ctime: number
+  composers?: Array<string>
+  artistsList?: Array<string>
+  albumArtists?: Array<string>
+  conductors?: Array<string>
+  ensembles?: Array<string>
+  performers?: Array<string>
+  genres?: Array<string>
+  work?: string
+  grouping?: string
+  movementName?: string
+  movementNumber?: number
+  movementTotal?: number
+  discSubtitle?: string
+  trackTotal?: number
+  discTotal?: number
+  label?: string
+  catalogNumber?: string
+  recordingDate?: string
+  originalYear?: number
+  comment?: string
+  mbWorkId?: string
+  mbRecordingId?: string
+  mbReleaseId?: string
+  mbReleaseGroupId?: string
 }
 
 export interface JsTagWriteRequest {

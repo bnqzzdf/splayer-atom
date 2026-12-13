@@ -1,6 +1,6 @@
 import type Database from "better-sqlite3";
 
-export const DATABASE_SCHEMA_VERSION = 10;
+export const DATABASE_SCHEMA_VERSION = 11;
 
 type TableInfoRow = { name: string };
 
@@ -159,6 +159,47 @@ export const migrate = (d: Database.Database): void => {
         `);
       }
       v = 10;
+    }
+
+    if (v < 11) {
+      const classicalColumns: ReadonlyArray<readonly [string, string]> = [
+        ["composer", "TEXT"],
+        ["work_id", "TEXT"],
+        ["work_title", "TEXT"],
+        ["movement_title", "TEXT"],
+        ["movement_number", "INTEGER"],
+        ["movement_total", "INTEGER"],
+        ["conductor", "TEXT"],
+        ["ensemble", "TEXT"],
+        ["performers_json", "TEXT"],
+        ["disc_subtitle", "TEXT"],
+        ["label", "TEXT"],
+        ["catalog_number", "TEXT"],
+        ["recording_date", "TEXT"],
+        ["genre", "TEXT"],
+        ["metadata_version", "INTEGER NOT NULL DEFAULT 1"],
+        ["classical_extra_json", "TEXT"],
+      ];
+      for (const [column, definition] of classicalColumns) {
+        if (!hasColumn(d, "tracks", column)) {
+          d.exec(`ALTER TABLE tracks ADD COLUMN ${column} ${definition}`);
+        }
+      }
+      d.exec(`
+        CREATE TABLE IF NOT EXISTS album_materials (
+          id TEXT PRIMARY KEY,
+          album_id TEXT NOT NULL,
+          path TEXT NOT NULL,
+          name TEXT NOT NULL,
+          kind TEXT NOT NULL,
+          tier TEXT NOT NULL,
+          size INTEGER NOT NULL,
+          mtime INTEGER NOT NULL,
+          UNIQUE(album_id, path)
+        );
+        CREATE INDEX IF NOT EXISTS idx_album_materials_album_id ON album_materials(album_id);
+      `);
+      v = 11;
     }
 
     if (!hasColumn(d, "lyric_match_cache", "extra")) {

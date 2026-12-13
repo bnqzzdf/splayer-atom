@@ -15,8 +15,8 @@ use walkdir::WalkDir;
 use crate::metadata;
 
 const AUDIO_EXTENSIONS: &[&str] = &[
-    "mp3", "flac", "wav", "ogg", "aac", "m4a", "wma", "opus", "ape", "dsf", "dff", "dsdiff", "iso",
-    "cue",
+    "mp3", "flac", "wav", "aif", "aiff", "ogg", "aac", "m4a", "wma", "opus", "ape", "dsf", "dff",
+    "dsdiff", "iso", "cue",
 ];
 
 const BATCH_SIZE: usize = 100;
@@ -31,6 +31,7 @@ pub struct FileRecord {
     pub force_probe: bool,
 }
 
+#[derive(Default)]
 pub struct ScannedTrack {
     pub path: String,
     pub title: Option<String>,
@@ -50,6 +51,30 @@ pub struct ScannedTrack {
     pub file_size: u64,
     pub mtime: u64,
     pub ctime: u64,
+    pub composers: Option<Vec<String>>,
+    pub artists_list: Option<Vec<String>>,
+    pub album_artists: Option<Vec<String>>,
+    pub conductors: Option<Vec<String>>,
+    pub ensembles: Option<Vec<String>>,
+    pub performers: Option<Vec<String>>,
+    pub genres: Option<Vec<String>>,
+    pub work: Option<String>,
+    pub grouping: Option<String>,
+    pub movement_name: Option<String>,
+    pub movement_number: Option<u32>,
+    pub movement_total: Option<u32>,
+    pub disc_subtitle: Option<String>,
+    pub track_total: Option<u16>,
+    pub disc_total: Option<u16>,
+    pub label: Option<String>,
+    pub catalog_number: Option<String>,
+    pub recording_date: Option<String>,
+    pub original_year: Option<u32>,
+    pub comment: Option<String>,
+    pub mb_work_id: Option<String>,
+    pub mb_recording_id: Option<String>,
+    pub mb_release_id: Option<String>,
+    pub mb_release_group_id: Option<String>,
 }
 
 pub enum ScanEvent {
@@ -125,15 +150,35 @@ fn probe_fast_with_directory_cover(
                     .or_else(|| disc.areas.first());
                 if let Some(area) = area {
                     if let Some(t) = area.tracks.first() {
+                        let disc_subtitle = disc
+                            .disc_title
+                            .clone()
+                            .filter(|title| disc.album_title.as_deref() != Some(title.as_str()));
+                        let catalog_number = disc
+                            .disc_catalog_number
+                            .clone()
+                            .or_else(|| disc.album_catalog_number.clone());
+                        let label = disc
+                            .disc_publisher
+                            .clone()
+                            .or_else(|| disc.album_publisher.clone());
+                        let genres = (!disc.genres.is_empty()).then(|| disc.genres.clone());
                         return Some(ScannedTrack {
                             path: path.to_string(),
                             title: disc.album_title.clone().or_else(|| t.title.clone()),
                             artist: disc.album_artist.clone().or_else(|| t.artist.clone()),
                             album_artist: disc.album_artist.clone(),
                             album: disc.album_title.clone(),
-                            year: None,
+                            year: disc.year,
                             track: Some(1),
+                            track_total: Some(u16::from(area.track_count)),
                             disc: Some(disc.disc_num),
+                            disc_total: disc.disc_total,
+                            disc_subtitle,
+                            label,
+                            catalog_number,
+                            recording_date: disc.recording_date.clone(),
+                            genres,
                             duration: area.tracks.iter().map(|tr| tr.duration).sum(),
                             codec: if t.is_dst {
                                 "sacd_dst".to_string()
@@ -146,8 +191,7 @@ fn probe_fast_with_directory_cover(
                             bits_per_sample: 1,
                             cover: directory_cover_thumbnail(),
                             file_size: reader.total_sectors as u64 * 2048,
-                            mtime: 0,
-                            ctime: 0,
+                            ..Default::default()
                         });
                     }
                 }
@@ -164,9 +208,6 @@ fn probe_fast_with_directory_cover(
                 artist: cue.global_performer.clone(),
                 album_artist: cue.global_performer.clone(),
                 album: cue.global_title,
-                year: None,
-                track: None,
-                disc: None,
                 duration: total_dur,
                 codec: "cue".to_string(),
                 sample_rate: 44_100,
@@ -174,9 +215,7 @@ fn probe_fast_with_directory_cover(
                 channels: 2,
                 bits_per_sample: 16,
                 cover: directory_cover_thumbnail(),
-                file_size: 0,
-                mtime: 0,
-                ctime: 0,
+                ..Default::default()
             });
         }
     }
@@ -185,64 +224,108 @@ fn probe_fast_with_directory_cover(
         let dsd_reader = fs::File::open(path)
             .ok()
             .and_then(|file| AudioReader::new(file).ok());
-        let dsd_tags = dsd_reader.as_ref().map(|reader| {
+        let ffmpeg_tags = dsd_reader.as_ref().map(|reader| {
             let raw_metadata = reader.metadata();
             metadata::extract_tags_for_path(&raw_metadata, path)
         });
-        let dsd_cover = cover_cache_dir
-            .and_then(|dir| {
-                dsd_reader.as_ref().and_then(|reader| {
-                    metadata::extract_cover_thumbnail_with_fallback(
-                        reader,
-                        path,
-                        dir,
-                        directory_cover_thumbnail,
-                    )
-                })
-            })
-            .or_else(directory_cover_thumbnail);
         let extension = path.to_ascii_lowercase();
-        let format = if extension.ends_with(".dsf") {
-            crate::dsd::DsfReader::open(path).ok().map(|reader| {
-                (
-                    "dsd_dsf",
-                    reader.duration_seconds,
-                    reader.sample_rate,
-                    reader.channels,
-                    reader.data_size,
-                )
-            })
+        let (format, native_tags, native_cover_bytes) = if extension.ends_with(".dsf") {
+            match crate::dsd::dsf::probe_dsf_header(path) {
+                Ok(info) => {
+                    let parsed_id3 = crate::dsd::dsf::read_dsf_id3v2_bytes(path, info.metadata_offset)
+                        .and_then(|bytes| metadata::extract_tags_from_id3v2_bytes(&bytes));
+                    let (id3_tags, id3_cover) = match parsed_id3 {
+                        Some((tags, cover)) => (Some(tags), cover),
+                        None => (None, None),
+                    };
+                    (
+                        Some((
+                            "dsd_dsf",
+                            info.duration_seconds,
+                            info.sample_rate,
+                            info.channels,
+                            info.data_size,
+                        )),
+                        id3_tags,
+                        id3_cover,
+                    )
+                }
+                Err(_) => (None, None, None),
+            }
         } else if extension.ends_with(".dff") || extension.ends_with(".dsdiff") {
-            crate::dsd::DffReader::open(path).ok().map(|reader| {
+            let format = crate::dsd::dff::probe_dff_header(path).ok().map(|info| {
                 (
                     "dsd_dff",
-                    reader.duration_seconds,
-                    reader.sample_rate,
-                    reader.channels,
-                    reader.data_size,
+                    info.duration_seconds,
+                    info.sample_rate,
+                    info.channels,
+                    info.data_size,
                 )
-            })
+            });
+            let (dff_tags, dff_cover) = match crate::dsd::dff::read_dff_metadata(path) {
+                Some(meta) => {
+                    let diin_tags = metadata::Tags {
+                        title: meta.title,
+                        artist: meta.artist.clone(),
+                        artists_list: meta.artist.map(|a| vec![a]),
+                        ..Default::default()
+                    };
+                    let parsed_id3 = meta
+                        .id3v2_bytes
+                        .as_deref()
+                        .and_then(metadata::extract_tags_from_id3v2_bytes);
+                    match parsed_id3 {
+                        Some((id3_tags, cover)) => {
+                            (Some(metadata::merge_tags(id3_tags, Some(diin_tags))), cover)
+                        }
+                        None => (Some(diin_tags), None),
+                    }
+                }
+                None => (None, None),
+            };
+            (format, dff_tags, dff_cover)
         } else {
-            None
+            (None, None, None)
         };
+
+        let merged_tags = match (native_tags, ffmpeg_tags) {
+            (Some(primary), fallback) => Some(metadata::merge_tags(primary, fallback)),
+            (None, fallback) => fallback,
+        };
+        let dsd_cover = cover_cache_dir
+            .and_then(|dir| {
+                native_cover_bytes
+                    .as_deref()
+                    .and_then(|bytes| metadata::save_cover_bytes_thumbnail(bytes, path, dir))
+                    .or_else(|| {
+                        dsd_reader.as_ref().and_then(|reader| {
+                            metadata::extract_cover_thumbnail_with_fallback(
+                                reader,
+                                path,
+                                dir,
+                                directory_cover_thumbnail,
+                            )
+                        })
+                    })
+            })
+            .or_else(directory_cover_thumbnail);
+
         if let Some((codec, duration, sample_rate, channels, file_size)) = format {
+            let tags = merged_tags.unwrap_or_default();
             return Some(ScannedTrack {
                 path: path.to_string(),
-                title: dsd_tags
-                    .as_ref()
-                    .and_then(|tags| tags.title.clone())
-                    .or_else(|| {
-                        Path::new(path)
-                            .file_stem()
-                            .and_then(|s| s.to_str())
-                            .map(String::from)
-                    }),
-                artist: dsd_tags.as_ref().and_then(|tags| tags.artist.clone()),
-                album_artist: dsd_tags.as_ref().and_then(|tags| tags.album_artist.clone()),
-                album: dsd_tags.as_ref().and_then(|tags| tags.album.clone()),
-                year: dsd_tags.as_ref().and_then(|tags| tags.year),
-                track: dsd_tags.as_ref().and_then(|tags| tags.track),
-                disc: dsd_tags.as_ref().and_then(|tags| tags.disc),
+                title: tags.title.or_else(|| {
+                    Path::new(path)
+                        .file_stem()
+                        .and_then(|s| s.to_str())
+                        .map(String::from)
+                }),
+                artist: tags.artist,
+                album_artist: tags.album_artist,
+                album: tags.album,
+                year: tags.year,
+                track: tags.track,
+                disc: tags.disc,
                 duration,
                 codec: codec.to_string(),
                 sample_rate,
@@ -253,6 +336,30 @@ fn probe_fast_with_directory_cover(
                 file_size,
                 mtime: 0,
                 ctime: 0,
+                composers: tags.composers,
+                artists_list: tags.artists_list,
+                album_artists: tags.album_artists,
+                conductors: tags.conductors,
+                ensembles: tags.ensembles,
+                performers: tags.performers,
+                genres: tags.genres,
+                work: tags.work,
+                grouping: tags.grouping,
+                movement_name: tags.movement_name,
+                movement_number: tags.movement_number,
+                movement_total: tags.movement_total,
+                disc_subtitle: tags.disc_subtitle,
+                track_total: tags.track_total,
+                disc_total: tags.disc_total,
+                label: tags.label,
+                catalog_number: tags.catalog_number,
+                recording_date: tags.recording_date,
+                original_year: tags.original_year,
+                comment: tags.comment,
+                mb_work_id: tags.mb_work_id,
+                mb_recording_id: tags.mb_recording_id,
+                mb_release_id: tags.mb_release_id,
+                mb_release_group_id: tags.mb_release_group_id,
             });
         }
     }
@@ -275,7 +382,7 @@ fn probe_fast_with_directory_cover(
     }
 
     let raw_metadata = reader.metadata();
-    let tags = metadata::extract_tags_for_path(&raw_metadata, path);
+    let tags = metadata::read_tags_for_scan(&raw_metadata, path);
 
     let cover = cover_cache_dir.and_then(|dir| {
         metadata::extract_cover_thumbnail_with_fallback(
@@ -305,6 +412,30 @@ fn probe_fast_with_directory_cover(
         file_size: 0,
         mtime: 0,
         ctime: 0,
+        composers: tags.composers,
+        artists_list: tags.artists_list,
+        album_artists: tags.album_artists,
+        conductors: tags.conductors,
+        ensembles: tags.ensembles,
+        performers: tags.performers,
+        genres: tags.genres,
+        work: tags.work,
+        grouping: tags.grouping,
+        movement_name: tags.movement_name,
+        movement_number: tags.movement_number,
+        movement_total: tags.movement_total,
+        disc_subtitle: tags.disc_subtitle,
+        track_total: tags.track_total,
+        disc_total: tags.disc_total,
+        label: tags.label,
+        catalog_number: tags.catalog_number,
+        recording_date: tags.recording_date,
+        original_year: tags.original_year,
+        comment: tags.comment,
+        mb_work_id: tags.mb_work_id,
+        mb_recording_id: tags.mb_recording_id,
+        mb_release_id: tags.mb_release_id,
+        mb_release_group_id: tags.mb_release_group_id,
     })
 }
 
@@ -746,17 +877,51 @@ pub fn probe_sacd_tracks(iso_path: &str) -> Vec<ScannedTrack> {
         return Vec::new();
     };
 
+    let disc_subtitle = disc
+        .disc_title
+        .clone()
+        .filter(|title| disc.album_title.as_deref() != Some(title.as_str()));
+    let catalog_number = disc
+        .disc_catalog_number
+        .clone()
+        .or_else(|| disc.album_catalog_number.clone());
+    let label = disc
+        .disc_publisher
+        .clone()
+        .or_else(|| disc.album_publisher.clone());
+    let genres = (!disc.genres.is_empty()).then(|| disc.genres.clone());
+    let album_artists = disc.album_artist.clone().map(|a| vec![a]);
+    let track_total = Some(u16::from(area.track_count));
+
     let mut tracks = Vec::new();
     for t in &area.tracks {
+        let artist = t.artist.clone().or_else(|| disc.album_artist.clone());
+        let artists_list = artist.clone().map(|a| vec![a]);
+        let mut composers_vec = Vec::new();
+        if let Some(c) = t.composer.as_ref().filter(|s| !s.trim().is_empty()) {
+            composers_vec.push(c.clone());
+        } else if let Some(s) = t.songwriter.as_ref().filter(|s| !s.trim().is_empty()) {
+            composers_vec.push(s.clone());
+        }
+        let composers = (!composers_vec.is_empty()).then_some(composers_vec);
+        let performers = t
+            .arranger
+            .as_ref()
+            .filter(|s| !s.trim().is_empty())
+            .map(|a| vec![format!("{a} (arranger)")]);
+
         tracks.push(ScannedTrack {
             path: t.virtual_path.clone(),
             title: t.title.clone(),
-            artist: t.artist.clone().or_else(|| disc.album_artist.clone()),
+            artist,
             album_artist: disc.album_artist.clone(),
             album: t.album.clone().or_else(|| disc.album_title.clone()),
-            year: None,
+            year: disc.year,
             track: Some(t.track_num),
+            track_total,
             disc: Some(disc.disc_num),
+            disc_total: disc.disc_total,
+            disc_subtitle: disc_subtitle.clone(),
             duration: t.duration,
             codec: if t.is_dst {
                 "sacd_dst".to_string()
@@ -771,6 +936,16 @@ pub fn probe_sacd_tracks(iso_path: &str) -> Vec<ScannedTrack> {
             file_size,
             mtime,
             ctime,
+            composers,
+            artists_list,
+            album_artists: album_artists.clone(),
+            performers,
+            genres: genres.clone(),
+            label: label.clone(),
+            catalog_number: catalog_number.clone(),
+            recording_date: disc.recording_date.clone(),
+            comment: t.message.clone(),
+            ..Default::default()
         });
     }
     tracks
@@ -861,10 +1036,12 @@ mod tests {
     }
 
     #[test]
-    fn native_dsd_extensions_are_part_of_the_local_library_surface() {
+    fn native_dsd_and_aiff_extensions_are_part_of_the_local_library_surface() {
         assert!(is_audio_file(Path::new("album/track.dsf")));
         assert!(is_audio_file(Path::new("album/track.DFF")));
         assert!(is_audio_file(Path::new("album/track.dsdiff")));
+        assert!(is_audio_file(Path::new("album/track.aif")));
+        assert!(is_audio_file(Path::new("album/track.AIFF")));
     }
 
     #[test]
@@ -892,6 +1069,218 @@ mod tests {
 
         let track = probe_fast(path.to_str().unwrap(), cache.to_str()).unwrap();
         let cover = track.cover.expect("DSF embedded cover should be cached");
+        assert!(Path::new(&cover).exists());
+    }
+
+    fn id3v24_utf8_frame(id: &[u8; 4], value: &str) -> Vec<u8> {
+        let mut payload = vec![3];
+        payload.extend_from_slice(value.as_bytes());
+        let mut frame = Vec::with_capacity(10 + payload.len());
+        frame.extend_from_slice(id);
+        frame.extend_from_slice(&synchsafe(payload.len()));
+        frame.extend_from_slice(&[0, 0]);
+        frame.extend_from_slice(&payload);
+        frame
+    }
+
+    fn id3v24_txxx_frame(desc: &str, value: &str) -> Vec<u8> {
+        let mut payload = vec![3];
+        payload.extend_from_slice(desc.as_bytes());
+        payload.push(0);
+        payload.extend_from_slice(value.as_bytes());
+        let mut frame = Vec::with_capacity(10 + payload.len());
+        frame.extend_from_slice(b"TXXX");
+        frame.extend_from_slice(&synchsafe(payload.len()));
+        frame.extend_from_slice(&[0, 0]);
+        frame.extend_from_slice(&payload);
+        frame
+    }
+
+    fn id3v24_picture_frame() -> Vec<u8> {
+        let mut picture = vec![
+            0, b'i', b'm', b'a', b'g', b'e', b'/', b'p', b'n', b'g', 0, 3, 0,
+        ];
+        let mut image = Cursor::new(Vec::new());
+        image::DynamicImage::new_rgb8(2, 2)
+            .write_to(&mut image, image::ImageFormat::Png)
+            .unwrap();
+        picture.extend_from_slice(image.get_ref());
+
+        let mut frame = Vec::with_capacity(10 + picture.len());
+        frame.extend_from_slice(b"APIC");
+        frame.extend_from_slice(&synchsafe(picture.len()));
+        frame.extend_from_slice(&[0, 0]);
+        frame.extend_from_slice(&picture);
+        frame
+    }
+
+    fn write_classical_dsf(path: &Path, channels: u32) {
+        let frames = [
+            id3v24_utf8_frame(b"TIT2", "I. Allegro"),
+            id3v24_utf8_frame(b"TPE1", "Wiener Philharmoniker"),
+            id3v24_utf8_frame(b"TALB", "Mozart: Late Symphonies"),
+            id3v24_utf8_frame(b"TCOM", "Wolfgang Amadeus Mozart"),
+            id3v24_utf8_frame(b"TPE3", "Karl Böhm"),
+            id3v24_utf8_frame(b"TPUB", "Deutsche Grammophon"),
+            id3v24_utf8_frame(b"TRCK", "1/4"),
+            id3v24_utf8_frame(b"TPOS", "2/3"),
+            id3v24_txxx_frame("WORK", "Symphony No. 40 in G minor, K. 550"),
+            id3v24_txxx_frame("CATALOGNUMBER", "447 416-2"),
+            id3v24_picture_frame(),
+        ]
+        .concat();
+        let mut id3 = Vec::with_capacity(10 + frames.len());
+        id3.extend_from_slice(b"ID3");
+        id3.extend_from_slice(&[4, 0, 0]);
+        id3.extend_from_slice(&synchsafe(frames.len()));
+        id3.extend_from_slice(&frames);
+
+        let payload_size = 4096u64 * u64::from(channels);
+        let metadata_offset = 28 + 52 + 12 + payload_size;
+        let file_size = metadata_offset + id3.len() as u64;
+        let mut file = fs::File::create(path).unwrap();
+        file.write_all(b"DSD ").unwrap();
+        file.write_all(&28u64.to_le_bytes()).unwrap();
+        file.write_all(&file_size.to_le_bytes()).unwrap();
+        file.write_all(&metadata_offset.to_le_bytes()).unwrap();
+        file.write_all(b"fmt ").unwrap();
+        file.write_all(&52u64.to_le_bytes()).unwrap();
+        file.write_all(&1u32.to_le_bytes()).unwrap();
+        file.write_all(&0u32.to_le_bytes()).unwrap();
+        file.write_all(&channels.to_le_bytes()).unwrap();
+        file.write_all(&channels.to_le_bytes()).unwrap();
+        file.write_all(&2_822_400u32.to_le_bytes()).unwrap();
+        file.write_all(&1u32.to_le_bytes()).unwrap();
+        file.write_all(&(2_822_400u64 * 2).to_le_bytes()).unwrap();
+        file.write_all(&4096u32.to_le_bytes()).unwrap();
+        file.write_all(&0u32.to_le_bytes()).unwrap();
+        file.write_all(b"data").unwrap();
+        file.write_all(&(payload_size + 12).to_le_bytes()).unwrap();
+        file.write_all(&vec![0x69; payload_size as usize]).unwrap();
+        file.write_all(&id3).unwrap();
+    }
+
+    fn write_classical_dff(path: &Path) {
+        let mut prop_body = Vec::new();
+        prop_body.extend_from_slice(b"SND ");
+        prop_body.extend_from_slice(b"FS  ");
+        prop_body.extend_from_slice(&4u64.to_be_bytes());
+        prop_body.extend_from_slice(&2_822_400u32.to_be_bytes());
+        prop_body.extend_from_slice(b"CHNL");
+        prop_body.extend_from_slice(&10u64.to_be_bytes());
+        prop_body.extend_from_slice(&2u16.to_be_bytes());
+        prop_body.extend_from_slice(b"SLFTSRGT");
+
+        let dsd_data = vec![0x69u8; 4096];
+
+        let mut diin_body = Vec::new();
+        let diti_text = b"Cello Suite No. 1: Prelude";
+        diin_body.extend_from_slice(b"DITI");
+        diin_body.extend_from_slice(&((4 + diti_text.len()) as u64).to_be_bytes());
+        diin_body.extend_from_slice(&(diti_text.len() as u32).to_be_bytes());
+        diin_body.extend_from_slice(diti_text);
+        if diti_text.len() % 2 == 1 {
+            diin_body.push(0);
+        }
+        let diar_text = b"Mstislav Rostropovich";
+        diin_body.extend_from_slice(b"DIAR");
+        diin_body.extend_from_slice(&((4 + diar_text.len()) as u64).to_be_bytes());
+        diin_body.extend_from_slice(&(diar_text.len() as u32).to_be_bytes());
+        diin_body.extend_from_slice(diar_text);
+        if diar_text.len() % 2 == 1 {
+            diin_body.push(0);
+        }
+
+        let frames = [
+            id3v24_utf8_frame(b"TCOM", "Johann Sebastian Bach"),
+            id3v24_utf8_frame(b"TALB", "Bach: Cello Suites"),
+            id3v24_txxx_frame("WORK", "Cello Suite No. 1 in G major, BWV 1007"),
+            id3v24_picture_frame(),
+        ]
+        .concat();
+        let mut id3 = Vec::with_capacity(10 + frames.len());
+        id3.extend_from_slice(b"ID3");
+        id3.extend_from_slice(&[4, 0, 0]);
+        id3.extend_from_slice(&synchsafe(frames.len()));
+        id3.extend_from_slice(&frames);
+
+        let mut body = Vec::new();
+        body.extend_from_slice(b"DSD ");
+        body.extend_from_slice(b"PROP");
+        body.extend_from_slice(&(prop_body.len() as u64).to_be_bytes());
+        body.extend_from_slice(&prop_body);
+        body.extend_from_slice(b"DSD ");
+        body.extend_from_slice(&(dsd_data.len() as u64).to_be_bytes());
+        body.extend_from_slice(&dsd_data);
+        body.extend_from_slice(b"DIIN");
+        body.extend_from_slice(&(diin_body.len() as u64).to_be_bytes());
+        body.extend_from_slice(&diin_body);
+        body.extend_from_slice(b"ID3 ");
+        body.extend_from_slice(&(id3.len() as u64).to_be_bytes());
+        body.extend_from_slice(&id3);
+
+        let mut file = fs::File::create(path).unwrap();
+        file.write_all(b"FRM8").unwrap();
+        file.write_all(&(body.len() as u64).to_be_bytes()).unwrap();
+        file.write_all(&body).unwrap();
+    }
+
+    #[test]
+    fn dsf_classical_and_multichannel_metadata_scan_works() {
+        let temp = tempfile::tempdir().unwrap();
+        let stereo_path = temp.path().join("mozart-stereo.dsf");
+        let mch_path = temp.path().join("mozart-51.dsf");
+        write_classical_dsf(&stereo_path, 2);
+        write_classical_dsf(&mch_path, 6);
+
+        let stereo = probe_fast(stereo_path.to_str().unwrap(), None).unwrap();
+        assert_eq!(
+            stereo.composers,
+            Some(vec!["Wolfgang Amadeus Mozart".to_string()])
+        );
+        assert_eq!(stereo.conductors, Some(vec!["Karl Böhm".to_string()]));
+        assert_eq!(
+            stereo.work.as_deref(),
+            Some("Symphony No. 40 in G minor, K. 550")
+        );
+        assert_eq!(stereo.label.as_deref(), Some("Deutsche Grammophon"));
+        assert_eq!(stereo.catalog_number.as_deref(), Some("447 416-2"));
+        assert_eq!(stereo.track, Some(1));
+        assert_eq!(stereo.track_total, Some(4));
+        assert_eq!(stereo.disc, Some(2));
+        assert_eq!(stereo.disc_total, Some(3));
+
+        let mch = probe_fast(mch_path.to_str().unwrap(), None).unwrap();
+        assert_eq!(mch.channels, 6);
+        assert_eq!(mch.codec, "dsd_dsf");
+        assert_eq!(
+            mch.composers,
+            Some(vec!["Wolfgang Amadeus Mozart".to_string()])
+        );
+        assert!(crate::dsd::DsfReader::open(&mch_path).is_err());
+    }
+
+    #[test]
+    fn dff_diin_and_trailing_id3_metadata_and_cover_are_extracted() {
+        let temp = tempfile::tempdir().unwrap();
+        let dff_path = temp.path().join("bach.dff");
+        let cache = temp.path().join("cache");
+        write_classical_dff(&dff_path);
+
+        let track = probe_fast(dff_path.to_str().unwrap(), cache.to_str()).unwrap();
+        assert_eq!(track.codec, "dsd_dff");
+        assert_eq!(track.title.as_deref(), Some("Cello Suite No. 1: Prelude"));
+        assert_eq!(track.artist.as_deref(), Some("Mstislav Rostropovich"));
+        assert_eq!(
+            track.composers,
+            Some(vec!["Johann Sebastian Bach".to_string()])
+        );
+        assert_eq!(track.album.as_deref(), Some("Bach: Cello Suites"));
+        assert_eq!(
+            track.work.as_deref(),
+            Some("Cello Suite No. 1 in G major, BWV 1007")
+        );
+        let cover = track.cover.expect("DFF trailing ID3 cover should be cached");
         assert!(Path::new(&cover).exists());
     }
 

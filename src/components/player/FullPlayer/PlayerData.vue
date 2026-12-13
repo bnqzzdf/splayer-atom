@@ -4,13 +4,13 @@ import type { SSelectOption } from "@/components/ui/SSelect.vue";
 import { useMediaStore } from "@/stores/media";
 import { useStatusStore } from "@/stores/status";
 import { useSettingsStore } from "@/stores/settings";
-import { getQualityLabel, getQualityLevel } from "@/utils/quality";
 import {
   canNavigateToResource,
   navigateToResource,
   type ResourceNavigationTarget,
 } from "@/utils/navigate";
 import { getValidArtists } from "@shared/utils/track";
+import SignalPathPopover from "../SignalPathPopover.vue";
 
 const { t } = useI18n();
 
@@ -33,6 +33,87 @@ const emit = defineEmits<{ openTrackInfo: [] }>();
 
 const displayTrack = computed(() => media.track ?? status.currentTrack);
 const artists = computed(() => getValidArtists(displayTrack.value?.artists));
+const isLocalTrack = computed(() => displayTrack.value?.source === "local");
+
+const composerName = computed(
+  () => media.workContext?.composer || displayTrack.value?.composer || "",
+);
+const workTitle = computed(
+  () => media.workContext?.workTitle || displayTrack.value?.workTitle || "",
+);
+const catalogNumber = computed(
+  () => media.workContext?.catalogNumber || displayTrack.value?.catalogNumber || "",
+);
+const movementTitle = computed(() => displayTrack.value?.movementTitle || "");
+const isClassicalTrack = computed(() =>
+  Boolean(composerName.value || workTitle.value || movementTitle.value),
+);
+
+const workHeading = computed(() => {
+  const base = workTitle.value || displayTrack.value?.title || "";
+  if (catalogNumber.value && base && !base.includes(catalogNumber.value)) {
+    return `${base} · ${catalogNumber.value}`;
+  }
+  return base;
+});
+
+const fullPrimaryTitle = computed(() => {
+  if (!isClassicalTrack.value) return displayTrack.value?.title ?? "";
+  if (composerName.value && workHeading.value && !workHeading.value.includes(composerName.value)) {
+    return `${composerName.value} · ${workHeading.value}`;
+  }
+  return workHeading.value;
+});
+
+const movementCurrent = computed(() => {
+  const ctx = media.workContext;
+  const track = displayTrack.value;
+  if (track?.movementNumber && track.movementNumber > 0) return track.movementNumber;
+  if (ctx && ctx.movementTotal > 1 && ctx.movementIndex > 0) return ctx.movementIndex;
+  return 0;
+});
+
+const movementTotal = computed(() => {
+  const ctx = media.workContext;
+  const track = displayTrack.value;
+  return track?.movementTotal ?? ctx?.movementTotal ?? 0;
+});
+
+const hasMovementBadge = computed(() => movementTotal.value > 1 && movementCurrent.value > 0);
+
+const movementHeading = computed(() => {
+  if (movementTitle.value) return movementTitle.value;
+  const title = displayTrack.value?.title ?? "";
+  if (workTitle.value && title && title !== workTitle.value) return title;
+  return "";
+});
+
+const classicalPerformers = computed<Artist[]>(() => {
+  const ctx = media.workContext;
+  const track = displayTrack.value;
+  const names: string[] = [];
+  const pushUnique = (value: string | undefined): void => {
+    const trimmed = value?.trim();
+    if (!trimmed) return;
+    const lower = trimmed.toLowerCase();
+    if (names.some((item) => item.toLowerCase() === lower)) return;
+    names.push(trimmed);
+  };
+  if (ctx) {
+    ctx.conductors.forEach(pushUnique);
+    ctx.ensembles.forEach(pushUnique);
+    ctx.soloists.forEach(pushUnique);
+  }
+  pushUnique(track?.conductor);
+  pushUnique(track?.ensemble);
+  if (names.length === 0) {
+    return artists.value;
+  }
+  return names.map((name) => {
+    const matched = artists.value.find((artist) => artist.name.toLowerCase() === name.toLowerCase());
+    return matched ?? { name };
+  });
+});
 
 const lyricSourceOptions = computed<SSelectOption[]>(() => [
   { value: "auto", label: t("settings.lyricSourcePreference.auto") },
@@ -79,23 +160,14 @@ const sourceLabel = computed(() => {
   return source.toUpperCase();
 });
 
-const quality = computed(() => media.detail?.quality ?? displayTrack.value?.quality);
-const qualityLabel = computed(() => getQualityLabel(quality.value));
-
-const showLosslessIcon = computed(() => {
-  const level = getQualityLevel(quality.value);
-  return level === "hi-res" || level === "lossless";
-});
-
-const channelText = computed(() => {
-  const ch = quality.value?.channels ?? 0;
-  if (ch === 2) return t("quality.stereo");
-  if (ch === 1) return t("quality.mono");
-  return t("quality.multiChannel");
-});
-
 const lyricLabel = computed(() => media.activeLyric?.format.toUpperCase() ?? "NO-LRC");
+const showLyricSelector = computed(
+  () => !isLocalTrack.value || media.parsedLyric.length > 0 || media.lyricLoading,
+);
 
+const discSubtitle = computed(
+  () => media.workContext?.discSubtitle || displayTrack.value?.discSubtitle || "",
+);
 const albumText = computed(() => displayTrack.value?.album?.name ?? "");
 
 const playbackSource = computed(() => media.playbackContext);
@@ -130,6 +202,12 @@ const justifyContent = computed(() => {
   if (props.align === "right") return "justify-end";
   return "justify-center";
 });
+
+const textAlignClass = computed(() => {
+  if (props.align === "left") return "text-left";
+  if (props.align === "right") return "text-right";
+  return "text-center";
+});
 </script>
 
 <template>
@@ -139,8 +217,18 @@ const justifyContent = computed(() => {
     style="font-size: clamp(12px, calc(14 / 1080 * 100vh), 16px)"
     :class="alignItems"
   >
-
-    <div class="flex w-full min-w-0" :class="justifyContent">
+    <div v-if="isClassicalTrack" class="w-full min-w-0" :class="textAlignClass">
+      <div
+        class="line-clamp-2 break-words text-[1.65em] font-semibold leading-snug text-cover"
+        :title="fullPrimaryTitle"
+      >
+        <span v-if="composerName && !workHeading.includes(composerName)" class="font-medium text-cover/75">
+          {{ composerName }}<span class="mx-1.5 text-cover/40">·</span>
+        </span>
+        <span>{{ workHeading }}</span>
+      </div>
+    </div>
+    <div v-else class="flex w-full min-w-0" :class="justifyContent">
       <SMarquee
         :key="displayTrack.title"
         fit
@@ -151,61 +239,42 @@ const justifyContent = computed(() => {
     </div>
 
     <div
-      v-if="!simple && displayTrack.comment"
+      v-if="isClassicalTrack && (movementHeading || hasMovementBadge)"
+      class="flex w-full min-w-0 items-baseline gap-2 text-[1.2em] leading-snug text-cover/75"
+      :class="justifyContent"
+      :title="movementHeading || undefined"
+    >
+      <span
+        v-if="hasMovementBadge"
+        class="shrink-0 rounded border border-solid border-cover/30 bg-cover/10 px-1.5 py-0.5 text-[0.72em] font-medium leading-none tabular-nums text-cover/85"
+      >
+        {{ t("classical.player.movementBadge", { current: movementCurrent, total: movementTotal }) }}
+      </span>
+      <span
+        v-if="movementHeading"
+        class="min-w-0 break-words"
+        :class="simple ? 'truncate' : 'line-clamp-2'"
+      >
+        {{ movementHeading }}
+      </span>
+    </div>
+
+    <div
+      v-if="!simple && !isClassicalTrack && displayTrack.comment"
       class="max-w-full text-[1.4em] text-cover/40 truncate"
     >
       {{ displayTrack.comment }}
     </div>
 
-    <div class="flex items-center gap-1.5 text-[1em] my-1 text-cover/60">
+    <div class="flex flex-wrap items-center gap-1.5 text-[1em] my-1 text-cover/60" :class="justifyContent">
       <span
         class="inline-flex items-center justify-center leading-none px-1.5 py-1.2 rounded-md border border-solid border-cover/30"
       >
         {{ sourceLabel }}
       </span>
-      <SPopover side="top" :side-offset="8" cover trigger="hover">
-        <template #trigger>
-          <span
-            class="inline-flex items-center gap-1 leading-none px-1.5 py-1.2 rounded-md border border-solid border-cover/30 cursor-pointer transition-colors hover:border-cover/60"
-            @click.stop
-          >
-            <IconSpLossless v-if="showLosslessIcon" class="text-[1.4em] -my-[0.4em]" />
-            {{ qualityLabel }}
-          </span>
-        </template>
-        <div v-if="quality" class="min-w-48 text-xs">
-          <div class="font-medium text-sm mb-2 text-cover">{{ t("quality.details") }}</div>
-          <div class="flex flex-col gap-1.5 text-cover/70">
-            <div class="flex justify-between">
-              <span class="text-cover/40">{{ t("quality.codec") }}</span>
-              <span>{{ quality.codec.toUpperCase() }}</span>
-            </div>
-            <div class="flex justify-between">
-              <span class="text-cover/40">{{ t("quality.sampleRate") }}</span>
-              <span>
-                {{
-                  quality.sampleRate >= 1000000
-                    ? `${(quality.sampleRate / 1000000).toFixed(2)} MHz`
-                    : `${(quality.sampleRate / 1000).toFixed(1)} kHz`
-                }}
-              </span>
-            </div>
-            <div v-if="quality.bitsPerSample > 0" class="flex justify-between">
-              <span class="text-cover/40">{{ t("quality.bitDepth") }}</span>
-              <span>{{ quality.bitsPerSample }} bit</span>
-            </div>
-            <div class="flex justify-between">
-              <span class="text-cover/40">{{ t("quality.bitRate") }}</span>
-              <span>{{ Math.round(quality.bitRate / 1000) }} kbps</span>
-            </div>
-            <div class="flex justify-between">
-              <span class="text-cover/40">{{ t("quality.channels") }}</span>
-              <span>{{ channelText }} · {{ quality.channels }}</span>
-            </div>
-          </div>
-        </div>
-      </SPopover>
+      <SignalPathPopover cover />
       <SPopselect
+        v-if="showLyricSelector"
         v-model="settings.lyric.lyricSourcePreference"
         :options="lyricSourceOptions"
         side="top"
@@ -223,11 +292,18 @@ const justifyContent = computed(() => {
       </SPopselect>
     </div>
 
-    <div class="max-w-full flex items-center gap-1.5 text-[1.2em] text-cover/60">
-      <IconLucideMic class="shrink-0 translate-y-px text-cover/40" />
-      <span class="truncate">
-        <template v-if="artists.length">
-          <template v-for="(artist, index) in artists" :key="artist.id ?? index">
+    <div class="max-w-full flex items-start gap-1.5 text-[1.2em] text-cover/65">
+      <IconLucideMusic2
+        v-if="isClassicalTrack"
+        class="shrink-0 translate-y-[0.2em] text-cover/45"
+      />
+      <IconLucideMic v-else class="shrink-0 translate-y-[0.2em] text-cover/40" />
+      <span :class="isClassicalTrack && !simple ? 'line-clamp-2 break-words' : 'truncate'">
+        <template v-if="(isClassicalTrack ? classicalPerformers : artists).length">
+          <template
+            v-for="(artist, index) in isClassicalTrack ? classicalPerformers : artists"
+            :key="artist.id ?? `${artist.name}-${index}`"
+          >
             <span
               :class="
                 isArtistLinkable(artist) ? 'cursor-pointer transition-colors hover:text-cover' : ''
@@ -240,7 +316,12 @@ const justifyContent = computed(() => {
             >
               {{ artist.name }}
             </span>
-            <span v-if="index < artists.length - 1" class="mx-0.5 opacity-50">/</span>
+            <span
+              v-if="index < (isClassicalTrack ? classicalPerformers : artists).length - 1"
+              class="mx-1 opacity-50"
+            >
+              {{ isClassicalTrack ? "·" : "/" }}
+            </span>
           </template>
         </template>
         <span v-else class="opacity-50">{{ t("playlist.unknownArtist") }}</span>
@@ -256,11 +337,13 @@ const justifyContent = computed(() => {
         <span
           class="truncate"
           :class="isAlbumLinkable ? 'cursor-pointer transition-colors hover:text-cover' : ''"
+          :title="discSubtitle ? `${albumText} · ${discSubtitle}` : albumText"
           @click="
             isAlbumLinkable ? ($event.stopPropagation(), goToResource(albumTarget)) : undefined
           "
         >
           {{ albumText }}
+          <span v-if="discSubtitle" class="text-cover/45"> · {{ discSubtitle }}</span>
         </span>
       </template>
       <SButton

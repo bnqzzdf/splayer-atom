@@ -380,6 +380,7 @@ fn scanned_track_holds_all_expected_fields() {
         file_size: 4_096,
         mtime: 1_000_000,
         ctime: 500_000,
+        ..Default::default()
     };
 
     assert_eq!(track.title, Some("Title".to_string()));

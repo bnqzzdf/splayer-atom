@@ -2,27 +2,87 @@ import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { JsScanEvent, JsScannedTrack } from "@splayer/audio-engine";
-import type { ScanProgress } from "@shared/types/library";
+import type {
+  AlbumMaterialItem,
+  AlbumMaterialKind,
+  AlbumMaterialTier,
+  ScanProgress,
+} from "@shared/types/library";
 import { getEngine } from "./engine";
 import {
+  CURRENT_METADATA_VERSION,
+  getDb,
+  getAllTracks,
+  getAlbumMaterials,
   getTracksByPhysicalPaths,
   upsertTracks,
   deleteTracksByPaths,
   getFileRecords,
   getCueTracksByDirs,
+  replaceAlbumMaterialsForAlbums,
+  type TrackClassicalExtra,
   type UpsertTrack,
 } from "@main/database";
 import { publishCoreControlEvent } from "@main/services/coreControlEvents";
 import { fromCacheUrl, toCacheUrl } from "@main/atom/cacheUrl";
 import { toMs } from "@main/utils/time";
 import { parseArtists, parseAlbum } from "@main/utils/metadata";
-import { createLocalAlbumId, inferDiscNumberFromPath } from "@main/utils/localAlbum";
+import {
+  createLocalAlbumId,
+  inferDiscNumberFromPath,
+  isDiscDirectoryName,
+  localAlbumRoot,
+} from "@main/utils/localAlbum";
+import { computeWorkId, extractCatalogToken } from "@main/utils/classicalGrouping";
 import { getCoverCacheDir, isWin } from "@main/utils/config";
 import { libraryLog } from "@main/utils/logger";
-import { getCueAudioPath, parseCueSheet, extractCuePath } from "./cue";
+import { getCueAudioPaths, parseCueSheet, extractCuePath } from "./cue";
 import { readFileAutoEncoding } from "@main/utils/encoding";
 import { sacdIsoPathFromVirtual } from "@main/utils/localPhysicalSource";
 import { publishLibraryRevision } from "@main/services/libraryRevision";
+
+type ScannedTrackWithClassical = JsScannedTrack & {
+  composers?: string[];
+  artistsList?: string[];
+  albumArtists?: string[];
+  conductors?: string[];
+  ensembles?: string[];
+  performers?: string[];
+  genres?: string[];
+  work?: string;
+  grouping?: string;
+  movementName?: string;
+  movementNumber?: number;
+  movementTotal?: number;
+  discSubtitle?: string;
+  trackTotal?: number;
+  discTotal?: number;
+  label?: string;
+  catalogNumber?: string;
+  recordingDate?: string;
+  originalYear?: number;
+  comment?: string;
+  mbWorkId?: string;
+  mbRecordingId?: string;
+  mbReleaseId?: string;
+  mbReleaseGroupId?: string;
+};
+
+const MATERIAL_SUBDIRS = new Set([
+  "scans",
+  "artwork",
+  "booklet",
+  "booklets",
+  "covers",
+  "pictures",
+  "liner notes",
+  "封面",
+  "画册",
+  "说明书",
+]);
+
+const SCAN_IMAGE_EXTS = new Set(["jpg", "jpeg", "png", "webp", "gif", "bmp"]);
+const LINER_TEXT_EXTS = new Set(["txt", "nfo", "md"]);
 
 let scanning = false;
 let currentScanProgress: ScanProgress = { phase: "done", total: 0, scanned: 0 };
@@ -53,21 +113,83 @@ const pathInScanDirs = (value: string, dirs: string[]): boolean => {
   });
 };
 
-export const scannedToUpsert = (track: JsScannedTrack): UpsertTrack => {
+const cleanList = (values: string[] | undefined): string[] =>
+  values ? [...new Set(values.map((v) => v.trim()).filter(Boolean))] : [];
+
+const joinList = (values: string[]): string | undefined =>
+  values.length > 0 ? values.join(" / ") : undefined;
+
+const cleanText = (value: string | undefined): string | undefined => {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : undefined;
+};
+
+const positiveInt = (value: number | undefined): number | undefined =>
+  typeof value === "number" && Number.isInteger(value) && value > 0 ? value : undefined;
+
+export const scannedToUpsert = (rawTrack: JsScannedTrack): UpsertTrack => {
+  const track = rawTrack as ScannedTrackWithClassical;
   const id = createHash("sha256").update(track.path).digest("hex").slice(0, 16);
+
+  const composers = cleanList(track.composers);
+  const albumArtists = cleanList(track.albumArtists);
+  const conductors = cleanList(track.conductors);
+  const ensembles = cleanList(track.ensembles);
+  const performers = cleanList(track.performers);
+  const genres = cleanList(track.genres);
+
   const album = parseAlbum(track.album ?? "");
   if (album) {
     album.id = createLocalAlbumId(album.name, track.path);
-    if (track.albumArtist?.trim()) album.artist = track.albumArtist.trim();
+    const albumArtist = joinList(albumArtists) ?? cleanText(track.albumArtist);
+    if (albumArtist) album.artist = albumArtist;
     if (track.year) album.year = track.year;
   }
+
+  const artists =
+    track.artistsList && track.artistsList.length > 0
+      ? parseArtists(track.artistsList)
+      : parseArtists(track.artist ?? "");
+
+  const composer = joinList(composers);
+  const workTitle = cleanText(track.work) ?? cleanText(track.grouping);
+  const catalogFromWork = extractCatalogToken(workTitle) ?? extractCatalogToken(track.title);
+  const workId = workTitle ? computeWorkId(composer, workTitle, catalogFromWork) : undefined;
+  const movementTitle = cleanText(track.movementName);
+  const movementNumber = positiveInt(track.movementNumber);
+  const movementTotal = positiveInt(track.movementTotal);
+  const conductor = joinList(conductors);
+  const ensemble = joinList(ensembles);
+  const discSubtitle = cleanText(track.discSubtitle);
+  const label = cleanText(track.label);
+  const catalogNumber = cleanText(track.catalogNumber);
+  const recordingDate = cleanText(track.recordingDate);
+  const genre = joinList(genres);
+
+  const classicalExtra: TrackClassicalExtra = {};
+  if (composers.length > 0) classicalExtra.composers = composers;
+  if (conductors.length > 0) classicalExtra.conductors = conductors;
+  if (ensembles.length > 0) classicalExtra.ensembles = ensembles;
+  if (genres.length > 0) classicalExtra.genres = genres;
+  if (cleanText(track.grouping)) classicalExtra.grouping = cleanText(track.grouping);
+  if (positiveInt(track.trackTotal)) classicalExtra.trackTotal = positiveInt(track.trackTotal);
+  if (positiveInt(track.discTotal)) classicalExtra.discTotal = positiveInt(track.discTotal);
+  if (positiveInt(track.originalYear)) classicalExtra.originalYear = positiveInt(track.originalYear);
+  if (cleanText(track.comment)) classicalExtra.comment = cleanText(track.comment);
+  if (cleanText(track.mbWorkId)) classicalExtra.mbWorkId = cleanText(track.mbWorkId);
+  if (cleanText(track.mbRecordingId)) classicalExtra.mbRecordingId = cleanText(track.mbRecordingId);
+  if (cleanText(track.mbReleaseId)) classicalExtra.mbReleaseId = cleanText(track.mbReleaseId);
+  if (cleanText(track.mbReleaseGroupId)) {
+    classicalExtra.mbReleaseGroupId = cleanText(track.mbReleaseGroupId);
+  }
+
   return {
     id,
     path: track.path,
     title: track.title || track.path.split(/[/\\]/).pop() || track.path,
     track: track.track,
     disc: track.disc ?? inferDiscNumberFromPath(track.path),
-    artists: parseArtists(track.artist ?? ""),
+    artists,
     album,
     duration: toMs(track.duration),
     cover: toCacheUrl(track.cover),
@@ -79,6 +201,22 @@ export const scannedToUpsert = (track: JsScannedTrack): UpsertTrack => {
     fileSize: track.fileSize,
     mtime: track.mtime,
     ctime: track.ctime,
+    composer,
+    workId,
+    workTitle,
+    movementTitle,
+    movementNumber,
+    movementTotal,
+    conductor,
+    ensemble,
+    performers: performers.length > 0 ? performers : undefined,
+    discSubtitle,
+    label,
+    catalogNumber,
+    recordingDate,
+    genre,
+    metadataVersion: CURRENT_METADATA_VERSION,
+    classicalExtra: Object.keys(classicalExtra).length > 0 ? classicalExtra : undefined,
   };
 };
 
@@ -142,7 +280,7 @@ export const buildScanExistingData = (dirs: string[]) => {
     });
   }
 
-  return [...physical.values()].map(({ cover, ...record }) => {
+  return [...physical.values()].map(({ cover, metadataVersion: _metaVer, ...record }) => {
     const coverPath = fromCacheUrl(cover);
     return {
       ...record,
@@ -169,6 +307,19 @@ const expandRemovedPaths = (removedPaths: string[]): string[] => {
   return [...result];
 };
 
+const readStoredCueExtraMtime = (trackId: string): number | undefined => {
+  try {
+    const row = getDb()
+      .prepare("SELECT classical_extra_json FROM tracks WHERE id = ? LIMIT 1")
+      .get(trackId) as { classical_extra_json?: string | null } | undefined;
+    if (!row?.classical_extra_json) return undefined;
+    const parsed = JSON.parse(row.classical_extra_json) as TrackClassicalExtra;
+    return parsed.cueBackingMtime;
+  } catch {
+    return undefined;
+  }
+};
+
 const syncCueTracks = async (
   cueFiles: string[],
   dirs: string[],
@@ -178,13 +329,25 @@ const syncCueTracks = async (
 ): Promise<number> => {
   const existingTracks = getCueTracksByDirs(dirs);
   if (cueFiles.length === 0 && existingTracks.length === 0) return 0;
-  const existingByCue = new Map<string, { mtime: number; paths: string[] }>();
+  const existingByCue = new Map<
+    string,
+    { mtime: number; firstTrackId: string; paths: string[]; backingPaths: Set<string> }
+  >();
   for (const track of existingTracks) {
     if (!track.cuePath || !track.path) continue;
     const key = pathKey(track.cuePath);
     const group = existingByCue.get(key);
-    if (group) group.paths.push(track.path);
-    else existingByCue.set(key, { mtime: track.mtime ?? -1, paths: [track.path] });
+    if (group) {
+      group.paths.push(track.path);
+      if (track.cueAudioPath) group.backingPaths.add(track.cueAudioPath);
+    } else {
+      existingByCue.set(key, {
+        mtime: track.mtime ?? -1,
+        firstTrackId: track.id,
+        paths: [track.path],
+        backingPaths: new Set(track.cueAudioPath ? [track.cueAudioPath] : []),
+      });
+    }
   }
 
   const upserts: UpsertTrack[] = [];
@@ -196,18 +359,42 @@ const syncCueTracks = async (
       const cueStat = await fs.stat(cuePath);
       const existing = existingByCue.get(pathKey(cuePath));
       if (incremental && existing && existing.mtime === cueStat.mtimeMs) {
-        for (const trackPath of existing.paths) nextPaths.add(trackPath);
-        continue;
+        const backingPaths = [...existing.backingPaths];
+        const backingTracks =
+          backingPaths.length > 0 ? getTracksByPhysicalPaths(backingPaths) : [];
+        const currentMaxBackingMtime = backingTracks
+          .filter((track) => !track.cuePath && track.path)
+          .reduce((max, track) => Math.max(max, track.mtime ?? 0), 0);
+        const storedBackingMtime = readStoredCueExtraMtime(existing.firstTrackId);
+        if (storedBackingMtime === undefined || storedBackingMtime === currentMaxBackingMtime) {
+          for (const trackPath of existing.paths) nextPaths.add(trackPath);
+          continue;
+        }
       }
       const content = await readFileAutoEncoding(cuePath);
-      const audioPath = getCueAudioPath(content, cuePath);
-      if (!audioPath) continue;
-      const audio = getTracksByPhysicalPaths([audioPath]).find(
-        (track) => !track.cuePath && track.path && pathKey(track.path) === pathKey(audioPath),
+      const audioPaths = getCueAudioPaths(content, cuePath);
+      if (audioPaths.length === 0) continue;
+
+      const physicalTracks = getTracksByPhysicalPaths(audioPaths).filter(
+        (track) => !track.cuePath && track.path,
       );
-      if (!audio || audio.duration <= 0) continue;
-      const cueTracks = parseCueSheet(content, cuePath, audio.duration);
+      const audioByKey = new Map(physicalTracks.map((track) => [pathKey(track.path!), track]));
+      const durationByPath = new Map<string, number>();
+      let maxBackingMtime = 0;
+
+      for (const audioPath of audioPaths) {
+        const audio = audioByKey.get(pathKey(audioPath));
+        if (!audio || audio.duration <= 0) continue;
+        durationByPath.set(audioPath, audio.duration);
+        maxBackingMtime = Math.max(maxBackingMtime, audio.mtime ?? 0);
+      }
+      if (durationByPath.size === 0) continue;
+
+      const cueTracks = parseCueSheet(content, cuePath, durationByPath);
       for (const cueTrack of cueTracks) {
+        const audio = audioByKey.get(pathKey(cueTrack.cueAudioPath));
+        if (!audio) continue;
+
         const id = createHash("sha256").update(cueTrack.path).digest("hex").slice(0, 16);
         const album = cueTrack.album
           ? { ...cueTrack.album, year: cueTrack.album.year ?? audio.album?.year }
@@ -218,6 +405,21 @@ const syncCueTracks = async (
           album.id = createLocalAlbumId(album.name, cuePath);
           if (!album.artist && audio.album?.artist) album.artist = audio.album.artist;
         }
+
+        const composer = cueTrack.composer ?? audio.composer;
+        const workTitle = cueTrack.workTitle ?? audio.workTitle;
+        const catalogFromWork = extractCatalogToken(workTitle) ?? extractCatalogToken(cueTrack.title);
+        const workId = workTitle
+          ? computeWorkId(composer, workTitle, catalogFromWork)
+          : audio.workId;
+
+        const classicalExtra: TrackClassicalExtra = {
+          cueBackingMtime: maxBackingMtime,
+        };
+        if (cueTrack.discTotal) classicalExtra.discTotal = cueTrack.discTotal;
+        if (cueTrack.comment) classicalExtra.comment = cueTrack.comment;
+        if (cueTrack.isrc) classicalExtra.isrc = cueTrack.isrc;
+
         nextPaths.add(cueTrack.path);
         upserts.push({
           id,
@@ -231,8 +433,11 @@ const syncCueTracks = async (
           title: cueTrack.title,
           track: cueTrack.track,
           disc:
-            audio.disc ?? inferDiscNumberFromPath(audio.path) ?? inferDiscNumberFromPath(cuePath),
-          artists: cueTrack.artists,
+            cueTrack.disc ??
+            audio.disc ??
+            inferDiscNumberFromPath(audio.path) ??
+            inferDiscNumberFromPath(cuePath),
+          artists: cueTrack.artists.length > 0 ? cueTrack.artists : audio.artists,
           album,
           duration: cueTrack.duration,
           cover: audio.cover,
@@ -244,6 +449,18 @@ const syncCueTracks = async (
           fileSize: audio.fileSize ?? cueStat.size,
           mtime: cueStat.mtimeMs,
           ctime: cueStat.ctimeMs,
+          composer,
+          workId,
+          workTitle,
+          conductor: cueTrack.conductor ?? audio.conductor,
+          ensemble: cueTrack.ensemble ?? audio.ensemble,
+          discSubtitle: cueTrack.discSubtitle ?? audio.discSubtitle,
+          label: cueTrack.label ?? audio.label,
+          catalogNumber: cueTrack.catalogNumber ?? audio.catalogNumber,
+          recordingDate: cueTrack.recordingDate ?? audio.recordingDate,
+          genre: cueTrack.genre ?? audio.genre,
+          metadataVersion: CURRENT_METADATA_VERSION,
+          classicalExtra,
         });
       }
     } catch (error) {
@@ -270,6 +487,192 @@ const syncCueTracks = async (
   return nextPaths.size;
 };
 
+const classifyMaterialFile = (
+  fileName: string,
+): { kind: AlbumMaterialKind; tier: AlbumMaterialTier } | null => {
+  const ext = path.extname(fileName).slice(1).toLowerCase();
+  if (ext === "pdf") return { kind: "booklet_pdf", tier: "primary" };
+  if (SCAN_IMAGE_EXTS.has(ext)) return { kind: "scan_image", tier: "primary" };
+  if (LINER_TEXT_EXTS.has(ext)) return { kind: "liner_text", tier: "secondary" };
+  if (ext === "log") return { kind: "rip_log", tier: "secondary" };
+  if (ext === "cue") return { kind: "cue_sheet", tier: "secondary" };
+  return null;
+};
+
+const readPdfMagic = async (filePath: string): Promise<boolean> => {
+  try {
+    const handle = await fs.open(filePath, "r");
+    try {
+      const buf = Buffer.alloc(5);
+      const { bytesRead } = await handle.read(buf, 0, 5, 0);
+      return bytesRead === 5 && buf.toString("ascii") === "%PDF-";
+    } finally {
+      await handle.close();
+    }
+  } catch {
+    return false;
+  }
+};
+
+const collectMaterialsInDir = async (
+  dir: string,
+  albumId: string,
+  realRoots: string[],
+  out: Map<string, AlbumMaterialItem>,
+): Promise<void> => {
+  let entries;
+  try {
+    entries = await fs.readdir(dir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    if (!entry.isFile() && !entry.isSymbolicLink()) continue;
+    const classified = classifyMaterialFile(entry.name);
+    if (!classified) continue;
+    const fullPath = path.resolve(dir, entry.name);
+    if (out.has(pathKey(fullPath))) continue;
+    try {
+      if (entry.isSymbolicLink()) {
+        const real = await fs.realpath(fullPath);
+        if (!pathInScanDirs(real, realRoots)) continue;
+      }
+      const stat = await fs.stat(fullPath);
+      if (!stat.isFile()) continue;
+      if (classified.kind === "booklet_pdf" && !(await readPdfMagic(fullPath))) continue;
+      const id = createHash("sha256").update(`${albumId}\0${fullPath}`).digest("hex").slice(0, 16);
+      out.set(pathKey(fullPath), {
+        id,
+        albumId,
+        path: fullPath,
+        name: entry.name,
+        kind: classified.kind,
+        tier: classified.tier,
+        size: stat.size,
+        mtime: stat.mtimeMs,
+      });
+    } catch {
+      continue;
+    }
+  }
+};
+
+const discoverMaterialsForAlbumRoot = async (
+  albumId: string,
+  albumRoot: string,
+  scanDirs: string[],
+  realRoots: string[],
+): Promise<AlbumMaterialItem[]> => {
+  const found = new Map<string, AlbumMaterialItem>();
+  const dirsToScan = new Set<string>([albumRoot]);
+
+  try {
+    const entries = await fs.readdir(albumRoot, { withFileTypes: true });
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const child = path.resolve(albumRoot, entry.name);
+      const lower = entry.name.trim().toLowerCase();
+      if (MATERIAL_SUBDIRS.has(lower)) {
+        dirsToScan.add(child);
+      } else if (isDiscDirectoryName(entry.name)) {
+        dirsToScan.add(child);
+        try {
+          const discEntries = await fs.readdir(child, { withFileTypes: true });
+          for (const sub of discEntries) {
+            if (sub.isDirectory() && MATERIAL_SUBDIRS.has(sub.name.trim().toLowerCase())) {
+              dirsToScan.add(path.resolve(child, sub.name));
+            }
+          }
+        } catch {
+          // 忽略不可读子目录
+        }
+      }
+    }
+  } catch {
+    return [];
+  }
+
+  const parentDir = path.dirname(albumRoot);
+  const parentIsScanRoot = scanDirs.some((dir) => pathKey(dir) === pathKey(parentDir));
+  if (
+    parentDir !== albumRoot &&
+    !parentIsScanRoot &&
+    pathInScanDirs(parentDir, scanDirs) &&
+    isDiscDirectoryName(path.basename(albumRoot))
+  ) {
+    dirsToScan.add(parentDir);
+  }
+
+  for (const dir of dirsToScan) {
+    await collectMaterialsInDir(dir, albumId, realRoots, found);
+  }
+
+  return [...found.values()];
+};
+
+const materialsEqual = (a: AlbumMaterialItem[], b: AlbumMaterialItem[]): boolean => {
+  if (a.length !== b.length) return false;
+  const sortKey = (item: AlbumMaterialItem) =>
+    `${item.path}\0${item.kind}\0${item.tier}\0${item.size}\0${Math.trunc(item.mtime)}`;
+  const left = a.map(sortKey).sort();
+  const right = b.map(sortKey).sort();
+  return left.every((value, idx) => value === right[idx]);
+};
+
+const syncAlbumMaterials = async (
+  dirs: string[],
+  unavailableDirs: string[],
+  generation: number,
+): Promise<boolean> => {
+  const realRoots: string[] = [];
+  for (const dir of dirs) {
+    try {
+      realRoots.push(await fs.realpath(dir));
+    } catch {
+      continue;
+    }
+  }
+  if (realRoots.length === 0) return false;
+
+  const albumRoots = new Map<string, string>();
+  for (const track of getAllTracks()) {
+    const source = track.cuePath ?? track.cueAudioPath ?? track.path;
+    if (!source || !track.album?.id) continue;
+    const physical = sacdIsoPathFromVirtual(source) ?? source;
+    if (!pathInScanDirs(physical, dirs)) continue;
+    if (unavailableDirs.some((dir) => pathInScanDirs(physical, [dir]))) continue;
+    if (!albumRoots.has(track.album.id)) {
+      albumRoots.set(track.album.id, localAlbumRoot(physical));
+    }
+  }
+
+  const updates = new Map<string, AlbumMaterialItem[]>();
+  const rootCache = new Map<string, AlbumMaterialItem[]>();
+  for (const [albumId, albumRoot] of albumRoots) {
+    if (generation !== scanGeneration) return false;
+    const rootKey = pathKey(albumRoot);
+    let discovered = rootCache.get(rootKey);
+    if (!discovered) {
+      discovered = await discoverMaterialsForAlbumRoot(albumId, albumRoot, dirs, realRoots);
+      rootCache.set(rootKey, discovered);
+    } else {
+      discovered = discovered.map((item) => ({
+        ...item,
+        id: createHash("sha256").update(`${albumId}\0${item.path}`).digest("hex").slice(0, 16),
+        albumId,
+      }));
+    }
+    const existing = getAlbumMaterials(albumId);
+    if (!materialsEqual(existing, discovered)) {
+      updates.set(albumId, discovered);
+    }
+  }
+
+  if (updates.size === 0 || generation !== scanGeneration) return false;
+  replaceAlbumMaterialsForAlbums(updates);
+  return true;
+};
+
 const finishScan = async (
   dirs: string[],
   event: JsScanEvent,
@@ -294,6 +697,14 @@ const finishScan = async (
     generation,
   );
   if (generation !== scanGeneration) return;
+  const materialsChanged = await syncAlbumMaterials(
+    dirs,
+    event.unavailableDirs ?? [],
+    generation,
+  );
+  if (generation !== scanGeneration) return;
+  if (materialsChanged) scanChanged = true;
+
   const sacdCount = sacdCounts.reduce((sum, count) => sum + count, 0);
   scanning = false;
   const changed = scanChanged;

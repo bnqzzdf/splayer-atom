@@ -1,6 +1,13 @@
 import localforage from "localforage";
 import type { Track, Artist, IpcResponse } from "@shared/types/player";
-import type { AlbumSummary, ArtistSummary, ScanProgress } from "@shared/types/library";
+import type {
+  AlbumClassicalDetail,
+  AlbumSummary,
+  ArtistSummary,
+  LocalMetadataStatus,
+  LocalQuickSearchResult,
+  ScanProgress,
+} from "@shared/types/library";
 import type { Collection } from "@/types/collection";
 import type { ArtistProfile, CoverItem } from "@/types/artist";
 import { libraryClient } from "@/core/libraryClient";
@@ -29,6 +36,7 @@ export const useLibraryStore = defineStore("library", () => {
   let trackConsumers = 0;
   let tracksRequest: Promise<void> | null = null;
   const artistAvatars = shallowRef<Record<string, string>>({});
+  const metadataRefreshDismissed = ref(false);
   const likedOrderedIds = shallowRef<string[]>([]);
   const likedIdSet = shallowRef<Set<string>>(new Set());
   let likesLoaded = false;
@@ -295,6 +303,31 @@ export const useLibraryStore = defineStore("library", () => {
 
   const getArtistList = (): Promise<IpcResponse<ArtistSummary[]>> => libraryClient.getArtists();
 
+  const getAlbumClassical = (
+    albumId: string,
+    albumName?: string,
+  ): Promise<IpcResponse<AlbumClassicalDetail>> =>
+    libraryClient.getAlbumClassical
+      ? libraryClient.getAlbumClassical(albumId, albumName)
+      : Promise.resolve({ success: false, error: "UNSUPPORTED" });
+
+  const getMetadataStatus = (): Promise<IpcResponse<LocalMetadataStatus>> =>
+    libraryClient.getMetadataStatus
+      ? libraryClient.getMetadataStatus()
+      : Promise.resolve({ success: false, error: "UNSUPPORTED" });
+
+  const quickSearch = (
+    query: string,
+    limit?: number,
+  ): Promise<IpcResponse<LocalQuickSearchResult>> =>
+    libraryClient.quickSearch
+      ? libraryClient.quickSearch(query, limit)
+      : Promise.resolve({ success: false, error: "UNSUPPORTED" });
+
+  const dismissMetadataRefresh = (): void => {
+    metadataRefreshDismissed.value = true;
+  };
+
   const getAlbumCollection = async (
     albumId: string,
     albumName?: string,
@@ -392,6 +425,11 @@ export const useLibraryStore = defineStore("library", () => {
     loadArtistAvatars,
     getArtistList,
     getAlbumList,
+    getAlbumClassical,
+    getMetadataStatus,
+    quickSearch,
+    metadataRefreshDismissed,
+    dismissMetadataRefresh,
     getAlbumCollection,
     getArtistProfile,
   };

@@ -1,11 +1,25 @@
 import path from "node:path";
 import type { Artist } from "@shared/types/player";
+import { parseArtists } from "@main/utils/metadata";
 
 export interface CueTrackInfo {
   title: string;
   artists: Artist[];
   album?: { name: string; artist?: string; year?: number };
   track: number;
+  disc?: number;
+  discTotal?: number;
+  discSubtitle?: string;
+  composer?: string;
+  workTitle?: string;
+  conductor?: string;
+  ensemble?: string;
+  genre?: string;
+  label?: string;
+  catalogNumber?: string;
+  recordingDate?: string;
+  comment?: string;
+  isrc?: string;
   path: string;
   cuePath: string;
   cueAudioPath: string;
@@ -25,18 +39,39 @@ interface ParsedCueTrack {
   number: number;
   title?: string;
   performer?: string;
+  composer?: string;
+  workTitle?: string;
+  conductor?: string;
+  ensemble?: string;
+  genre?: string;
+  comment?: string;
+  isrc?: string;
+  recordingDate?: string;
   index01Frame75?: number;
 }
 
 interface CueSheetState {
   albumTitle?: string;
   albumPerformer?: string;
+  albumComposer?: string;
   albumYear?: number;
+  recordingDate?: string;
+  genre?: string;
+  discNumber?: number;
+  discTotal?: number;
+  discSubtitle?: string;
+  label?: string;
+  catalogNumber?: string;
+  comment?: string;
+  conductor?: string;
+  ensemble?: string;
+  workTitle?: string;
   files: CueFile[];
 }
 
 export interface CueSheetInspection {
   audioPath: string;
+  audioPaths: string[];
   indexedTrackCount: number;
 }
 
@@ -62,6 +97,19 @@ const readToken = (value: string): string => {
   return token;
 };
 
+const readRestValue = (value: string): string => {
+  const trimmed = value.trim();
+  if (trimmed.startsWith('"')) return readToken(trimmed);
+  return trimmed;
+};
+
+const parsePositiveInt = (value: string): number | undefined => {
+  const match = value.trim().match(/^(\d+)/);
+  if (!match) return undefined;
+  const num = Number(match[1]);
+  return Number.isInteger(num) && num > 0 ? num : undefined;
+};
+
 const parseIndexFrame75 = (value: string): number | null => {
   const match = value.trim().match(/^(\d+):(\d{2}):(\d{2})$/);
   if (!match) return null;
@@ -74,6 +122,55 @@ const parseIndexFrame75 = (value: string): number | null => {
 
 const cueFrame75ToMs = (frame: number): number => Math.round((frame * 1000) / 75);
 
+const applyRem = (raw: string, state: CueSheetState, currentTrack: ParsedCueTrack | null): void => {
+  const match = raw.trim().match(/^([A-Z0-9_-]+)\s+(.+)$/i);
+  if (!match) return;
+  const key = match[1]!.toUpperCase();
+  const value = readRestValue(match[2]!);
+  if (!value) return;
+
+  if (currentTrack) {
+    if (key === "COMPOSER") currentTrack.composer = value;
+    else if (key === "WORK" || key === "GROUPING") currentTrack.workTitle = value;
+    else if (key === "CONDUCTOR") currentTrack.conductor = value;
+    else if (key === "ENSEMBLE" || key === "ORCHESTRA") currentTrack.ensemble = value;
+    else if (key === "GENRE") currentTrack.genre = value;
+    else if (key === "COMMENT") currentTrack.comment = value;
+    else if (key === "DATE" || key === "RECORDINGDATE") currentTrack.recordingDate = value;
+    return;
+  }
+
+  if (key === "DATE" || key === "RECORDINGDATE") {
+    const yearMatch = value.match(/^(\d{4})/);
+    if (yearMatch && state.albumYear == null) state.albumYear = Number(yearMatch[1]);
+    if (!state.recordingDate || value.length > state.recordingDate.length) {
+      state.recordingDate = value;
+    }
+  } else if (key === "COMPOSER") {
+    state.albumComposer = value;
+  } else if (key === "GENRE") {
+    state.genre = value;
+  } else if (key === "DISCNUMBER" || key === "DISC") {
+    state.discNumber = parsePositiveInt(value);
+  } else if (key === "TOTALDISCS" || key === "DISCTOTAL") {
+    state.discTotal = parsePositiveInt(value);
+  } else if (key === "DISCSUBTITLE" || key === "SETSUBTITLE") {
+    state.discSubtitle = value;
+  } else if (key === "LABEL" || key === "PUBLISHER" || key === "ORGANIZATION") {
+    state.label = value;
+  } else if (key === "CATALOG" || key === "CATALOGNUMBER" || key === "LABELNO") {
+    state.catalogNumber ??= value;
+  } else if (key === "COMMENT") {
+    state.comment = value;
+  } else if (key === "CONDUCTOR") {
+    state.conductor = value;
+  } else if (key === "ENSEMBLE" || key === "ORCHESTRA") {
+    state.ensemble = value;
+  } else if (key === "WORK" || key === "GROUPING") {
+    state.workTitle = value;
+  }
+};
+
 const parseState = (content: string): CueSheetState => {
   const state: CueSheetState = { files: [] };
   let currentFile: CueFile | null = null;
@@ -82,7 +179,7 @@ const parseState = (content: string): CueSheetState => {
   for (const rawLine of content.replace(/^\uFEFF/, "").split(/\r?\n/)) {
     const match = rawLine.match(commandPattern);
     if (!match) continue;
-    const command = match[1].toUpperCase();
+    const command = match[1]!.toUpperCase();
     const value = match[2] ?? "";
 
     if (command === "FILE") {
@@ -114,9 +211,29 @@ const parseState = (content: string): CueSheetState => {
       continue;
     }
 
-    if (command === "REM" && !currentTrack) {
-      const date = value.trim().match(/^DATE\s+"?(\d{4})/i);
-      if (date) state.albumYear = Number(date[1]);
+    if (command === "SONGWRITER") {
+      const composer = readToken(value);
+      if (composer) {
+        if (currentTrack) currentTrack.composer ??= composer;
+        else state.albumComposer ??= composer;
+      }
+      continue;
+    }
+
+    if (command === "CATALOG" && !currentTrack) {
+      const catalog = readRestValue(value);
+      if (catalog) state.catalogNumber = catalog;
+      continue;
+    }
+
+    if (command === "ISRC" && currentTrack) {
+      const isrc = readRestValue(value);
+      if (isrc) currentTrack.isrc = isrc;
+      continue;
+    }
+
+    if (command === "REM") {
+      applyRem(value, state, currentTrack);
       continue;
     }
 
@@ -131,20 +248,42 @@ const parseState = (content: string): CueSheetState => {
   return state;
 };
 
-export const getCueAudioPath = (content: string, cuePath: string): string | null => {
+const resolveCueFileAudioPath = (cuePath: string, fileRef: string): string =>
+  path.resolve(path.dirname(cuePath), fileRef.replace(/\\/g, "/"));
+
+export const getCueAudioPaths = (content: string, cuePath: string): string[] => {
   const state = parseState(content);
-  if (state.files.length !== 1) return null;
-  return path.resolve(path.dirname(cuePath), state.files[0].path);
+  const paths: string[] = [];
+  const seen = new Set<string>();
+  for (const file of state.files) {
+    if (!file.path) continue;
+    const resolved = resolveCueFileAudioPath(cuePath, file.path);
+    if (!seen.has(resolved)) {
+      seen.add(resolved);
+      paths.push(resolved);
+    }
+  }
+  return paths;
+};
+
+export const getCueAudioPath = (content: string, cuePath: string): string | null => {
+  const paths = getCueAudioPaths(content, cuePath);
+  return paths.length === 1 ? paths[0]! : null;
 };
 
 export const inspectCueSheet = (content: string, cuePath: string): CueSheetInspection | null => {
   const state = parseState(content);
-  if (state.files.length !== 1) return null;
-  const file = state.files[0];
-  const indexedTrackCount = file.tracks.filter((track) => track.index01Frame75 != null).length;
+  if (state.files.length === 0) return null;
+  const audioPaths = getCueAudioPaths(content, cuePath);
+  if (audioPaths.length === 0) return null;
+  const indexedTrackCount = state.files.reduce(
+    (sum, file) => sum + file.tracks.filter((track) => track.index01Frame75 != null).length,
+    0,
+  );
   if (indexedTrackCount === 0) return null;
   return {
-    audioPath: path.resolve(path.dirname(cuePath), file.path),
+    audioPath: audioPaths[0]!,
+    audioPaths,
     indexedTrackCount,
   };
 };
@@ -152,35 +291,61 @@ export const inspectCueSheet = (content: string, cuePath: string): CueSheetInspe
 export const parseCueSheet = (
   content: string,
   cuePath: string,
-  audioDurationMs: number,
+  audioDurationMs: number | ReadonlyMap<string, number>,
 ): CueTrackInfo[] => {
   const state = parseState(content);
-  if (state.files.length !== 1 || audioDurationMs <= 0) return [];
-  const file = state.files[0];
-  const audioPath = path.resolve(path.dirname(cuePath), file.path);
-  const indexedTracks = file.tracks
-    .filter((track) => track.index01Frame75 != null)
-    .sort((a, b) => (a.index01Frame75 ?? 0) - (b.index01Frame75 ?? 0));
+  if (state.files.length === 0) return [];
+  if (typeof audioDurationMs === "number" && (state.files.length !== 1 || audioDurationMs <= 0)) {
+    return [];
+  }
 
-  return indexedTracks
-    .map((track, index): CueTrackInfo | null => {
+  const album = state.albumTitle
+    ? { name: state.albumTitle, artist: state.albumPerformer, year: state.albumYear }
+    : undefined;
+
+  const result: CueTrackInfo[] = [];
+
+  for (const file of state.files) {
+    if (!file.path) continue;
+    const audioPath = resolveCueFileAudioPath(cuePath, file.path);
+    const fileDurationMs =
+      typeof audioDurationMs === "number" ? audioDurationMs : (audioDurationMs.get(audioPath) ?? 0);
+    if (fileDurationMs <= 0) continue;
+
+    const indexedTracks = file.tracks
+      .filter((track) => track.index01Frame75 != null)
+      .sort((a, b) => (a.index01Frame75 ?? 0) - (b.index01Frame75 ?? 0));
+
+    for (let index = 0; index < indexedTracks.length; index++) {
+      const track = indexedTracks[index]!;
       const startFrame75 = track.index01Frame75 ?? 0;
       const nextStartFrame75 = indexedTracks[index + 1]?.index01Frame75;
       const start = cueFrame75ToMs(startFrame75);
       const nextStart =
-        nextStartFrame75 == null ? audioDurationMs : cueFrame75ToMs(nextStartFrame75);
-      const end = Math.min(audioDurationMs, nextStart);
-      if (end <= start) return null;
+        nextStartFrame75 == null ? fileDurationMs : cueFrame75ToMs(nextStartFrame75);
+      const end = Math.min(fileDurationMs, nextStart);
+      if (end <= start) continue;
+
       const performer = track.performer || state.albumPerformer || "";
-      const artists = performer ? [{ name: performer }] : [];
-      const album = state.albumTitle
-        ? { name: state.albumTitle, artist: state.albumPerformer, year: state.albumYear }
-        : undefined;
-      return {
+      const artists = performer ? parseArtists(performer) : [];
+      result.push({
         title: track.title || `${path.basename(cuePath, path.extname(cuePath))} #${track.number}`,
         artists,
         album,
         track: track.number,
+        disc: state.discNumber,
+        discTotal: state.discTotal,
+        discSubtitle: state.discSubtitle,
+        composer: track.composer ?? state.albumComposer,
+        workTitle: track.workTitle ?? state.workTitle,
+        conductor: track.conductor ?? state.conductor,
+        ensemble: track.ensemble ?? state.ensemble,
+        genre: track.genre ?? state.genre,
+        label: state.label,
+        catalogNumber: state.catalogNumber,
+        recordingDate: track.recordingDate ?? state.recordingDate,
+        comment: track.comment ?? state.comment,
+        isrc: track.isrc,
         path: toCueTrackPath(cuePath, track.number),
         cuePath,
         cueAudioPath: audioPath,
@@ -189,7 +354,9 @@ export const parseCueSheet = (
         cueStartFrame75: startFrame75,
         cueEndFrame75: nextStartFrame75,
         duration: end - start,
-      };
-    })
-    .filter((track): track is CueTrackInfo => track !== null);
+      });
+    }
+  }
+
+  return result;
 };

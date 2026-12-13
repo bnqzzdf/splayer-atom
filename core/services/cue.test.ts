@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
-import { parseCueSheet, toCueTrackPath } from "./cue";
+import { getCueAudioPaths, inspectCueSheet, parseCueSheet, toCueTrackPath } from "./cue";
 
 const sample = `
 REM GENRE Classical
@@ -58,5 +58,72 @@ describe("parseCueSheet", () => {
 
   it("生成稳定且可入库的虚拟路径", () => {
     assert.equal(toCueTrackPath("D:/a/b.cue", 7), "cue://D:/a/b.cue#track=07");
+  });
+
+  it("解析多 FILE CUE 与古典元数据指令 (SONGWRITER / CATALOG / ISRC / REM)", () => {
+    const multiCue = `
+CATALOG 0028947751234
+REM GENRE "Classical"
+REM DATE 1963-10-14
+REM DISCNUMBER 2
+REM TOTALDISCS 5
+REM DISCSUBTITLE "Symphonies Nos. 5 & 7"
+REM LABEL "Deutsche Grammophon"
+REM CONDUCTOR "Herbert von Karajan"
+REM ENSEMBLE "Berliner Philharmoniker"
+SONGWRITER "Ludwig van Beethoven"
+PERFORMER "Herbert von Karajan; Berliner Philharmoniker"
+TITLE "Beethoven: 9 Symphonies"
+FILE "01-sym5.flac" WAVE
+  TRACK 01 AUDIO
+    TITLE "I. Allegro con brio"
+    ISRC DEF056300101
+    REM WORK "Symphony No. 5 in C minor, Op. 67"
+    INDEX 01 00:00:00
+  TRACK 02 AUDIO
+    TITLE "II. Andante con moto"
+    REM WORK "Symphony No. 5 in C minor, Op. 67"
+    INDEX 01 07:10:00
+FILE "02-sym7.flac" WAVE
+  TRACK 03 AUDIO
+    TITLE "I. Poco sostenuto - Vivace"
+    REM COMPOSER "Ludwig van Beethoven"
+    REM WORK "Symphony No. 7 in A major, Op. 92"
+    INDEX 01 00:00:00
+`;
+    const cuePath = path.join("/music", "Beethoven", "disc2.cue");
+    const audioPaths = getCueAudioPaths(multiCue, cuePath);
+    assert.deepEqual(audioPaths, [
+      path.resolve("/music/Beethoven/01-sym5.flac"),
+      path.resolve("/music/Beethoven/02-sym7.flac"),
+    ]);
+    const inspection = inspectCueSheet(multiCue, cuePath);
+    assert.equal(inspection?.indexedTrackCount, 3);
+    assert.equal(inspection?.audioPaths.length, 2);
+
+    const durations = new Map<string, number>([
+      [audioPaths[0]!, 900_000],
+      [audioPaths[1]!, 750_000],
+    ]);
+    const tracks = parseCueSheet(multiCue, cuePath, durations);
+    assert.equal(tracks.length, 3);
+    assert.equal(tracks[0]!.composer, "Ludwig van Beethoven");
+    assert.equal(tracks[0]!.catalogNumber, "0028947751234");
+    assert.equal(tracks[0]!.label, "Deutsche Grammophon");
+    assert.equal(tracks[0]!.conductor, "Herbert von Karajan");
+    assert.equal(tracks[0]!.ensemble, "Berliner Philharmoniker");
+    assert.equal(tracks[0]!.disc, 2);
+    assert.equal(tracks[0]!.discTotal, 5);
+    assert.equal(tracks[0]!.discSubtitle, "Symphonies Nos. 5 & 7");
+    assert.equal(tracks[0]!.recordingDate, "1963-10-14");
+    assert.equal(tracks[0]!.genre, "Classical");
+    assert.equal(tracks[0]!.isrc, "DEF056300101");
+    assert.equal(tracks[0]!.workTitle, "Symphony No. 5 in C minor, Op. 67");
+    assert.equal(tracks[0]!.cueAudioPath, audioPaths[0]);
+    assert.equal(tracks[0]!.duration, 430_000);
+    assert.equal(tracks[1]!.duration, 470_000);
+    assert.equal(tracks[2]!.cueAudioPath, audioPaths[1]);
+    assert.equal(tracks[2]!.duration, 750_000);
+    assert.equal(tracks[2]!.workTitle, "Symphony No. 7 in A major, Op. 92");
   });
 });

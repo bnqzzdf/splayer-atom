@@ -19,7 +19,8 @@ const tagEditorSource = readFileSync(
 
 test("Core library file service stays Electron-free and only exposes tag mutation", () => {
   assert.doesNotMatch(serviceSource, /from "electron"/);
-  assert.match(serviceSource, /getAllTracks\(\)/);
+  assert.match(serviceSource, /hasTrackPath\(/);
+  assert.match(serviceSource, /getKnownTrackPaths\(/);
   assert.match(serviceSource, /assertKnownLibraryPath\(filePath\)/);
   assert.match(serviceSource, /edits\.some\(\(edit\) => !known\.has\(edit\.path\)\)/);
   assert.doesNotMatch(serviceSource, /deleteLibraryFiles|fs\.unlink/);

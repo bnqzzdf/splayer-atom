@@ -1,4 +1,12 @@
-import type { AlbumSummary, ArtistSummary, LibraryApi, ScanProgress } from "@shared/types/library";
+import type {
+  AlbumClassicalDetail,
+  AlbumSummary,
+  ArtistSummary,
+  LibraryApi,
+  LocalMetadataStatus,
+  LocalQuickSearchResult,
+  ScanProgress,
+} from "@shared/types/library";
 import type { IpcResponse, Track } from "@shared/types/player";
 import type { TagEditRequest, TagWriteOutcome, TrackTags } from "@shared/types/tagEditor";
 import { request } from "@/core/controlClient";
@@ -66,6 +74,35 @@ export const libraryClient: LibraryApi = {
         )
       ).data.map(mapTrack),
     ),
+
+  getAlbumClassical: (albumId, albumName) =>
+    asIpc(async () =>
+      (
+        await request<{ data: AlbumClassicalDetail }>(
+          `/library/albums/${encodeURIComponent(albumId)}/classical${
+            albumName ? `?name=${encodeURIComponent(albumName)}` : ""
+          }`,
+        )
+      ).data,
+    ),
+
+  getMetadataStatus: () =>
+    asIpc(
+      async () => (await request<{ data: LocalMetadataStatus }>("/library/metadata-status")).data,
+    ),
+
+  quickSearch: (query, limit) =>
+    asIpc(async () => {
+      const params = new URLSearchParams({ q: query });
+      if (limit != null && limit > 0) params.set("limit", String(limit));
+      const data = (await request<{ data: LocalQuickSearchResult }>(`/library/quick-search?${params}`))
+        .data;
+      return {
+        ...data,
+        albums: data.albums.map(mapAlbum),
+        tracks: data.tracks.map(mapTrack),
+      };
+    }),
 
   getArtistTracks: (artistName) =>
     asIpc(async () =>

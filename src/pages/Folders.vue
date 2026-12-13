@@ -15,7 +15,7 @@ import type {
   FolderRootEntry,
   FolderSearchResult,
 } from "@shared/types/folderBrowser";
-import type { ScanProgress } from "@shared/types/library";
+import type { AlbumMaterialItem, AlbumMaterialKind, ScanProgress } from "@shared/types/library";
 import type { Track } from "@shared/types/player";
 import type { DropdownMenuItem } from "@/components/ui/SDropdownMenu.vue";
 import type { SVirtualListExposed } from "@/components/ui/SVirtualList.vue";
@@ -32,6 +32,7 @@ import { getQualityLabel } from "@/utils/quality";
 import { appendFolderPath, folderPathWithinRoot } from "@/utils/folderPath";
 import { navigateToAlbum, navigateToArtist } from "@/utils/navigate";
 import * as player from "@/core/player";
+import MaterialViewerDialog from "@/components/library/MaterialViewerDialog.vue";
 import IconFolder from "~icons/lucide/folder";
 import IconFolderOpen from "~icons/lucide/folder-open";
 import IconMusic from "~icons/lucide/music";
@@ -50,10 +51,7 @@ import IconListEnd from "~icons/lucide/list-end";
 import IconListMusic from "~icons/lucide/list-music";
 import IconListPlus from "~icons/lucide/list-plus";
 import IconChevronRight from "~icons/lucide/chevron-right";
-import IconChevronLeft from "~icons/lucide/chevron-left";
 import IconSettings2 from "~icons/lucide/settings-2";
-import IconZoomIn from "~icons/lucide/zoom-in";
-import IconZoomOut from "~icons/lucide/zoom-out";
 import IconShuffle from "~icons/lucide/shuffle";
 import IconList from "~icons/lucide/list";
 import IconLayoutGrid from "~icons/lucide/layout-grid";
@@ -234,26 +232,31 @@ const createTargetTrack = shallowRef<{
 const createBatchTargets = shallowRef<FolderBatchTarget[] | null>(null);
 
 const viewerOpen = ref(false);
-const viewerMaterial = shallowRef<FolderMaterialEntry | null>(null);
-const viewerText = ref("");
-const viewerTextTruncated = ref(false);
-const viewerLoading = ref(false);
-const textViewerRef = ref<HTMLElement | null>(null);
-const pdfPage = ref(1);
-const pdfZoom = ref(100);
-const viewerStates = new Map<string, { page: number; zoom: number; textScroll: number }>();
+const viewerInitialId = ref<string | null>(null);
 
-const imageMaterials = computed(() =>
-  entries.value.filter(
-    (entry): entry is FolderMaterialEntry =>
-      entry.kind === "material" && entry.materialType === "image",
-  ),
+const resolveFolderMaterialKind = (entry: FolderMaterialEntry): AlbumMaterialKind => {
+  if (entry.materialType === "pdf") return "booklet_pdf";
+  if (entry.materialType === "image") return "scan_image";
+  const lower = entry.name.toLowerCase();
+  if (lower.endsWith(".log")) return "rip_log";
+  if (lower.endsWith(".cue")) return "cue_sheet";
+  return "liner_text";
+};
+
+const folderMaterials = computed<AlbumMaterialItem[]>(() =>
+  entries.value
+    .filter((entry): entry is FolderMaterialEntry => entry.kind === "material")
+    .map((entry) => ({
+      id: entry.path,
+      albumId: currentPath.value,
+      path: entry.path,
+      name: entry.name,
+      kind: resolveFolderMaterialKind(entry),
+      tier: entry.materialType === "pdf" || entry.materialType === "image" ? "primary" : "secondary",
+      size: entry.size,
+      mtime: entry.mtime,
+    })),
 );
-const viewerImageIndex = computed(() => {
-  const material = viewerMaterial.value;
-  if (!material || material.materialType !== "image") return -1;
-  return imageMaterials.value.findIndex((item) => item.path === material.path);
-});
 
 const currentPinned = computed(
   () => !!currentPath.value && pins.value.some((item) => item.path === currentPath.value),
@@ -489,17 +492,6 @@ const invertBatchSelection = async (): Promise<void> => {
       .map((item) => item.key),
   );
 };
-
-const pdfUrl = computed(() => {
-  if (!viewerMaterial.value || viewerMaterial.value.materialType !== "pdf") return "";
-  return (
-    folderBrowserClient.materialUrl(viewerMaterial.value.path) +
-    "#page=" +
-    pdfPage.value +
-    "&zoom=" +
-    pdfZoom.value
-  );
-});
 
 const materialHasThumbnail = (material: FolderMaterialEntry): boolean =>
   material.materialType === "image" && !material.path.toLowerCase().endsWith(".gif");
@@ -1080,7 +1072,7 @@ const handleEntryMenu = (entry: FolderBrowseEntry, key: string): void => {
 const activateEntry = async (entry: FolderBrowseEntry): Promise<void> => {
   if (entry.kind === "directory") await goFolder(entry.path, true);
   else if (entry.kind === "cue" || entry.kind === "sacd") await toggleContainer(entry);
-  else if (entry.kind === "material") await openMaterial(entry);
+  else if (entry.kind === "material") openMaterial(entry);
   else await runAction(entry.path, "play", false);
 };
 
@@ -1222,51 +1214,10 @@ const restoreFolderFilter = (path: string): void => {
   ignoreFilterReload = false;
 };
 
-const saveViewerState = (): void => {
-  const material = viewerMaterial.value;
-  if (!material) return;
-  viewerStates.set(material.path, {
-    page: pdfPage.value,
-    zoom: pdfZoom.value,
-    textScroll: textViewerRef.value?.scrollTop ?? 0,
-  });
-};
-
-const openMaterial = async (material: FolderMaterialEntry): Promise<void> => {
-  saveViewerState();
-  viewerMaterial.value = material;
-  const state = viewerStates.get(material.path);
-  pdfPage.value = state?.page ?? 1;
-  pdfZoom.value = state?.zoom ?? 100;
-  viewerText.value = "";
-  viewerTextTruncated.value = false;
+const openMaterial = (material: FolderMaterialEntry): void => {
+  viewerInitialId.value = material.path;
   viewerOpen.value = true;
-  if (material.materialType !== "text") return;
-  viewerLoading.value = true;
-  try {
-    const result = await folderBrowserClient.readText(material.path);
-    viewerText.value = result.text;
-    viewerTextTruncated.value = result.truncated;
-    await nextTick();
-    if (state?.textScroll) textViewerRef.value?.scrollTo({ top: state.textScroll });
-  } catch {
-    toast.error(t("folder.materialLoadFailed"));
-  } finally {
-    viewerLoading.value = false;
-  }
 };
-
-const stepViewerImage = (delta: number): void => {
-  const index = viewerImageIndex.value;
-  if (index < 0 || imageMaterials.value.length <= 1) return;
-  const next = (index + delta + imageMaterials.value.length) % imageMaterials.value.length;
-  const material = imageMaterials.value[next];
-  if (material) viewerMaterial.value = material;
-};
-
-watch(viewerOpen, (open) => {
-  if (!open) saveViewerState();
-});
 
 let lastActiveRouteState:
   readonly [string, FolderBrowseSort, FolderBrowseOrder, string, string, string] | null = null;
@@ -1371,7 +1322,6 @@ onMounted(() => {
 onBeforeUnmount(() => {
   searchAbortController?.abort();
   searchAbortController = null;
-  saveViewerState();
   unsubscribeScan?.();
   unsubscribeScan = null;
   unsubscribeRevision?.();
@@ -2101,95 +2051,10 @@ onBeforeUnmount(() => {
       @created="handleCreated"
     />
 
-    <SDialog
+    <MaterialViewerDialog
       v-model:open="viewerOpen"
-      :title="viewerMaterial?.name || t('folder.materials')"
-      width="min(1000px, calc(100vw - 32px))"
-    >
-      <div v-if="viewerMaterial" class="h-[min(72vh,760px)] min-h-72">
-        <div
-          v-if="viewerMaterial.materialType === 'image'"
-          class="relative flex h-full items-center justify-center overflow-auto bg-black/5"
-        >
-          <SButton
-            v-if="imageMaterials.length > 1"
-            variant="secondary"
-            circle
-            class="absolute left-3 z-10"
-            @click="stepViewerImage(-1)"
-          >
-            <template #icon><IconChevronLeft /></template>
-          </SButton>
-          <img
-            :src="folderBrowserClient.materialUrl(viewerMaterial.path)"
-            class="max-h-full max-w-full object-contain"
-          />
-          <div
-            v-if="imageMaterials.length > 1"
-            class="absolute bottom-3 rounded-full bg-black/45 px-2.5 py-1 text-xs text-white"
-          >
-            {{ viewerImageIndex + 1 }} / {{ imageMaterials.length }}
-          </div>
-          <SButton
-            v-if="imageMaterials.length > 1"
-            variant="secondary"
-            circle
-            class="absolute right-3 z-10"
-            @click="stepViewerImage(1)"
-          >
-            <template #icon><IconChevronRight /></template>
-          </SButton>
-        </div>
-        <div v-else-if="viewerMaterial.materialType === 'pdf'" class="flex h-full flex-col">
-          <div class="mb-2 flex items-center justify-end gap-2">
-            <SButton
-              variant="secondary"
-              circle
-              size="small"
-              :disabled="pdfPage <= 1"
-              @click="pdfPage--"
-            >
-              <template #icon><IconChevronLeft /></template>
-            </SButton>
-            <span class="min-w-12 text-center text-xs tabular-nums">{{ pdfPage }}</span>
-            <SButton variant="secondary" circle size="small" @click="pdfPage++">
-              <template #icon><IconChevronRight /></template>
-            </SButton>
-            <SDivider vertical class="mx-1 h-5" />
-            <SButton
-              variant="secondary"
-              circle
-              size="small"
-              :disabled="pdfZoom <= 50"
-              @click="pdfZoom = Math.max(50, pdfZoom - 10)"
-            >
-              <template #icon><IconZoomOut /></template>
-            </SButton>
-            <span class="min-w-12 text-center text-xs tabular-nums">{{ pdfZoom }}%</span>
-            <SButton
-              variant="secondary"
-              circle
-              size="small"
-              :disabled="pdfZoom >= 200"
-              @click="pdfZoom = Math.min(200, pdfZoom + 10)"
-            >
-              <template #icon><IconZoomIn /></template>
-            </SButton>
-          </div>
-          <iframe :key="pdfUrl" :src="pdfUrl" class="min-h-0 flex-1 border-0 rounded-lg" />
-        </div>
-        <div v-else class="flex h-full flex-col">
-          <div v-if="viewerTextTruncated" class="mb-2 text-xs text-amber-600">
-            {{ t("folder.textTruncated", { size: formatFileSize(viewerMaterial.size) }) }}
-          </div>
-          <div ref="textViewerRef" class="min-h-0 flex-1 overflow-auto rounded-lg bg-primary/5 p-4">
-            <SLoading v-if="viewerLoading" class="mx-auto mt-16" />
-            <pre v-else class="m-0 whitespace-pre-wrap break-words font-mono text-xs leading-5">{{
-              viewerText
-            }}</pre>
-          </div>
-        </div>
-      </div>
-    </SDialog>
+      :materials="folderMaterials"
+      :initial-material-id="viewerInitialId"
+    />
   </div>
 </template>

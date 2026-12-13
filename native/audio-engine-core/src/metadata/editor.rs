@@ -1,16 +1,19 @@
 
-use std::fs;
+use std::fs::{self, File};
+use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::{Context, Result};
-use lofty::config::WriteOptions;
-use lofty::file::TaggedFile;
-use lofty::file::{FileType, TaggedFileExt};
-use lofty::picture::{Picture, PictureType};
+use lofty::ape::{ApeFile, ApeItem, ApeTag};
+use lofty::config::{ParseOptions, WriteOptions};
+use lofty::file::{AudioFile, FileType, TaggedFile, TaggedFileExt};
+use lofty::flac::FlacFile;
+use lofty::ogg::{OggPictureStorage, OpusFile, VorbisComments, VorbisFile};
+use lofty::picture::{Picture, PictureInformation, PictureType};
 use lofty::prelude::*;
 use lofty::probe::Probe;
-use lofty::tag::{ItemKey, Tag, TagType};
+use lofty::tag::{ItemKey, ItemValue, Tag, TagType};
 
 #[derive(Debug, Default, PartialEq)]
 pub struct TrackTags {
@@ -127,7 +130,223 @@ fn apply_text(tag: &mut Tag, key: ItemKey, value: &Option<String>) {
     }
 }
 
+fn apply_vorbis_text(vc: &mut VorbisComments, key: &str, value: &Option<String>) {
+    match value {
+        None => {}
+        Some(text) if text.is_empty() => {
+            let _ = vc.remove(key);
+        }
+        Some(text) => {
+            vc.insert(key.to_string(), text.clone());
+        }
+    }
+}
+
+fn apply_vorbis_fields(vc: &mut VorbisComments, request: &TagWriteRequest) {
+    apply_vorbis_text(vc, "TITLE", &request.title);
+    apply_vorbis_text(vc, "ARTIST", &request.artist);
+    apply_vorbis_text(vc, "ALBUM", &request.album);
+    apply_vorbis_text(vc, "GENRE", &request.genre);
+    match request.year {
+        None => {}
+        Some(0) => {
+            let _ = vc.remove("YEAR");
+            let _ = vc.remove("DATE");
+        }
+        Some(year) => {
+            let year_str = year.to_string();
+            let preserve_precise_date = vc.get("DATE").is_some_and(|existing| {
+                let trimmed = existing.trim();
+                trimmed.len() > 4 && trimmed.starts_with(&year_str)
+            });
+            let _ = vc.remove("YEAR");
+            if !preserve_precise_date {
+                vc.insert("DATE".to_string(), year_str);
+            }
+        }
+    }
+    match request.track_number {
+        None => {}
+        Some(0) => vc.remove_track(),
+        Some(track) => vc.set_track(track),
+    }
+    match request.disc_number {
+        None => {}
+        Some(0) => vc.remove_disk(),
+        Some(disk) => vc.set_disk(disk),
+    }
+    if request.album_artist.is_some() {
+        let _ = vc.remove("ALBUM ARTIST");
+    }
+    apply_vorbis_text(vc, "ALBUMARTIST", &request.album_artist);
+    if request.lyrics.as_deref() == Some("") {
+        let _ = vc.remove("LYRICS");
+    }
+    apply_vorbis_text(vc, "UNSYNCEDLYRICS", &request.lyrics);
+}
+
+fn apply_ape_text(ape: &mut ApeTag, key: &str, value: &Option<String>) {
+    match value {
+        None => {}
+        Some(text) if text.is_empty() => {
+            ape.remove(key);
+        }
+        Some(text) => {
+            if let Ok(item) = ApeItem::new(key.to_string(), ItemValue::Text(text.clone())) {
+                ape.insert(item);
+            }
+        }
+    }
+}
+
+fn apply_ape_fields(ape: &mut ApeTag, request: &TagWriteRequest) {
+    apply_ape_text(ape, "Title", &request.title);
+    apply_ape_text(ape, "Artist", &request.artist);
+    apply_ape_text(ape, "Album", &request.album);
+    apply_ape_text(ape, "Genre", &request.genre);
+    match request.year {
+        None => {}
+        Some(0) => {
+            ape.remove("Year");
+        }
+        Some(year) => {
+            let year_str = year.to_string();
+            let preserve_precise_date = ape
+                .get("Year")
+                .and_then(|item| item.value().text())
+                .is_some_and(|existing| {
+                    let trimmed = existing.trim();
+                    trimmed.len() > 4 && trimmed.starts_with(&year_str)
+                });
+            if !preserve_precise_date {
+                apply_ape_text(ape, "Year", &Some(year_str));
+            }
+        }
+    }
+    match request.track_number {
+        None => {}
+        Some(0) => ape.remove_track(),
+        Some(track) => ape.set_track(track),
+    }
+    match request.disc_number {
+        None => {}
+        Some(0) => ape.remove_disk(),
+        Some(disk) => ape.set_disk(disk),
+    }
+    apply_ape_text(ape, "Album Artist", &request.album_artist);
+    if request.lyrics.as_deref() == Some("") {
+        ape.remove("Lyrics");
+    }
+    apply_ape_text(ape, "UnsyncedLyrics", &request.lyrics);
+    if let Some(ref data) = request.cover {
+        if let Ok(mut picture) = Picture::from_reader(&mut data.as_slice()) {
+            picture.set_pic_type(PictureType::CoverFront);
+            if let Some(key) = picture.pic_type().as_ape_key() {
+                if let Ok(item) =
+                    ApeItem::new(key.to_string(), ItemValue::Binary(picture.as_ape_bytes()))
+                {
+                    ape.insert(item);
+                }
+            }
+        }
+    }
+}
+
+fn build_front_picture(mut data: &[u8]) -> Result<(Picture, PictureInformation)> {
+    let mut picture = Picture::from_reader(&mut data).context("封面图片数据无效")?;
+    picture.set_pic_type(PictureType::CoverFront);
+    let info = PictureInformation::from_picture(&picture).unwrap_or_default();
+    Ok((picture, info))
+}
+
 fn apply_to_file(path: &Path, request: &TagWriteRequest) -> Result<()> {
+    let file_type = Probe::open(path)
+        .context("打开文件失败")?
+        .guess_file_type()
+        .context("识别文件格式失败")?
+        .file_type();
+    let read_opts = ParseOptions::new().read_properties(false);
+
+    // Vorbis/APE 通过原生标签写回，避免 generic Tag 往返丢弃 ENSEMBLE/ORCHESTRA/LABELNO 等自定义古典字段
+    match file_type {
+        Some(FileType::Flac) => {
+            let mut reader = BufReader::new(File::open(path).context("打开文件失败")?);
+            let mut flac = FlacFile::read_from(&mut reader, read_opts).context("解析音频文件失败")?;
+            let vc = flac.vorbis_comments_mut();
+            let vc = if let Some(vc) = vc {
+                vc
+            } else {
+                flac.set_vorbis_comments(VorbisComments::new());
+                flac.vorbis_comments_mut().expect("vorbis comments 必然存在")
+            };
+            apply_vorbis_fields(vc, request);
+            if let Some(ref data) = request.cover {
+                let (picture, info) = build_front_picture(data)?;
+                flac.remove_picture_type(PictureType::CoverFront);
+                if let Some(vc) = flac.vorbis_comments_mut() {
+                    vc.remove_picture_type(PictureType::CoverFront);
+                }
+                flac.insert_picture(picture, Some(info))
+                    .context("写入封面失败")?;
+            }
+            flac.save_to_path(path, WriteOptions::default())
+                .context("写入标签失败")?;
+            return Ok(());
+        }
+        Some(FileType::Vorbis) => {
+            let mut reader = BufReader::new(File::open(path).context("打开文件失败")?);
+            let mut vorbis =
+                VorbisFile::read_from(&mut reader, read_opts).context("解析音频文件失败")?;
+            apply_vorbis_fields(vorbis.vorbis_comments_mut(), request);
+            if let Some(ref data) = request.cover {
+                let (picture, info) = build_front_picture(data)?;
+                vorbis
+                    .vorbis_comments_mut()
+                    .remove_picture_type(PictureType::CoverFront);
+                vorbis
+                    .vorbis_comments_mut()
+                    .insert_picture(picture, Some(info))
+                    .context("写入封面失败")?;
+            }
+            vorbis
+                .save_to_path(path, WriteOptions::default())
+                .context("写入标签失败")?;
+            return Ok(());
+        }
+        Some(FileType::Opus) => {
+            let mut reader = BufReader::new(File::open(path).context("打开文件失败")?);
+            let mut opus =
+                OpusFile::read_from(&mut reader, read_opts).context("解析音频文件失败")?;
+            apply_vorbis_fields(opus.vorbis_comments_mut(), request);
+            if let Some(ref data) = request.cover {
+                let (picture, info) = build_front_picture(data)?;
+                opus.vorbis_comments_mut()
+                    .remove_picture_type(PictureType::CoverFront);
+                opus.vorbis_comments_mut()
+                    .insert_picture(picture, Some(info))
+                    .context("写入封面失败")?;
+            }
+            opus.save_to_path(path, WriteOptions::default())
+                .context("写入标签失败")?;
+            return Ok(());
+        }
+        Some(FileType::Ape) => {
+            let mut reader = BufReader::new(File::open(path).context("打开文件失败")?);
+            let mut ape_file =
+                ApeFile::read_from(&mut reader, read_opts).context("解析音频文件失败")?;
+            if ape_file.ape().is_none() {
+                ape_file.set_ape(ApeTag::new());
+            }
+            let ape = ape_file.ape_mut().expect("ape tag 必然存在");
+            apply_ape_fields(ape, request);
+            ape_file
+                .save_to_path(path, WriteOptions::default())
+                .context("写入标签失败")?;
+            return Ok(());
+        }
+        _ => {}
+    }
+
     let mut tagged = open_tagged(path)?;
     let tag_type = editing_tag_type(tagged.file_type());
     if tagged.tag(tag_type).is_none() {
@@ -162,8 +381,18 @@ fn apply_to_file(path: &Path, request: &TagWriteRequest) -> Result<()> {
             tag.remove_key(ItemKey::RecordingDate);
         }
         Some(year) => {
+            let year_str = year.to_string();
+            // 保留已有更精确的 YYYY-MM-DD 录制日期，仅在年份变化或无精确日期时覆盖
+            let preserve_precise_date = tag
+                .get_string(ItemKey::RecordingDate)
+                .is_some_and(|existing| {
+                    let trimmed = existing.trim();
+                    trimmed.len() > 4 && trimmed.starts_with(&year_str)
+                });
             tag.remove_key(ItemKey::Year);
-            tag.insert_text(ItemKey::RecordingDate, year.to_string());
+            if !preserve_precise_date {
+                tag.insert_text(ItemKey::RecordingDate, year_str);
+            }
         }
     }
     match request.track_number {
@@ -185,9 +414,7 @@ fn apply_to_file(path: &Path, request: &TagWriteRequest) -> Result<()> {
     if let Some(ref data) = request.cover {
         let mut picture = Picture::from_reader(&mut data.as_slice()).context("封面图片数据无效")?;
         picture.set_pic_type(PictureType::CoverFront);
-        while !tag.pictures().is_empty() {
-            tag.remove_picture(0);
-        }
+        tag.remove_picture_type(PictureType::CoverFront);
         tag.push_picture(picture);
     }
 
@@ -456,5 +683,168 @@ mod tests {
             .filter(|e| e.file_name().to_string_lossy().contains("not-audio.wav."))
             .count();
         assert_eq!(leftovers, 0);
+    }
+
+    fn make_minimal_flac(path: &Path) {
+        let mut buf = Vec::new();
+        buf.extend_from_slice(b"fLaC");
+        // Last metadata block = STREAMINFO (0x80 | 0x00), length = 34
+        buf.push(0x80);
+        buf.extend_from_slice(&[0x00, 0x00, 0x22]);
+        let mut streaminfo = [0u8; 34];
+        streaminfo[0..2].copy_from_slice(&4096u16.to_be_bytes());
+        streaminfo[2..4].copy_from_slice(&4096u16.to_be_bytes());
+        // 44100 Hz (20 bits) | 2 ch - 1 (3 bits) | 16 bps - 1 (5 bits) | 0 total samples (36 bits)
+        let packed: u64 = (44100u64 << 44) | (1u64 << 41) | (15u64 << 36);
+        streaminfo[10..18].copy_from_slice(&packed.to_be_bytes());
+        buf.extend_from_slice(&streaminfo);
+        std::fs::write(path, buf).unwrap();
+    }
+
+    #[test]
+    fn writing_same_year_preserves_full_recording_date() {
+        let path = temp_wav("preserve-date.wav");
+        let mut tagged = open_tagged(&path).unwrap();
+        let tag_type = editing_tag_type(tagged.file_type());
+        tagged.insert_tag(Tag::new(tag_type));
+        let tag = tagged.tag_mut(tag_type).unwrap();
+        tag.insert_text(ItemKey::RecordingDate, "1963-10-14".into());
+        tagged.save_to_path(&path, WriteOptions::default()).unwrap();
+
+        let same_year = TagWriteRequest {
+            path: path.to_string_lossy().into_owned(),
+            title: Some("Symphony No. 9".into()),
+            year: Some(1963),
+            ..Default::default()
+        };
+        write_tags(&same_year).unwrap();
+
+        let scanned = super::super::read_lofty_tags(&same_year.path).unwrap();
+        assert_eq!(scanned.recording_date.as_deref(), Some("1963-10-14"));
+        assert_eq!(scanned.year, Some(1963));
+
+        let new_year = TagWriteRequest {
+            path: same_year.path.clone(),
+            year: Some(1977),
+            ..Default::default()
+        };
+        write_tags(&new_year).unwrap();
+        let scanned_new = super::super::read_lofty_tags(&same_year.path).unwrap();
+        assert_eq!(scanned_new.recording_date.as_deref(), Some("1977"));
+        assert_eq!(scanned_new.year, Some(1977));
+    }
+
+    #[test]
+    fn cover_replace_preserves_back_cover_and_booklet_pictures() {
+        let path = temp_wav("cover-preserve.wav");
+        let fake_front = vec![0xFF, 0xD8, 0xFF, 0xE0, 0x01, 0x02, 0x03, 0x04];
+        let fake_back = vec![0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x01];
+        let fake_leaflet = vec![0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x02];
+
+        let mut tagged = open_tagged(&path).unwrap();
+        let tag_type = editing_tag_type(tagged.file_type());
+        tagged.insert_tag(Tag::new(tag_type));
+        let tag = tagged.tag_mut(tag_type).unwrap();
+        let mut front_pic = Picture::from_reader(&mut fake_front.as_slice()).unwrap();
+        front_pic.set_pic_type(PictureType::CoverFront);
+        let mut back_pic = Picture::from_reader(&mut fake_back.as_slice()).unwrap();
+        back_pic.set_pic_type(PictureType::CoverBack);
+        let mut leaflet_pic = Picture::from_reader(&mut fake_leaflet.as_slice()).unwrap();
+        leaflet_pic.set_pic_type(PictureType::Leaflet);
+        tag.push_picture(front_pic);
+        tag.push_picture(back_pic);
+        tag.push_picture(leaflet_pic);
+        tagged.save_to_path(&path, WriteOptions::default()).unwrap();
+
+        let new_front = vec![0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x99];
+        write_tags(&TagWriteRequest {
+            path: path.to_string_lossy().into_owned(),
+            cover: Some(new_front.clone()),
+            ..Default::default()
+        })
+        .unwrap();
+
+        let reread = lofty::read_from_path(&path).unwrap();
+        let tag = reread.tag(TagType::Id3v2).unwrap();
+        assert_eq!(tag.pictures().len(), 3);
+        assert_eq!(
+            tag.get_picture_type(PictureType::CoverFront)
+                .unwrap()
+                .data(),
+            new_front.as_slice()
+        );
+        assert_eq!(
+            tag.get_picture_type(PictureType::CoverBack).unwrap().data(),
+            fake_back.as_slice()
+        );
+        assert_eq!(
+            tag.get_picture_type(PictureType::Leaflet).unwrap().data(),
+            fake_leaflet.as_slice()
+        );
+    }
+
+    #[test]
+    fn flac_tag_edit_preserves_untouched_classical_and_custom_vorbis_tags() {
+        let dir = std::env::temp_dir().join("splayer-tag-editor-tests");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("classical-preserve.flac");
+        make_minimal_flac(&path);
+
+        let mut reader = BufReader::new(File::open(&path).unwrap());
+        let mut flac =
+            FlacFile::read_from(&mut reader, ParseOptions::new().read_properties(false)).unwrap();
+        let mut vc = VorbisComments::new();
+        vc.push("TITLE".into(), "I. Allegro con brio".into());
+        vc.push("COMPOSER".into(), "Ludwig van Beethoven".into());
+        vc.push("COMPOSER".into(), "Franz Liszt".into());
+        vc.push("CONDUCTOR".into(), "Herbert von Karajan".into());
+        vc.push("ENSEMBLE".into(), "Berliner Philharmoniker".into());
+        vc.push("PERFORMER".into(), "Anne-Sophie Mutter (violin)".into());
+        vc.push("WORK".into(), "Symphony No. 5 in C minor, Op. 67".into());
+        vc.push("MOVEMENTNAME".into(), "Allegro con brio".into());
+        vc.push("CATALOGNUMBER".into(), "479 0000".into());
+        vc.push("DATE".into(), "1963-10-14".into());
+        flac.set_vorbis_comments(vc);
+        flac.save_to_path(&path, WriteOptions::default()).unwrap();
+
+        write_tags(&TagWriteRequest {
+            path: path.to_string_lossy().into_owned(),
+            title: Some("I. Allegro con brio (Remastered)".into()),
+            year: Some(1963),
+            ..Default::default()
+        })
+        .unwrap();
+
+        let tags = super::super::read_lofty_tags(&path.to_string_lossy()).unwrap();
+        assert_eq!(
+            tags.title.as_deref(),
+            Some("I. Allegro con brio (Remastered)")
+        );
+        assert_eq!(
+            tags.composers,
+            Some(vec![
+                "Ludwig van Beethoven".to_string(),
+                "Franz Liszt".to_string()
+            ])
+        );
+        assert_eq!(
+            tags.conductors,
+            Some(vec!["Herbert von Karajan".to_string()])
+        );
+        assert_eq!(
+            tags.ensembles,
+            Some(vec!["Berliner Philharmoniker".to_string()])
+        );
+        assert_eq!(
+            tags.performers,
+            Some(vec!["Anne-Sophie Mutter (violin)".to_string()])
+        );
+        assert_eq!(
+            tags.work.as_deref(),
+            Some("Symphony No. 5 in C minor, Op. 67")
+        );
+        assert_eq!(tags.movement_name.as_deref(), Some("Allegro con brio"));
+        assert_eq!(tags.catalog_number.as_deref(), Some("479 0000"));
+        assert_eq!(tags.recording_date.as_deref(), Some("1963-10-14"));
     }
 }

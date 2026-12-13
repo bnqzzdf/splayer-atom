@@ -82,7 +82,9 @@ export const readTrackInfoContext = (value: unknown): TrackInfoContext | null =>
   const title = text(track.title, 1024);
   const source = text(track.source, 48);
   if (!title || !source) return null;
-  return {
+  const positiveInt = (raw: unknown): number | undefined =>
+    typeof raw === "number" && Number.isInteger(raw) && raw > 0 ? raw : undefined;
+  const result: TrackInfoContext = {
     title,
     source,
     artists: list(track.artists, 16)
@@ -98,6 +100,29 @@ export const readTrackInfoContext = (value: unknown): TrackInfoContext | null =>
         ? undefined
         : text(track.platformId) || undefined,
   };
+  const composer = text(track.composer, 256);
+  const work = text(track.work, 512);
+  const movement = text(track.movement, 512);
+  const catalogNumber = text(track.catalogNumber, 128);
+  const conductor = text(track.conductor, 256);
+  const ensemble = text(track.ensemble, 256);
+  const disc = positiveInt(track.disc);
+  const trackNum = positiveInt(track.track);
+  const mbWorkId = text(track.mbWorkId, 64);
+  const mbRecordingId = text(track.mbRecordingId, 64);
+  const mbReleaseId = text(track.mbReleaseId, 64);
+  if (composer) result.composer = composer;
+  if (work) result.work = work;
+  if (movement) result.movement = movement;
+  if (catalogNumber) result.catalogNumber = catalogNumber;
+  if (conductor) result.conductor = conductor;
+  if (ensemble) result.ensemble = ensemble;
+  if (disc !== undefined) result.disc = disc;
+  if (trackNum !== undefined) result.track = trackNum;
+  if (mbWorkId) result.mbWorkId = mbWorkId;
+  if (mbRecordingId) result.mbRecordingId = mbRecordingId;
+  if (mbReleaseId) result.mbReleaseId = mbReleaseId;
+  return result;
 };
 
 export const sanitizeTrackInfoResult = (value: unknown): TrackInfoResult => {

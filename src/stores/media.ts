@@ -1,4 +1,5 @@
 import type { MediaInfo, PlaybackContext, Track, TrackDetail } from "@shared/types/player";
+import type { NowPlayingWorkContext } from "@shared/types/nowPlaying";
 import type { LyricData, LyricFormat, LyricInput, LyricLine } from "@shared/types/lyrics";
 import { isSameLyricOffsetSource } from "@shared/types/lyrics";
 import { findLyricIndex } from "@shared/utils/lyric";
@@ -21,6 +22,10 @@ export const useMediaStore = defineStore("media", () => {
   const playbackContext = shallowRef<PlaybackContext>();
 
   const detail = shallowRef<TrackDetail | null>(null);
+
+  const workContext = shallowRef<NowPlayingWorkContext | null>(null);
+
+  const workContextLoading = ref(false);
 
   const activeLyric = ref<LyricData>(null);
 
@@ -57,9 +62,48 @@ export const useMediaStore = defineStore("media", () => {
       .catch((error) => console.error("[media] lyric offset load failed", error));
   };
 
+  let workContextGeneration = 0;
+
+  const setWorkContext = (next: NowPlayingWorkContext | null): void => {
+    workContextGeneration++;
+    workContext.value = next;
+    workContextLoading.value = false;
+  };
+
+  const refreshWorkContext = async (): Promise<void> => {
+    const currentTrackId = track.value?.id;
+    const generation = ++workContextGeneration;
+    if (!currentTrackId || typeof nowPlayingClient.getWorkContext !== "function") {
+      workContext.value = null;
+      workContextLoading.value = false;
+      return;
+    }
+    workContextLoading.value = true;
+    try {
+      const next = await nowPlayingClient.getWorkContext();
+      if (generation !== workContextGeneration) return;
+      if (track.value?.id !== currentTrackId) return;
+      workContext.value = next;
+    } catch (error) {
+      if (generation === workContextGeneration) {
+        console.warn("[media] work context load failed", error);
+      }
+    } finally {
+      if (generation === workContextGeneration) {
+        workContextLoading.value = false;
+      }
+    }
+  };
+
   const setTrack = (newTrack: Track, newDetail?: TrackDetail): void => {
+    const changed = track.value?.id !== newTrack.id;
     track.value = newTrack;
     if (newDetail) detail.value = newDetail;
+    if (changed) {
+      workContextGeneration++;
+      workContext.value = null;
+      workContextLoading.value = false;
+    }
   };
 
   const setPlaybackContext = (context?: PlaybackContext): void => {
@@ -159,6 +203,9 @@ export const useMediaStore = defineStore("media", () => {
     track.value = null;
     playbackContext.value = undefined;
     detail.value = null;
+    workContextGeneration++;
+    workContext.value = null;
+    workContextLoading.value = false;
     activeLyric.value = null;
     lyricContent.value = null;
     parsedLyric.value = [];
@@ -173,6 +220,8 @@ export const useMediaStore = defineStore("media", () => {
     track,
     playbackContext,
     detail,
+    workContext,
+    workContextLoading,
     activeLyric,
     lyricContent,
     lyricFormat,
@@ -181,6 +230,8 @@ export const useMediaStore = defineStore("media", () => {
     lyricLoading,
     lyricIndex,
     setTrack,
+    setWorkContext,
+    refreshWorkContext,
     setPlaybackContext,
     enrichTrack,
     patchCover,

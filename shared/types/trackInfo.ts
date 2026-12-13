@@ -8,6 +8,17 @@ export interface TrackInfoContext {
   durationMs: number;
   source: string;
   platformId?: string;
+  composer?: string;
+  work?: string;
+  movement?: string;
+  catalogNumber?: string;
+  conductor?: string;
+  ensemble?: string;
+  disc?: number;
+  track?: number;
+  mbWorkId?: string;
+  mbRecordingId?: string;
+  mbReleaseId?: string;
 }
 
 export interface TrackInfoEntry {

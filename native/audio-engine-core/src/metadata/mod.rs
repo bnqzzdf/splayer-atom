@@ -7,18 +7,21 @@ use std::str;
 use encoding_rs::GBK;
 use ffmpeg_audio::SourceAudioInfo;
 
+mod classical;
 mod cover;
 mod editor;
 mod folder_cover;
 mod lyrics;
 mod tag_fields;
 
+pub use classical::{extract_tags_from_id3v2_bytes, read_lofty_tags};
 pub use cover::{
     cover_thumb_path, extract_cover_thumbnail, extract_directory_cover_thumbnail,
     find_directory_cover, make_thumbnail_jpeg, read_attached_pic,
 };
 pub(crate) use cover::{
     directory_cover_thumb_path, extract_cover_thumbnail_with_fallback, is_directory_cover_thumbnail,
+    save_cover_bytes_thumbnail,
 };
 pub use editor::{read_tags, write_tags, TagWriteRequest};
 pub use lyrics::{extract_embedded_lyric, find_all_external_lyrics, ExternalLyric};
@@ -49,7 +52,7 @@ pub struct StreamInfo {
     pub channels: u32,
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, Debug, PartialEq)]
 pub struct Tags {
     pub title: Option<String>,
     pub artist: Option<String>,
@@ -59,6 +62,29 @@ pub struct Tags {
     pub track: Option<u16>,
     pub disc: Option<u16>,
     pub comment: Option<String>,
+    pub composers: Option<Vec<String>>,
+    pub artists_list: Option<Vec<String>>,
+    pub album_artists: Option<Vec<String>>,
+    pub conductors: Option<Vec<String>>,
+    pub ensembles: Option<Vec<String>>,
+    pub performers: Option<Vec<String>>,
+    pub genres: Option<Vec<String>>,
+    pub work: Option<String>,
+    pub grouping: Option<String>,
+    pub movement_name: Option<String>,
+    pub movement_number: Option<u32>,
+    pub movement_total: Option<u32>,
+    pub disc_subtitle: Option<String>,
+    pub track_total: Option<u16>,
+    pub disc_total: Option<u16>,
+    pub label: Option<String>,
+    pub catalog_number: Option<String>,
+    pub recording_date: Option<String>,
+    pub original_year: Option<u32>,
+    pub mb_work_id: Option<String>,
+    pub mb_recording_id: Option<String>,
+    pub mb_release_id: Option<String>,
+    pub mb_release_group_id: Option<String>,
 }
 
 pub fn extract_stream_info(info: &SourceAudioInfo) -> StreamInfo {
@@ -79,40 +105,122 @@ pub fn extract_tags(dict: &HashMap<String, String>) -> Tags {
         .map(ToString::to_string)
         .or_else(|| album_artist.clone());
     let album = dict_get(dict, "album").map(ToString::to_string);
-    let parse_year = |raw: &str| {
-        let raw = raw.trim();
-        raw.get(..4)
-            .or(Some(raw))
-            .and_then(|value| value.parse::<u32>().ok())
-            .filter(|year| *year > 0)
-    };
+    let recording_date = dict_get(dict, "recordingdate")
+        .or_else(|| dict_get(dict, "date"))
+        .or_else(|| dict_get(dict, "year"))
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty());
     let year = dict_get(dict, "year")
-        .and_then(parse_year)
-        .or_else(|| dict_get(dict, "date").and_then(parse_year));
-    let parse_index = |raw: &str| {
-        raw.trim()
-            .split(['/', '\\'])
-            .next()
-            .and_then(|value| value.trim().parse::<u16>().ok())
-            .filter(|value| *value > 0)
-    };
-    let track = dict_get(dict, "track")
+        .and_then(classical::parse_year_4)
+        .or_else(|| dict_get(dict, "date").and_then(classical::parse_year_4))
+        .or_else(|| {
+            recording_date
+                .as_deref()
+                .and_then(classical::parse_year_4)
+        });
+    let (track, track_total_from_track) = dict_get(dict, "track")
         .or_else(|| dict_get(dict, "tracknumber"))
-        .and_then(parse_index);
-    let disc = dict_get(dict, "disc")
+        .map(classical::parse_number_pair_u16)
+        .unwrap_or((None, None));
+    let track_total = track_total_from_track.or_else(|| {
+        dict_get(dict, "tracktotal")
+            .or_else(|| dict_get(dict, "totaltracks"))
+            .and_then(|v| classical::parse_number_pair_u16(v).0)
+    });
+    let (disc, disc_total_from_disc) = dict_get(dict, "disc")
         .or_else(|| dict_get(dict, "discnumber"))
         .or_else(|| dict_get(dict, "disk"))
-        .and_then(parse_index);
-    let comment = dict_get(dict, "comment").map(ToString::to_string);
+        .map(classical::parse_number_pair_u16)
+        .unwrap_or((None, None));
+    let disc_total = disc_total_from_disc.or_else(|| {
+        dict_get(dict, "disctotal")
+            .or_else(|| dict_get(dict, "totaldiscs"))
+            .and_then(|v| classical::parse_number_pair_u16(v).0)
+    });
+    let comment = dict_get(dict, "comment")
+        .or_else(|| dict_get(dict, "description"))
+        .map(ToString::to_string);
+    let single_vec = |raw: Option<&str>| {
+        raw.map(str::trim)
+            .filter(|v| !v.is_empty())
+            .map(|v| vec![v.to_string()])
+    };
+    let (mov_num, mov_tot_from_num) = dict_get(dict, "movementnumber")
+        .or_else(|| dict_get(dict, "mvin"))
+        .or_else(|| dict_get(dict, "movement"))
+        .map(classical::parse_number_pair_u32)
+        .unwrap_or((None, None));
+    let movement_name = dict_get(dict, "movementname")
+        .or_else(|| dict_get(dict, "mvnm"))
+        .or_else(|| {
+            dict_get(dict, "movement")
+                .filter(|v| classical::parse_number_pair_u32(v).0.is_none())
+        })
+        .map(ToString::to_string);
+    let movement_total = mov_tot_from_num.or_else(|| {
+        dict_get(dict, "movementtotal")
+            .and_then(|v| classical::parse_number_pair_u32(v).0)
+    });
+
     Tags {
         title,
-        artist,
-        album_artist,
+        artist: artist.clone(),
+        album_artist: album_artist.clone(),
         album,
         year,
         track,
         disc,
         comment,
+        composers: single_vec(dict_get(dict, "composer")),
+        artists_list: single_vec(dict_get(dict, "artist")),
+        album_artists: single_vec(album_artist.as_deref()),
+        conductors: single_vec(dict_get(dict, "conductor")),
+        ensembles: single_vec(
+            dict_get(dict, "ensemble")
+                .or_else(|| dict_get(dict, "orchestra"))
+                .or_else(|| dict_get(dict, "band")),
+        ),
+        performers: single_vec(
+            dict_get(dict, "performer")
+                .or_else(|| dict_get(dict, "soloist"))
+                .or_else(|| dict_get(dict, "soloists")),
+        ),
+        genres: single_vec(dict_get(dict, "genre")),
+        work: dict_get(dict, "work")
+            .or_else(|| dict_get(dict, "worktitle"))
+            .map(ToString::to_string),
+        grouping: dict_get(dict, "grouping")
+            .or_else(|| dict_get(dict, "contentgroup"))
+            .or_else(|| dict_get(dict, "tit1"))
+            .map(ToString::to_string),
+        movement_name,
+        movement_number: mov_num,
+        movement_total,
+        disc_subtitle: dict_get(dict, "discsubtitle")
+            .or_else(|| dict_get(dict, "setsubtitle"))
+            .or_else(|| dict_get(dict, "tsst"))
+            .map(ToString::to_string),
+        track_total,
+        disc_total,
+        label: dict_get(dict, "label")
+            .or_else(|| dict_get(dict, "organization"))
+            .or_else(|| dict_get(dict, "publisher"))
+            .map(ToString::to_string),
+        catalog_number: dict_get(dict, "catalognumber")
+            .or_else(|| dict_get(dict, "labelno"))
+            .map(ToString::to_string),
+        recording_date,
+        original_year: dict_get(dict, "originaldate")
+            .or_else(|| dict_get(dict, "originalyear"))
+            .and_then(classical::parse_year_4),
+        mb_work_id: dict_get(dict, "musicbrainzworkid").map(ToString::to_string),
+        mb_recording_id: dict_get(dict, "musicbrainztrackid")
+            .or_else(|| dict_get(dict, "musicbrainzrecordingid"))
+            .map(ToString::to_string),
+        mb_release_id: dict_get(dict, "musicbrainzalbumid")
+            .or_else(|| dict_get(dict, "musicbrainzreleaseid"))
+            .map(ToString::to_string),
+        mb_release_group_id: dict_get(dict, "musicbrainzreleasegroupid").map(ToString::to_string),
     }
 }
 
@@ -135,6 +243,11 @@ pub fn repair_legacy_gbk_tags_for_path(mut tags: Tags, path: &str) -> Tags {
         .artist
         .take()
         .map(|value| decode_latin1_as_gbk(&value).unwrap_or(value));
+    tags.artists_list = tags.artists_list.take().map(|list| {
+        list.into_iter()
+            .map(|value| decode_latin1_as_gbk(&value).unwrap_or(value))
+            .collect()
+    });
     tags.album = tags
         .album
         .take()
@@ -168,6 +281,22 @@ pub fn extract_tags_for_path(dict: &HashMap<String, String>, path: &str) -> Tags
         .unwrap_or(fallback)
 }
 
+pub fn read_tags_for_scan(dict: &HashMap<String, String>, path: &str) -> Tags {
+    let ffmpeg_fallback = extract_tags_for_path(dict, path);
+    let Some(lofty_tags) = classical::read_lofty_tags(path) else {
+        return ffmpeg_fallback;
+    };
+    let repaired = repair_legacy_gbk_tags_for_path(lofty_tags, path);
+    let primary = if is_wav_path(path) && tags_need_repair(&repaired) {
+        read_wav_info_tags(path)
+            .map(|info| merge_tags(info, Some(repaired.clone())))
+            .unwrap_or(repaired)
+    } else {
+        repaired
+    };
+    merge_tags(primary, Some(ffmpeg_fallback))
+}
+
 fn is_wav_path(path: &str) -> bool {
     Path::new(path)
         .extension()
@@ -188,18 +317,7 @@ fn tags_need_repair(tags: &Tags) -> bool {
 }
 
 fn read_wav_tags(path: &str) -> Option<Tags> {
-    let id3 = editor::read_tags(path).ok().map(|tags| Tags {
-        title: tags.title,
-        artist: tags.artist,
-        album_artist: tags.album_artist,
-        album: tags.album,
-        year: tags.year,
-        track: tags
-            .track_number
-            .and_then(|value| u16::try_from(value).ok()),
-        disc: tags.disc_number.and_then(|value| u16::try_from(value).ok()),
-        comment: None,
-    });
+    let id3 = classical::read_lofty_tags(path);
     let info = read_wav_info_tags(path);
     let merged = merge_tags(id3.unwrap_or_default(), info);
     (merged.title.is_some()
@@ -209,8 +327,30 @@ fn read_wav_tags(path: &str) -> Option<Tags> {
     .then_some(merged)
 }
 
-fn merge_tags(primary: Tags, fallback: Option<Tags>) -> Tags {
+fn usable_vec(value: Option<Vec<String>>) -> Option<Vec<String>> {
+    let items: Vec<String> = value?
+        .into_iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty() && !s.contains('\u{FFFD}'))
+        .collect();
+    (!items.is_empty()).then_some(items)
+}
+
+pub(crate) fn merge_tags(primary: Tags, fallback: Option<Tags>) -> Tags {
     let fallback = fallback.unwrap_or_default();
+    let recording_date = match (
+        usable_text(primary.recording_date),
+        usable_text(fallback.recording_date),
+    ) {
+        (Some(p), Some(f)) => {
+            if f.len() > p.len() && f.starts_with(&p) {
+                Some(f)
+            } else {
+                Some(p)
+            }
+        }
+        (p, f) => p.or(f),
+    };
     Tags {
         title: usable_text(primary.title).or_else(|| usable_text(fallback.title)),
         artist: usable_text(primary.artist).or_else(|| usable_text(fallback.artist)),
@@ -221,6 +361,37 @@ fn merge_tags(primary: Tags, fallback: Option<Tags>) -> Tags {
         track: primary.track.or(fallback.track),
         disc: primary.disc.or(fallback.disc),
         comment: usable_text(primary.comment).or_else(|| usable_text(fallback.comment)),
+        composers: usable_vec(primary.composers).or_else(|| usable_vec(fallback.composers)),
+        artists_list: usable_vec(primary.artists_list)
+            .or_else(|| usable_vec(fallback.artists_list)),
+        album_artists: usable_vec(primary.album_artists)
+            .or_else(|| usable_vec(fallback.album_artists)),
+        conductors: usable_vec(primary.conductors).or_else(|| usable_vec(fallback.conductors)),
+        ensembles: usable_vec(primary.ensembles).or_else(|| usable_vec(fallback.ensembles)),
+        performers: usable_vec(primary.performers).or_else(|| usable_vec(fallback.performers)),
+        genres: usable_vec(primary.genres).or_else(|| usable_vec(fallback.genres)),
+        work: usable_text(primary.work).or_else(|| usable_text(fallback.work)),
+        grouping: usable_text(primary.grouping).or_else(|| usable_text(fallback.grouping)),
+        movement_name: usable_text(primary.movement_name)
+            .or_else(|| usable_text(fallback.movement_name)),
+        movement_number: primary.movement_number.or(fallback.movement_number),
+        movement_total: primary.movement_total.or(fallback.movement_total),
+        disc_subtitle: usable_text(primary.disc_subtitle)
+            .or_else(|| usable_text(fallback.disc_subtitle)),
+        track_total: primary.track_total.or(fallback.track_total),
+        disc_total: primary.disc_total.or(fallback.disc_total),
+        label: usable_text(primary.label).or_else(|| usable_text(fallback.label)),
+        catalog_number: usable_text(primary.catalog_number)
+            .or_else(|| usable_text(fallback.catalog_number)),
+        recording_date,
+        original_year: primary.original_year.or(fallback.original_year),
+        mb_work_id: usable_text(primary.mb_work_id).or_else(|| usable_text(fallback.mb_work_id)),
+        mb_recording_id: usable_text(primary.mb_recording_id)
+            .or_else(|| usable_text(fallback.mb_recording_id)),
+        mb_release_id: usable_text(primary.mb_release_id)
+            .or_else(|| usable_text(fallback.mb_release_id)),
+        mb_release_group_id: usable_text(primary.mb_release_group_id)
+            .or_else(|| usable_text(fallback.mb_release_group_id)),
     }
 }
 
@@ -416,12 +587,8 @@ mod tests {
         let tags = Tags {
             title: Some("ÇôÄñ".to_string()),
             artist: Some("µË×ÏÆå".to_string()),
-            album_artist: None,
             album: Some("ÔÚÏßÈÈËÑ£¨»ªÓï£©ÏµÁÐ63".to_string()),
-            year: None,
-            track: None,
-            disc: None,
-            comment: None,
+            ..Default::default()
         };
         let repaired = repair_legacy_gbk_tags_for_path(tags, "/music/囚鸟.mp3");
 
@@ -435,12 +602,8 @@ mod tests {
         let tags = Tags {
             title: Some("ÇôÄñ".to_string()),
             artist: Some("Beyoncé".to_string()),
-            album_artist: None,
             album: Some("Album".to_string()),
-            year: None,
-            track: None,
-            disc: None,
-            comment: None,
+            ..Default::default()
         };
         let repaired = repair_legacy_gbk_tags_for_path(tags, "/music/Other Song.mp3");
 

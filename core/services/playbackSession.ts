@@ -2,6 +2,7 @@ import type {
   AudioDevice,
   AudioQuality,
   MediaInfo,
+  PlaybackContext,
   PlaybackQueueItem,
   PlaybackSessionMode,
   PlaybackSessionSnapshot,
@@ -68,7 +69,10 @@ import {
   isLocalDirectOutput,
   parseAlsaPlaybackMode,
 } from "@main/services/alsaPlaybackMode";
-import { projectNativeEffectiveControls } from "@main/services/playerOutputStatus";
+import {
+  buildPlayerSignalPath,
+  projectNativeEffectiveControls,
+} from "@main/services/playerOutputStatus";
 import type { PersonalFmOptions } from "@shared/types/personalFm";
 import type { PlayerStatus } from "@shared/types/player";
 import {
@@ -116,6 +120,7 @@ let active = false;
 let mode: PlaybackSessionMode = "queue";
 let initialized = false;
 let loadGeneration = 0;
+let workGroupSeq = 0;
 let cueBoundaryGeneration = -1;
 let lastNativeDirectBoundaryGeneration: number | null = null;
 let lastNativeProcessedBoundaryGeneration: number | null = null;
@@ -287,6 +292,22 @@ const enrichLocalTrackFromMediaInfo = (track: Track, mediaInfo?: MediaInfo): Tra
   };
 };
 
+const buildUpnpOutputStatus = (deviceId: string | null) => {
+  const current = nowPlaying.snapshot();
+  const signalPath = buildPlayerSignalPath({
+    deviceId,
+    path: null,
+    track: current.track,
+    detail: current.detail,
+  });
+  return {
+    deviceId,
+    path: null,
+    sampleProcessingAvailable: false,
+    ...(signalPath ? { signalPath } : {}),
+  };
+};
+
 const publishUpnpObservedStatus = (remote: UpnpOutputStatus = getUpnpOutputStatus()): void => {
   const playing = remote.state === "playing";
   onCorePlayerState(remote.state);
@@ -304,11 +325,7 @@ const publishUpnpObservedStatus = (remote: UpnpOutputStatus = getUpnpOutputStatu
       volume: 1,
       speed: 1,
       isFinished: remote.isFinished,
-      output: {
-        deviceId: getSelectedOutputDevice(),
-        path: null,
-        sampleProcessingAvailable: false,
-      },
+      output: buildUpnpOutputStatus(getSelectedOutputDevice()),
     },
   });
   publishCoreControlEvent({
@@ -781,20 +798,87 @@ const applyPersonalFmPool = (tracks: Track[]): boolean => {
   return active;
 };
 
-const shuffleKeepingCurrent = (): void => {
-  if (queue.length <= 1) {
-    index = queue.length === 1 ? 0 : -1;
-    return;
+export {
+  findQueueWorkBlockRange,
+  partitionQueueWorkBlocks,
+  queueItemWorkBlockKey,
+  type QueueWorkBlock,
+} from "@main/services/nowPlaying";
+
+export const shuffleQueuePreservingWorks = (
+  items: readonly PlaybackQueueItem[],
+  currentIndex: number,
+  rng: () => number = Math.random,
+): { queue: PlaybackQueueItem[]; index: number; activeBlockEnd: number } => {
+  if (items.length <= 1) {
+    const nextIndex = items.length === 1 ? 0 : -1;
+    return { queue: [...items], index: nextIndex, activeBlockEnd: nextIndex };
   }
-  const safeIndex = index >= 0 && index < queue.length ? index : 0;
-  const current = queue[safeIndex];
-  const rest = queue.filter((_, itemIndex) => itemIndex !== safeIndex);
-  for (let i = rest.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [rest[i], rest[j]] = [rest[j], rest[i]];
+  const safeIndex = currentIndex >= 0 && currentIndex < items.length ? currentIndex : 0;
+  const blocks = nowPlaying.partitionQueueWorkBlocks(items);
+  const activeBlockIdx = Math.max(
+    0,
+    blocks.findIndex((block) => block.start <= safeIndex && safeIndex <= block.end),
+  );
+  const activeBlock = blocks[activeBlockIdx];
+  const offsetInBlock = safeIndex - activeBlock.start;
+  const restBlocks = blocks.filter((_, blockIndex) => blockIndex !== activeBlockIdx);
+  for (let i = restBlocks.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [restBlocks[i], restBlocks[j]] = [restBlocks[j], restBlocks[i]];
   }
-  queue = [current, ...rest];
-  index = 0;
+  const nextQueue = [...activeBlock.items, ...restBlocks.flatMap((block) => block.items)];
+  return {
+    queue: nextQueue,
+    index: offsetInBlock,
+    activeBlockEnd: activeBlock.items.length - 1,
+  };
+};
+
+const shuffleKeepingCurrent = (): number => {
+  const result = shuffleQueuePreservingWorks(queue, index);
+  queue = result.queue;
+  index = result.index;
+  return result.activeBlockEnd;
+};
+
+export type PlayWorkAction = "replace" | "play-next" | "append";
+
+export interface PlayWorkInput {
+  tracks: Track[];
+  workId?: string;
+  workTitle?: string;
+  startIndex?: number;
+  action: PlayWorkAction;
+  autoPlay?: boolean;
+  loadCurrent?: boolean;
+  context?: PlaybackContext;
+}
+
+export const playWork = async (input: PlayWorkInput): Promise<PlaybackSessionSnapshot> => {
+  if (input.tracks.length === 0) return snapshot();
+  const resolvedWorkId = input.workId?.trim() || input.tracks.find((t) => t.workId)?.workId;
+  const resolvedWorkTitle =
+    input.workTitle?.trim() || input.tracks.find((t) => t.workTitle)?.workTitle;
+  const groupId = `work:${resolvedWorkId ?? input.tracks[0].id}:${Date.now()}:${++workGroupSeq}`;
+  const items: PlaybackQueueItem[] = input.tracks.map((track) => ({
+    track: { ...track },
+    ...(input.context ? { context: input.context } : {}),
+    groupId,
+    ...(resolvedWorkTitle ? { groupTitle: resolvedWorkTitle } : {}),
+    ...(resolvedWorkId ?? track.workId ? { workId: resolvedWorkId ?? track.workId } : {}),
+  }));
+
+  if (input.action === "replace") {
+    const safeStart = Math.max(0, Math.min(Math.trunc(input.startIndex ?? 0), items.length - 1));
+    return replaceQueue(items, safeStart, input.autoPlay !== false, input.loadCurrent !== false);
+  }
+  if (input.action === "append") {
+    return appendQueue(items);
+  }
+  const activeBlock = nowPlaying.findQueueWorkBlockRange(queue, index);
+  const insertAt = activeBlock ? activeBlock.end + 1 : index >= 0 ? index + 1 : 0;
+  return insertQueue(items, insertAt);
 };
 
 export const replaceQueue = async (
@@ -1041,9 +1125,10 @@ export const next = async (loadCurrent = true): Promise<boolean> => {
     return false;
   }
   if (shuffle === "on" && index >= queue.length - 1 && queue.length > 1) {
-    shuffleKeepingCurrent();
+    const activeBlockEnd = shuffleKeepingCurrent();
     publish();
-    await selectIndex(1, loadCurrent, true);
+    const nextBlockStart = activeBlockEnd + 1 < queue.length ? activeBlockEnd + 1 : 0;
+    await selectIndex(nextBlockStart, loadCurrent, true);
     return true;
   }
   const target = index + 1 >= queue.length ? 0 : index + 1;
@@ -1141,18 +1226,26 @@ export const setRepeat = (mode: RepeatMode): PlaybackSessionSnapshot => {
 export const setShuffle = (mode: ShuffleMode): PlaybackSessionSnapshot => {
   if (mode === shuffle) return snapshot();
   const currentId = index >= 0 && index < queue.length ? queue[index].track.id : null;
+  const currentGroupId = index >= 0 && index < queue.length ? queue[index].groupId : undefined;
   if (mode === "on" && queue.length > 1) {
     originalQueue = cloneQueue(queue);
     shuffleKeepingCurrent();
   } else if (mode === "off" && originalQueue) {
     queue = cloneQueue(originalQueue);
     originalQueue = null;
-    index = currentId
-      ? Math.max(
-          0,
-          queue.findIndex((item) => item.track.id === currentId),
-        )
-      : 0;
+    const exactIndex =
+      currentId && currentGroupId
+        ? queue.findIndex((item) => item.groupId === currentGroupId && item.track.id === currentId)
+        : -1;
+    index =
+      exactIndex >= 0
+        ? exactIndex
+        : currentId
+          ? Math.max(
+              0,
+              queue.findIndex((item) => item.track.id === currentId),
+            )
+          : 0;
   }
   shuffle = mode;
   publish();
@@ -1796,11 +1889,7 @@ export const getPlaybackStatus = (): PlayerStatus => {
       volume: 1,
       speed: 1,
       isFinished: remote.isFinished,
-      output: {
-        deviceId,
-        path: null,
-        sampleProcessingAvailable: false,
-      },
+      output: buildUpnpOutputStatus(deviceId),
     };
   }
   const raw = player.getStatus();

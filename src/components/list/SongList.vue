@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { AlbumWorkGroup } from "@shared/types/library";
 import type { Artist, PlaybackContext, Track, TrackSource } from "@shared/types/player";
 import type { CollectionType } from "@/types/collection";
 import type { SongSortScope, SortField } from "@/types/list";
@@ -22,6 +23,7 @@ import * as player from "@/core/player";
 import IconArrowUpDown from "~icons/lucide/arrow-up-down";
 import IconArrowUpAz from "~icons/lucide/arrow-up-az";
 import IconLucideListEnd from "~icons/lucide/list-end";
+import IconLucideListMusic from "~icons/lucide/list-music";
 import IconLucideListPlus from "~icons/lucide/list-plus";
 import IconLucideListMinus from "~icons/lucide/list-minus";
 import IconLucideDownload from "~icons/lucide/download";
@@ -44,6 +46,9 @@ const props = withDefaults(
     enableSort?: boolean;
     sortScope?: SongSortScope;
     groupByDisc?: boolean;
+    groupByWork?: boolean;
+    workGroups?: AlbumWorkGroup[];
+    discSubtitles?: Record<number, string>;
     source?: TrackSource;
     collectionType?: CollectionType;
     collectionId?: string;
@@ -61,6 +66,9 @@ const props = withDefaults(
     enableSort: false,
     sortScope: undefined,
     groupByDisc: false,
+    groupByWork: false,
+    workGroups: undefined,
+    discSubtitles: undefined,
     source: "local",
     collectionType: undefined,
     collectionId: undefined,
@@ -146,7 +154,24 @@ const filteredItems = computed(() => {
       .map((artist) => (artist.name ?? "").toLowerCase())
       .join(" ");
     const album = track.album?.name?.toLowerCase() ?? "";
-    return title.includes(query) || artists.includes(query) || album.includes(query);
+    const classical = [
+      track.composer,
+      track.workTitle,
+      track.movementTitle,
+      track.conductor,
+      track.ensemble,
+      track.discSubtitle,
+      track.catalogNumber,
+    ]
+      .filter(Boolean)
+      .join(" ")
+      .toLowerCase();
+    return (
+      title.includes(query) ||
+      artists.includes(query) ||
+      album.includes(query) ||
+      classical.includes(query)
+    );
   });
 });
 
@@ -170,7 +195,10 @@ const sortedItems = computed(() => {
     else if (field === "size") value = (a.fileSize ?? 0) - (b.fileSize ?? 0);
     else if (field === "mtime") value = (a.mtime ?? 0) - (b.mtime ?? 0);
     else if (field === "ctime") value = (a.ctime ?? 0) - (b.ctime ?? 0);
-    else  value = (a.track ?? 0) - (b.track ?? 0);
+    else {
+      const discDiff = discNumber(a) - discNumber(b);
+      value = discDiff !== 0 ? discDiff : (a.track ?? 0) - (b.track ?? 0);
+    }
     if (value !== 0) return value * direction;
     const fallback = textCollator.compare(a.title, b.title);
     if (fallback !== 0) return fallback;
@@ -189,6 +217,44 @@ const showDiscGroups = computed(() => {
   return new Set(props.items.map(discNumber)).size > 1;
 });
 
+const showWorkGroups = computed(
+  () =>
+    props.groupByWork &&
+    !!props.workGroups?.length &&
+    (!props.enableSort || sortField.value === "none"),
+);
+
+const useVariableRowHeight = computed(() => showDiscGroups.value || showWorkGroups.value);
+
+const trackWorkMap = computed(() => {
+  const map = new Map<string, AlbumWorkGroup>();
+  if (!showWorkGroups.value || !props.workGroups) return map;
+  for (const group of props.workGroups) {
+    for (const trackId of group.trackIds) {
+      map.set(trackId, group);
+    }
+  }
+  return map;
+});
+
+const discStatsMap = computed(() => {
+  const map = new Map<number, { count: number; durationMs: number; subtitle?: string }>();
+  if (!showDiscGroups.value) return map;
+  for (const track of sortedItems.value) {
+    const disc = discNumber(track);
+    const current = map.get(disc) ?? {
+      count: 0,
+      durationMs: 0,
+      subtitle: props.discSubtitles?.[disc] || track.discSubtitle,
+    };
+    current.count += 1;
+    current.durationMs += Math.max(0, track.duration || 0);
+    if (!current.subtitle && track.discSubtitle) current.subtitle = track.discSubtitle;
+    map.set(disc, current);
+  }
+  return map;
+});
+
 const isDiscStart = (index: number): boolean => {
   if (!showDiscGroups.value) return false;
   const current = sortedItems.value[index];
@@ -197,10 +263,52 @@ const isDiscStart = (index: number): boolean => {
   return !previous || discNumber(previous) !== discNumber(current);
 };
 
-const displayIndex = (track: Track, index: number): number =>
-  showDiscGroups.value && Number.isInteger(track.track) && (track.track ?? 0) > 0
+const discHeaderInfo = (track: Track) => {
+  const disc = discNumber(track);
+  const stats = discStatsMap.value.get(disc);
+  return {
+    disc,
+    subtitle: stats?.subtitle ?? props.discSubtitles?.[disc] ?? track.discSubtitle,
+    count: stats?.count ?? 0,
+    durationMs: stats?.durationMs ?? 0,
+  };
+};
+
+const workForTrack = (track: Track): AlbumWorkGroup | undefined => trackWorkMap.value.get(track.id);
+
+const workStartAt = (index: number): AlbumWorkGroup | null => {
+  if (!showWorkGroups.value) return null;
+  const current = sortedItems.value[index];
+  if (!current) return null;
+  const group = trackWorkMap.value.get(current.id);
+  if (!group) return null;
+  const previous = sortedItems.value[index - 1];
+  if (!previous) return group;
+  if (showDiscGroups.value && discNumber(previous) !== discNumber(current)) return group;
+  return trackWorkMap.value.get(previous.id)?.id === group.id ? null : group;
+};
+
+const formatMovementDisplayTitle = (track: Track, inWork: boolean): string => {
+  if (!inWork) return track.title;
+  const movement = track.movementTitle?.trim();
+  if (movement) return movement;
+  return track.title;
+};
+
+const suppressRowCover = (inWork: boolean): boolean => inWork && !props.showAlbum;
+
+const displayIndex = (track: Track, index: number): number => {
+  if (showWorkGroups.value && trackWorkMap.value.has(track.id)) {
+    if (Number.isInteger(track.movementNumber) && (track.movementNumber ?? 0) > 0) {
+      return track.movementNumber!;
+    }
+  }
+  return (showDiscGroups.value || showWorkGroups.value) &&
+    Number.isInteger(track.track) &&
+    (track.track ?? 0) > 0
     ? track.track!
     : index + 1;
+};
 
 const playingIndex = computed(() => {
   if (!playingId.value) return -1;
@@ -271,6 +379,8 @@ const emit = defineEmits<{
   scroll: [event: Event];
   reachBottom: [];
   change: [removedIds: string[]];
+  playWork: [group: AlbumWorkGroup, action: "replace" | "play-next" | "append"];
+  playDisc: [disc: number];
 }>();
 
 onActivated(batch.exit);
@@ -304,7 +414,7 @@ defineExpose({
         :item-height="itemHeight"
         :padding-bottom="listPaddingBottom"
         :get-item-key="(item: Track) => item.id"
-        :item-fixed="!showDiscGroups"
+        :item-fixed="!useVariableRowHeight"
         :keep-header-on-empty="!!searchQuery"
         height="100%"
         @scroll="onScroll"
@@ -501,15 +611,119 @@ defineExpose({
           <div class="px-3" :class="compact ? 'pb-2' : 'pb-3'">
             <div
               v-if="isDiscStart(index)"
-              class="flex h-9 items-center px-3 text-sm font-medium text-on-surface-variant/70"
+              class="flex flex-wrap items-center justify-between gap-2 px-3 pt-2 pb-1.5"
+              :class="index > 0 ? 'mt-2 border-0 border-t border-solid border-on-surface/10 pt-3' : ''"
             >
-              {{ t("songList.disc", { number: discNumber(item) }) }}
+              <div class="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                <span class="shrink-0 text-sm font-semibold text-on-surface">
+                  {{ t("songList.disc", { number: discHeaderInfo(item).disc }) }}
+                </span>
+                <span
+                  v-if="discHeaderInfo(item).subtitle"
+                  class="min-w-0 text-sm text-on-surface-variant line-clamp-1"
+                  :title="discHeaderInfo(item).subtitle"
+                >
+                  {{ discHeaderInfo(item).subtitle }}
+                </span>
+                <span class="shrink-0 text-xs tabular-nums text-on-surface-variant/55">
+                  {{ t("common.totalSongs", { count: discHeaderInfo(item).count }) }}
+                  <template v-if="discHeaderInfo(item).durationMs > 0">
+                    · {{ formatTime(discHeaderInfo(item).durationMs) }}
+                  </template>
+                </span>
+              </div>
+              <SButton
+                v-if="!batch.active.value"
+                variant="ghost"
+                size="tiny"
+                round
+                class="shrink-0"
+                @click.stop="emit('playDisc', discHeaderInfo(item).disc)"
+              >
+                <template #icon><IconLucidePlay class="size-3.5" /></template>
+                {{ t("classical.playDisc") }}
+              </SButton>
             </div>
+
+            <div
+              v-if="workStartAt(index)"
+              class="mt-1.5 mb-1.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-solid border-primary/18 bg-primary/6 px-3.5 py-2.5"
+            >
+              <div class="min-w-0 flex-1">
+                <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span
+                    v-if="workStartAt(index)?.composer"
+                    class="text-xs font-semibold text-primary"
+                  >
+                    {{ workStartAt(index)?.composer }}
+                  </span>
+                  <STag
+                    v-if="workStartAt(index)?.catalogNumber"
+                    type="primary"
+                    size="small"
+                    round
+                  >
+                    {{ workStartAt(index)?.catalogNumber }}
+                  </STag>
+                  <span class="text-xs tabular-nums text-on-surface-variant/60">
+                    {{
+                      t("classical.movementsCount", {
+                        count: workStartAt(index)?.trackIds.length ?? 0,
+                      })
+                    }}
+                    <template v-if="(workStartAt(index)?.durationMs ?? 0) > 0">
+                      · {{ formatTime(workStartAt(index)!.durationMs) }}
+                    </template>
+                  </span>
+                </div>
+                <div class="mt-0.5 text-sm sm:text-base font-semibold leading-snug text-on-surface line-clamp-2 break-words">
+                  {{ workStartAt(index)?.title }}
+                </div>
+              </div>
+              <div v-if="!batch.active.value" class="flex shrink-0 items-center gap-1">
+                <SButton
+                  type="primary"
+                  variant="secondary"
+                  size="small"
+                  round
+                  @click.stop="emit('playWork', workStartAt(index)!, 'replace')"
+                >
+                  <template #icon><IconLucidePlay class="size-3.5" /></template>
+                  {{ t("classical.playWork") }}
+                </SButton>
+                <SButton
+                  variant="ghost"
+                  size="small"
+                  circle
+                  :title="t('classical.playWorkNext')"
+                  @click.stop="emit('playWork', workStartAt(index)!, 'play-next')"
+                >
+                  <template #icon><IconLucideListEnd class="size-4" /></template>
+                </SButton>
+                <SButton
+                  variant="ghost"
+                  size="small"
+                  circle
+                  :title="t('classical.queueWork')"
+                  @click.stop="emit('playWork', workStartAt(index)!, 'append')"
+                >
+                  <template #icon><IconLucideListMusic class="size-4" /></template>
+                </SButton>
+              </div>
+            </div>
+
             <div
               data-song-item
               class="group flex items-center rounded-xl cursor-pointer border-2 border-solid transition-[background-color,border-color] duration-200"
               :class="[
-                compact ? 'gap-2 pl-2 pr-3 h-12' : 'gap-3 pl-3 pr-6 h-19',
+                workForTrack(item)
+                  ? [
+                      'ml-3 sm:ml-6 border-l-primary/35',
+                      compact ? 'gap-2 pl-2 pr-3 min-h-11 py-1.5' : 'gap-3 pl-3 pr-5 min-h-14 py-2',
+                    ]
+                  : compact
+                    ? 'gap-2 pl-2 pr-3 h-12'
+                    : 'gap-3 pl-3 pr-6 h-19',
                 batch.active.value
                   ? batch.selectedIds.value.has(item.id)
                     ? 'bg-primary/10 border-primary/30'
@@ -578,6 +792,7 @@ defineExpose({
 
               <div class="flex-1 min-w-0 flex items-center" :class="compact ? 'gap-2' : 'gap-3'">
                 <SImg
+                  v-if="!suppressRowCover(!!workForTrack(item))"
                   :src="item.cover"
                   class="rounded-lg shrink-0"
                   :class="compact ? 'size-9' : 'size-12'"
@@ -585,13 +800,14 @@ defineExpose({
                 <div class="flex-1 min-w-0">
                   <div class="flex items-baseline gap-1.5 min-w-0">
                     <span
-                      class="font-medium truncate"
+                      class="font-medium"
                       :class="[
+                        workForTrack(item) ? 'line-clamp-2 break-words leading-snug' : 'truncate',
                         compact ? 'text-sm' : 'text-base',
                         playingId === item.id ? 'text-primary' : '',
                       ]"
                     >
-                      {{ item.title }}
+                      {{ formatMovementDisplayTitle(item, !!workForTrack(item)) }}
                     </span>
                     <IconLucideCloud
                       v-if="item.cloud"

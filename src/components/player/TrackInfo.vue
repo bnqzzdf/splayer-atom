@@ -7,7 +7,7 @@ import { navigateToArtist } from "@/utils/navigate";
 import { getValidArtists } from "@shared/utils/track";
 import { getLyricLineText } from "@shared/utils/lyric";
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     compact?: boolean;
   }>(),
@@ -28,6 +28,56 @@ const expandPlayer = (): void => {
 };
 
 const artists = computed(() => getValidArtists(displayTrack.value?.artists));
+
+const composerName = computed(
+  () => media.workContext?.composer || displayTrack.value?.composer || "",
+);
+const workTitle = computed(
+  () => media.workContext?.workTitle || displayTrack.value?.workTitle || "",
+);
+const movementTitle = computed(() => displayTrack.value?.movementTitle || "");
+const isClassicalTrack = computed(() =>
+  Boolean(composerName.value || workTitle.value || movementTitle.value),
+);
+
+const movementBadge = computed(() => {
+  const ctx = media.workContext;
+  const track = displayTrack.value;
+  const total = track?.movementTotal ?? ctx?.movementTotal ?? 0;
+  const current = track?.movementNumber ?? (total > 1 ? ctx?.movementIndex : 0) ?? 0;
+  if (total > 1 && current > 0) return `${current}/${total}`;
+  return "";
+});
+
+const primaryTitle = computed(() => {
+  const track = displayTrack.value;
+  if (!track) return "";
+  if (!isClassicalTrack.value) return track.title;
+  const heading = workTitle.value || track.title;
+  if (!props.compact && composerName.value && !heading.includes(composerName.value)) {
+    return `${composerName.value} · ${heading}`;
+  }
+  return heading;
+});
+
+const classicalSubtitle = computed(() => {
+  const track = displayTrack.value;
+  if (!track) return "";
+  const parts: string[] = [];
+  if (props.compact && composerName.value) parts.push(composerName.value);
+  if (movementTitle.value) {
+    parts.push(movementTitle.value);
+  } else if (workTitle.value && track.title && track.title !== workTitle.value) {
+    parts.push(track.title);
+  }
+  const performers = [track.conductor, track.ensemble].filter(Boolean) as string[];
+  if (performers.length > 0) {
+    parts.push(performers.join(" · "));
+  } else if (artists.value.length > 0) {
+    parts.push(artists.value.map((artist) => artist.name).join(" / "));
+  }
+  return parts.join(" · ");
+});
 
 const mainLines = computed(() => media.parsedLyric.filter((l) => !l.isBG));
 
@@ -87,11 +137,12 @@ const isArtistLinkable = (artist: Artist): boolean => {
           <SMarquee
             fit
             class="min-w-0"
+            :title="primaryTitle"
             :class="
               compact ? 'font-medium text-sm leading-tight' : 'font-bold text-base leading-snug'
             "
           >
-            {{ displayTrack.title }}
+            {{ primaryTitle }}
           </SMarquee>
           <slot v-if="!trackLoading" name="title-trailing" />
         </div>
@@ -111,6 +162,21 @@ const isArtistLinkable = (artist: Artist): boolean => {
             >
               {{ currentBarLyric.text }}
             </SMarquee>
+          </div>
+          <div
+            v-else-if="isClassicalTrack && classicalSubtitle"
+            key="classical"
+            class="flex items-center gap-1.5 min-w-0 text-on-surface-variant"
+            :class="compact ? 'text-xs leading-tight mt-0.5' : 'text-sm mt-1'"
+            :title="classicalSubtitle"
+          >
+            <span
+              v-if="movementBadge"
+              class="shrink-0 rounded bg-on-surface/8 px-1 py-0.2 text-[10px] font-medium tabular-nums text-on-surface-variant"
+            >
+              {{ movementBadge }}
+            </span>
+            <span class="min-w-0 truncate">{{ classicalSubtitle }}</span>
           </div>
           <div
             v-else

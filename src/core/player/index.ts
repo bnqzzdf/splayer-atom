@@ -259,6 +259,42 @@ export const playFrom = async (
   if (isSameTrack && !status.isPlaying) await play();
 };
 
+export interface PlayWorkOptions {
+  workId?: string;
+  workTitle?: string;
+  startIndex?: number;
+  action?: "replace" | "play-next" | "append";
+  autoPlay?: boolean;
+  context?: PlaybackContext;
+}
+
+export const playWork = async (
+  tracks: readonly Track[],
+  options: PlayWorkOptions = {},
+): Promise<void> => {
+  if (tracks.length === 0) return;
+  const action = options.action ?? "replace";
+  const autoPlay = options.autoPlay ?? true;
+  const startIndex = Math.max(0, Math.min(options.startIndex ?? 0, tracks.length - 1));
+  if (action === "replace") {
+    const status = useStatusStore();
+    status.heartMode = false;
+    status.fmMode = false;
+  }
+  const result = await sessionClient.playWork({
+    tracks: [...tracks],
+    workId: options.workId,
+    workTitle: options.workTitle,
+    startIndex,
+    action,
+    autoPlay,
+    context: options.context,
+  });
+  if (!applySessionResult(result) && !result.success && result.error) {
+    handleError(result.error);
+  }
+};
+
 const resumeAfterTagWrite = async (resumeMs: number, wasPlaying: boolean): Promise<void> => {
   const reloaded = await sessionClient.reloadSessionCurrent(false);
   if (!reloaded.success || reloaded.data !== true) return;
@@ -521,6 +557,7 @@ export const initPlayer = async (): Promise<void> => {
       console.error("[player] getCurrentPlayback failed", error);
     }
     media.setTrack(loaded?.track ?? current, loaded?.detail ?? undefined);
+    if (loaded?.workContext !== undefined) media.setWorkContext(loaded.workContext ?? null);
     media.setPlaybackContext(status.currentPlaybackContext);
     void lyricLoader.loadForTrack(loaded?.detail ?? null);
   }

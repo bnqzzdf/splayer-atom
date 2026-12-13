@@ -16,6 +16,7 @@ import { useTrackMenu } from "@/composables/useTrackMenu";
 import Lyrics from "@/components/player/Lyrics/index.vue";
 import AMLLLyrics from "@/components/player/Lyrics/AMLLLyrics.vue";
 import PlayerTransport from "./PlayerTransport.vue";
+import ClassicalContextPanel from "./ClassicalContextPanel.vue";
 import TrackInfoDialog from "./TrackInfoDialog.vue";
 import { useTrackInfoShortcut } from "./useTrackInfoShortcut";
 import PlaylistPickerDialog from "@/components/modals/PlaylistPickerDialog.vue";
@@ -27,6 +28,7 @@ import IconFavoriteOutline from "~icons/material-symbols/favorite-outline-rounde
 import IconLucideListPlus from "~icons/lucide/list-plus";
 import IconLucideDownload from "~icons/lucide/download";
 import IconLucidePuzzle from "~icons/lucide/puzzle";
+import IconLucideBookOpenText from "~icons/lucide/book-open-text";
 
 const status = useStatusStore();
 const media = useMediaStore();
@@ -48,12 +50,31 @@ const lyricMounted = ref(false);
 const initialLyricTimeMs = ref(0);
 
 const displayTrack = computed(() => media.track ?? status.currentTrack);
+const isLocalTrack = computed(() => displayTrack.value?.source === "local");
 const { trackInfoReady, openTrackInfo, trackInfoOpen, trackInfoRequest } = useTrackInfoShortcut(
   displayTrack,
   isPlayerExpanded,
 );
 const hasLyric = computed(() => media.parsedLyric.length > 0 || media.lyricLoading);
 const hasTrack = computed(() => !!displayTrack.value);
+const rightPanelPreference = ref<"auto" | "lyric" | "classical">("auto");
+const mobileClassicalOpen = ref(false);
+
+watch(
+  () => displayTrack.value?.id,
+  () => {
+    rightPanelPreference.value = "auto";
+  },
+);
+
+watch(
+  [() => isPlayerExpanded.value, () => displayTrack.value?.id, () => status.playIndex],
+  ([expanded, trackId]) => {
+    if (!expanded || !trackId || !isLocalTrack.value) return;
+    void media.refreshWorkContext();
+  },
+  { immediate: true },
+);
 
 const { start: startTick, stop: stopTick } = usePlaybackTime((currentMs) => {
   lyricRef.value?.setCurrentTime(currentMs + status.lyricOffsetMs, player.isSeeking());
@@ -78,6 +99,7 @@ watch(
   (open) => {
     if (open && compactPlayer.value) {
       showLyric.value = false;
+      mobileClassicalOpen.value = false;
     }
   },
   { immediate: true },
@@ -109,16 +131,33 @@ const fullscreenCover = computed(() => settings.player.layout === "fullCover");
 const portraitFullscreenCover = computed(() => fullscreenCover.value && portraitPhone.value);
 const coverWidth = computed(() => `${settings.player.coverLyricRatio * 100}%`);
 
+const classicalPanelActive = computed(() => {
+  if (status.fullQueueOpen || !isLocalTrack.value) return false;
+  if (compactPlayer.value) return mobileClassicalOpen.value;
+  if (rightPanelPreference.value === "classical") return true;
+  if (rightPanelPreference.value === "lyric") return false;
+  return !hasLyric.value;
+});
+
 const coverCentered = computed(() => {
-  if (fullscreenCover.value || status.fullQueueOpen) return false;
+  if (fullscreenCover.value || status.fullQueueOpen || classicalPanelActive.value) return false;
   return !showLyric.value || (settings.player.autoCenterCover && !hasLyric.value);
 });
 
 const mobileLyricActive = computed(
-  () => compactPlayer.value && !status.fullQueueOpen && showLyric.value && hasLyric.value,
+  () =>
+    compactPlayer.value &&
+    !status.fullQueueOpen &&
+    !mobileClassicalOpen.value &&
+    showLyric.value &&
+    hasLyric.value,
 );
 const portraitCoverVisible = computed(
-  () => portraitFullscreenCover.value && !status.fullQueueOpen && !mobileLyricActive.value,
+  () =>
+    portraitFullscreenCover.value &&
+    !status.fullQueueOpen &&
+    !mobileLyricActive.value &&
+    !mobileClassicalOpen.value,
 );
 
 const pageVisible = ref(!document.hidden);
@@ -130,7 +169,9 @@ onBeforeUnmount(() => document.removeEventListener("visibilitychange", onVisibil
 
 const lyricAreaVisible = computed(
   () =>
-    !status.fullQueueOpen && (compactPlayer.value ? mobileLyricActive.value : !coverCentered.value),
+    !status.fullQueueOpen &&
+    !classicalPanelActive.value &&
+    (compactPlayer.value ? mobileLyricActive.value : !coverCentered.value),
 );
 const lyricActive = computed(
   () =>
@@ -237,6 +278,7 @@ const lyricToggleActive = computed(
     showLyric.value &&
     hasLyric.value &&
     !status.fullQueueOpen &&
+    !classicalPanelActive.value &&
     (!fullscreenCover.value || compactPlayer.value),
 );
 
@@ -276,9 +318,38 @@ const selectPlayerLayout = (key: string): void => {
 const toggleLyric = (): void => {
   if (status.fullQueueOpen) {
     status.fullQueueOpen = false;
+    mobileClassicalOpen.value = false;
+    rightPanelPreference.value = "lyric";
+    showLyric.value = true;
+  } else if (classicalPanelActive.value) {
+    mobileClassicalOpen.value = false;
+    rightPanelPreference.value = "lyric";
     showLyric.value = true;
   } else {
     showLyric.value = !showLyric.value;
+  }
+};
+
+const toggleClassicalPanel = (): void => {
+  if (!isLocalTrack.value) return;
+  status.fullQueueOpen = false;
+  if (compactPlayer.value) {
+    mobileClassicalOpen.value = !mobileClassicalOpen.value;
+    if (mobileClassicalOpen.value) showLyric.value = false;
+    return;
+  }
+  rightPanelPreference.value = classicalPanelActive.value ? "lyric" : "classical";
+};
+
+const selectRightPanel = (mode: "lyric" | "classical"): void => {
+  status.fullQueueOpen = false;
+  if (mode === "classical") {
+    rightPanelPreference.value = "classical";
+    mobileClassicalOpen.value = true;
+  } else {
+    rightPanelPreference.value = "lyric";
+    mobileClassicalOpen.value = false;
+    showLyric.value = true;
   }
 };
 
@@ -375,6 +446,19 @@ const showComments = (): void => {
             >
               <template #icon><IconLucideTextQuote /></template>
             </SButton>
+            <SButton
+              v-if="isLocalTrack"
+              type="cover"
+              variant="ghost"
+              circle
+              :size="40"
+              :class="classicalPanelActive ? 'opacity-100' : 'opacity-45'"
+              :title="t('classical.context.panelTitle')"
+              :aria-label="t('classical.context.panelTitle')"
+              @click="toggleClassicalPanel"
+            >
+              <template #icon><IconLucideBookOpenText /></template>
+            </SButton>
             <SDropdownMenu
               :items="playerLayoutItems"
               cover
@@ -429,7 +513,7 @@ const showComments = (): void => {
             v-if="!fullscreenCover"
             class="absolute inset-y-0 left-0 flex items-center justify-center transition-all duration-600 ease-[cubic-bezier(0.4,0,0.2,1)] [-webkit-tap-highlight-color:transparent]"
             :class="[
-              compactPlayer && (status.fullQueueOpen || mobileLyricActive)
+              compactPlayer && (status.fullQueueOpen || mobileLyricActive || mobileClassicalOpen)
                 ? 'opacity-0 pointer-events-none invisible z-0 scale-95'
                 : 'opacity-100 pointer-events-auto visible z-10 scale-100',
               compactPlayer ? 'px-4' : 'px-12',
@@ -497,6 +581,28 @@ const showComments = (): void => {
               width: compactPlayer ? '100%' : `calc(100% - ${coverWidth})`,
             }"
           >
+
+            <div
+              v-if="!compactPlayer && isLocalTrack && hasLyric && lyricAreaVisible"
+              class="shrink-0 flex justify-end pb-2"
+            >
+              <div class="inline-flex items-center gap-1 rounded-full bg-cover/8 p-0.5 text-xs">
+                <button
+                  type="button"
+                  class="rounded-full bg-cover/18 px-3 py-1 font-medium text-cover"
+                  @click="selectRightPanel('lyric')"
+                >
+                  {{ t("classical.context.modeLyric") }}
+                </button>
+                <button
+                  type="button"
+                  class="rounded-full px-3 py-1 text-cover/65 transition-colors hover:text-cover"
+                  @click="selectRightPanel('classical')"
+                >
+                  {{ t("classical.context.modeClassical") }}
+                </button>
+              </div>
+            </div>
 
             <div
               v-if="lyricAreaVisible && (fullscreenCover || hasLyric)"
@@ -602,6 +708,54 @@ const showComments = (): void => {
           </div>
 
           <div
+            v-if="isLocalTrack"
+            class="absolute inset-y-0 right-0 flex flex-col px-4 py-2 md:pl-4 md:pr-20 md:py-6 transition-all duration-500 ease-[cubic-bezier(0.4,0,0.2,1)]"
+            :class="[
+              classicalPanelActive
+                ? 'opacity-100 pointer-events-auto visible z-15'
+                : 'opacity-0 pointer-events-none invisible z-0',
+            ]"
+            :style="{
+              width: compactPlayer
+                ? '100%'
+                : fullscreenCover
+                  ? '50%'
+                  : `calc(100% - ${coverWidth})`,
+            }"
+          >
+            <div
+              v-if="!compactPlayer && hasLyric && classicalPanelActive"
+              class="shrink-0 flex justify-end pb-2"
+            >
+              <div class="inline-flex items-center gap-1 rounded-full bg-cover/8 p-0.5 text-xs">
+                <button
+                  type="button"
+                  class="rounded-full px-3 py-1 text-cover/65 transition-colors hover:text-cover"
+                  @click="selectRightPanel('lyric')"
+                >
+                  {{ t("classical.context.modeLyric") }}
+                </button>
+                <button
+                  type="button"
+                  class="rounded-full bg-cover/18 px-3 py-1 font-medium text-cover"
+                  @click="selectRightPanel('classical')"
+                >
+                  {{ t("classical.context.modeClassical") }}
+                </button>
+              </div>
+            </div>
+            <div v-if="classicalPanelActive" class="min-h-0 flex-1">
+              <ClassicalContextPanel
+                :track="displayTrack"
+                :work-context="media.workContext"
+                :loading="media.workContextLoading"
+                :track-info-ready="trackInfoReady"
+                @open-track-info="openTrackInfo"
+              />
+            </div>
+          </div>
+
+          <div
             class="absolute inset-y-0 right-0 px-2 md:pl-4 md:py-6 flex items-center"
             :class="[
               status.fullQueueOpen
@@ -678,6 +832,7 @@ const showComments = (): void => {
               </template>
             </SButton>
             <SButton
+              v-if="!isLocalTrack"
               type="cover"
               variant="ghost"
               size="large"
@@ -754,6 +909,7 @@ const showComments = (): void => {
                 </template>
               </SButton>
               <SButton
+                v-if="!isLocalTrack"
                 type="cover"
                 variant="ghost"
                 size="small"

@@ -18,6 +18,7 @@ import type {
 } from "@shared/types/plugin";
 import type {
   LoadOptions,
+  PlaybackContext,
   PlaybackQueueItem,
   RepeatMode,
   ShuffleMode,
@@ -90,7 +91,9 @@ import {
   pause,
   play,
   playTrack,
+  playWork,
   prev,
+  type PlayWorkAction,
   removeQueueIndex,
   removeServerTracks,
   replaceQueue,
@@ -657,6 +660,9 @@ export const buildHeadlessRoutes = (): Hono => {
   });
 
   api.get("/now-playing", (c) => c.json(nowPlaying.lightSnapshot()));
+  api.get("/now-playing/work-context", (c) =>
+    c.json(nowPlaying.getWorkContext(getPlaybackSession())),
+  );
   api.post("/now-playing/lyric-offset/query", async (c) => {
     const body = (await c.req.json().catch(() => null)) as {
       trackId?: unknown;
@@ -947,6 +953,43 @@ export const buildHeadlessRoutes = (): Hono => {
     if (!body?.track) return c.json({ error: "track required" }, 400);
     try {
       return c.json(await playTrack(body.track, body.autoPlay !== false));
+    } catch (error) {
+      return commandError(c, error);
+    }
+  });
+  api.post("/session/play-work", async (c) => {
+    const body = (await c.req.json().catch(() => null)) as {
+      tracks?: Track[];
+      workId?: unknown;
+      workTitle?: unknown;
+      startIndex?: number;
+      action?: PlayWorkAction;
+      autoPlay?: boolean;
+      loadCurrent?: boolean;
+      context?: PlaybackContext;
+    } | null;
+    const action = body?.action;
+    if (
+      !Array.isArray(body?.tracks) ||
+      body.tracks.length === 0 ||
+      !body.tracks.every((track) => !!track && typeof track.id === "string") ||
+      (action !== "replace" && action !== "play-next" && action !== "append")
+    ) {
+      return c.json({ error: "valid tracks array and action required" }, 400);
+    }
+    try {
+      return c.json(
+        await playWork({
+          tracks: body.tracks,
+          workId: typeof body.workId === "string" ? body.workId : undefined,
+          workTitle: typeof body.workTitle === "string" ? body.workTitle : undefined,
+          startIndex: Number(body.startIndex ?? 0) || 0,
+          action,
+          autoPlay: body.autoPlay !== false,
+          loadCurrent: body.loadCurrent !== false,
+          context: body.context,
+        }),
+      );
     } catch (error) {
       return commandError(c, error);
     }

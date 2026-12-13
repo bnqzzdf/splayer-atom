@@ -51,10 +51,39 @@ export const initDatabase = (): void => {
       file_size INTEGER NOT NULL,
       file_mtime INTEGER,
       file_ctime INTEGER,
-      scanned_at INTEGER NOT NULL
+      scanned_at INTEGER NOT NULL,
+      composer TEXT,
+      work_id TEXT,
+      work_title TEXT,
+      movement_title TEXT,
+      movement_number INTEGER,
+      movement_total INTEGER,
+      conductor TEXT,
+      ensemble TEXT,
+      performers_json TEXT,
+      disc_subtitle TEXT,
+      label TEXT,
+      catalog_number TEXT,
+      recording_date TEXT,
+      genre TEXT,
+      metadata_version INTEGER NOT NULL DEFAULT 1,
+      classical_extra_json TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_tracks_title ON tracks(title);
     CREATE INDEX IF NOT EXISTS idx_tracks_album ON tracks(album);
+
+    CREATE TABLE IF NOT EXISTS album_materials (
+      id TEXT PRIMARY KEY,
+      album_id TEXT NOT NULL,
+      path TEXT NOT NULL,
+      name TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      tier TEXT NOT NULL,
+      size INTEGER NOT NULL,
+      mtime INTEGER NOT NULL,
+      UNIQUE(album_id, path)
+    );
+    CREATE INDEX IF NOT EXISTS idx_album_materials_album_id ON album_materials(album_id);
 
     CREATE TABLE IF NOT EXISTS library_likes (
       track_id TEXT PRIMARY KEY,
@@ -225,6 +254,10 @@ export const initDatabase = (): void => {
   db.exec(`
     CREATE INDEX IF NOT EXISTS idx_tracks_cue_path ON tracks(cue_path);
     CREATE INDEX IF NOT EXISTS idx_tracks_cue_audio_path ON tracks(cue_audio_path);
+    CREATE INDEX IF NOT EXISTS idx_tracks_composer ON tracks(composer);
+    CREATE INDEX IF NOT EXISTS idx_tracks_work_id ON tracks(work_id);
+    CREATE INDEX IF NOT EXISTS idx_tracks_metadata_version ON tracks(metadata_version);
+    CREATE INDEX IF NOT EXISTS idx_album_materials_album_id ON album_materials(album_id);
   `);
   libraryLog.info(`数据库已初始化: ${dbPath}`);
 };
@@ -238,8 +271,11 @@ export const closeDatabase = (): void => {
 };
 
 export {
+  CURRENT_METADATA_VERSION,
   getAllTracks,
   getTracksByPhysicalPaths,
+  hasTrackPath,
+  getKnownTrackPaths,
   getTrackCount,
   getFileRecords,
   getCoverSourcePath,
@@ -252,6 +288,12 @@ export {
   getAlbumList,
   getArtistList,
   getAlbumTracks,
+  getAlbumMaterials,
+  replaceAlbumMaterialsForAlbums,
+  getAlbumClassicalDetail,
+  getTrackClassicalMeta,
+  getLocalMetadataStatus,
+  quickSearchLocalLibrary,
   getArtistTracks,
   getTracksByIds,
   getRandomTrack,
@@ -259,4 +301,4 @@ export {
   getLibraryStats,
 } from "./queries";
 
-export type { FileRecord, UpsertTrack } from "./queries";
+export type { FileRecord, TrackClassicalExtra, UpsertTrack } from "./queries";

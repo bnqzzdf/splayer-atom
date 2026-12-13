@@ -21,6 +21,8 @@ const containerRef = ref<HTMLElement>();
 const textRef = ref<HTMLElement>();
 const isOverflowing = ref(false);
 const animDuration = ref("0s");
+const visibility = useDocumentVisibility();
+const animationPlayState = computed(() => (visibility.value === "visible" ? "running" : "paused"));
 
 let resizeObserver: ResizeObserver | null = null;
 
@@ -62,6 +64,7 @@ onUnmounted(() => {
       '--marquee-delay': `${delay}ms`,
       '--marquee-gap': `${gap}px`,
       '--marquee-mask-width': `${maskWidth}px`,
+      '--marquee-play-state': animationPlayState,
     }"
   >
     <div
@@ -85,6 +88,7 @@ onUnmounted(() => {
 <style scoped>
 .s-marquee-scrolling {
   animation: s-marquee-scroll var(--marquee-duration, 10s) linear var(--marquee-delay, 2s) infinite;
+  animation-play-state: var(--marquee-play-state, running);
 }
 @keyframes s-marquee-scroll {
   0% {
@@ -110,6 +114,14 @@ onUnmounted(() => {
   );
   animation: s-marquee-mask-fade var(--marquee-duration, 10s) linear var(--marquee-delay, 2s)
     infinite;
+  animation-play-state: var(--marquee-play-state, running);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .s-marquee-scrolling,
+  .s-marquee-mask {
+    animation: none;
+  }
 }
 
 @keyframes s-marquee-mask-fade {

@@ -185,3 +185,259 @@ test("library queries keep albums, track numbers, and CUE positions in stable or
     rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+test("v11 classical metadata, album materials, metadata status, and quick search work end-to-end", async () => {
+  const dataDir = mkdtempSync(path.join(tmpdir(), "splayer-classical-db-"));
+  const previousDataDir = process.env.ATOM_DATA_DIR;
+  process.env.ATOM_DATA_DIR = dataDir;
+
+  const database = await import("./index");
+  const { createLocalAlbumId } = await import("@main/utils/localAlbum");
+  try {
+    database.initDatabase();
+
+    const albumPath1 = "/music/Dvorak/CD1/01.flac";
+    const albumPath2 = "/music/Dvorak/CD1/02.flac";
+    const albumPath3 = "/music/Dvorak/CD2/01.flac";
+    const albumId = createLocalAlbumId("Dvořák: Symphonies", albumPath1);
+
+    database.upsertTracks([
+      {
+        id: "dv1",
+        path: albumPath1,
+        title: "I. Adagio - Allegro molto",
+        track: 1,
+        disc: 1,
+        artists: [{ name: "Rafael Kubelík" }, { name: "Berliner Philharmoniker" }],
+        album: { id: albumId, name: "Dvořák: Symphonies", artist: "Rafael Kubelík", year: 1973 },
+        duration: 540_000,
+        codec: "flac",
+        sampleRate: 96_000,
+        bitRate: 2_800_000,
+        channels: 2,
+        bitsPerSample: 24,
+        fileSize: 100,
+        mtime: 10,
+        ctime: 10,
+        composer: "Antonín Dvořák",
+        workId: "wk_dvorak_9",
+        workTitle: "Symphony No. 9 in E minor, Op. 95",
+        movementTitle: "I. Adagio - Allegro molto",
+        movementNumber: 1,
+        movementTotal: 4,
+        conductor: "Rafael Kubelík",
+        ensemble: "Berliner Philharmoniker",
+        performers: ["Rafael Kubelík (conductor)", "Berliner Philharmoniker (orchestra)"],
+        discSubtitle: "Symphony No. 9 'From the New World'",
+        label: "Deutsche Grammophon",
+        catalogNumber: "477 5082",
+        recordingDate: "1972-06-15",
+        genre: "Classical",
+        metadataVersion: database.CURRENT_METADATA_VERSION,
+        classicalExtra: {
+          composers: ["Antonín Dvořák"],
+          conductors: ["Rafael Kubelík"],
+          ensembles: ["Berliner Philharmoniker"],
+          genres: ["Classical"],
+          mbWorkId: "mb-work-95",
+        },
+      },
+      {
+        id: "dv2",
+        path: albumPath2,
+        title: "II. Largo",
+        track: 2,
+        disc: 1,
+        artists: [{ name: "Rafael Kubelík" }, { name: "Berliner Philharmoniker" }],
+        album: { id: albumId, name: "Dvořák: Symphonies", artist: "Rafael Kubelík", year: 1973 },
+        duration: 720_000,
+        codec: "flac",
+        sampleRate: 96_000,
+        bitRate: 2_800_000,
+        channels: 2,
+        bitsPerSample: 24,
+        fileSize: 120,
+        mtime: 10,
+        ctime: 10,
+        composer: "Antonín Dvořák",
+        workId: "wk_dvorak_9",
+        workTitle: "Symphony No. 9 in E minor, Op. 95",
+        movementTitle: "II. Largo",
+        movementNumber: 2,
+        movementTotal: 4,
+        conductor: "Rafael Kubelík",
+        ensemble: "Berliner Philharmoniker",
+        discSubtitle: "Symphony No. 9 'From the New World'",
+        label: "Deutsche Grammophon",
+        catalogNumber: "477 5082",
+        recordingDate: "1972-06-15",
+        genre: "Classical",
+        metadataVersion: database.CURRENT_METADATA_VERSION,
+      },
+      {
+        id: "dv3",
+        path: albumPath3,
+        title: "Symphony No. 8 in G major, Op. 88: I. Allegro con brio",
+        track: 1,
+        disc: 2,
+        artists: [{ name: "Rafael Kubelík" }],
+        album: { id: albumId, name: "Dvořák: Symphonies", artist: "Rafael Kubelík", year: 1971 },
+        duration: 600_000,
+        codec: "dsd_dsf",
+        sampleRate: 2_822_400,
+        bitRate: 5_644_800,
+        channels: 2,
+        bitsPerSample: 1,
+        fileSize: 200,
+        mtime: 10,
+        ctime: 10,
+        composer: "Antonín Dvořák",
+        discSubtitle: "Symphony No. 8",
+        label: "Deutsche Grammophon",
+        recordingDate: "1966-03-01",
+        genre: "Classical",
+        metadataVersion: 1,
+      },
+    ]);
+
+    database.replaceAlbumMaterialsForAlbums(
+      new Map([
+        [
+          albumId,
+          [
+            {
+              id: "mat-pdf",
+              albumId,
+              path: "/music/Dvorak/Booklet.pdf",
+              name: "Booklet.pdf",
+              kind: "booklet_pdf",
+              tier: "primary",
+              size: 4096,
+              mtime: 100,
+            },
+            {
+              id: "mat-log",
+              albumId,
+              path: "/music/Dvorak/CD1/rip.log",
+              name: "rip.log",
+              kind: "rip_log",
+              tier: "secondary",
+              size: 512,
+              mtime: 100,
+            },
+          ],
+        ],
+      ]),
+    );
+
+    assert.equal(database.hasTrackPath(albumPath1), true);
+    assert.equal(database.hasTrackPath("/music/missing.flac"), false);
+    assert.deepEqual(
+      [...database.getKnownTrackPaths([albumPath1, "/music/missing.flac", albumPath2])].sort(),
+      [albumPath1, albumPath2],
+    );
+
+    const status = database.getLocalMetadataStatus();
+    assert.equal(status.currentVersion, database.CURRENT_METADATA_VERSION);
+    assert.equal(status.totalTracks, 3);
+    assert.equal(status.staleTracks, 1);
+    assert.equal(status.needsRefresh, true);
+
+    const albums = database.getAlbumList();
+    assert.equal(albums.length, 1);
+    assert.equal(albums[0]!.discCount, 2);
+    assert.equal(albums[0]!.label, "Deutsche Grammophon");
+    assert.equal(albums[0]!.hasBooklet, true);
+    assert.equal(albums[0]!.composerSummary, "Antonín Dvořák");
+    assert.equal(albums[0]!.yearRange, "1966–1973");
+
+    const classical = database.getAlbumClassicalDetail(albumId);
+    assert.equal(classical.hasClassicalGrouping, true);
+    assert.equal(classical.discs.length, 2);
+    assert.equal(classical.discSubtitles[1], "Symphony No. 9 'From the New World'");
+    assert.equal(classical.discSubtitles[2], "Symphony No. 8");
+    assert.equal(classical.works.length, 1);
+    assert.deepEqual(classical.works[0]!.trackIds, ["dv1", "dv2"]);
+    assert.equal(classical.materials.length, 2);
+    assert.equal(classical.materials[0]!.tier, "primary");
+    assert.equal(classical.materials[1]!.tier, "secondary");
+    assert.ok(classical.formats.some((fmt) => fmt.includes("FLAC")));
+    assert.ok(classical.formats.some((fmt) => fmt.includes("DSD64")));
+
+    const trackMeta = database.getTrackClassicalMeta("dv1");
+    assert.equal(trackMeta?.mbWorkId, "mb-work-95");
+    assert.deepEqual(trackMeta?.performers, [
+      "Rafael Kubelík (conductor)",
+      "Berliner Philharmoniker (orchestra)",
+    ]);
+    assert.equal(trackMeta?.materials.length, 2);
+
+    assert.equal(
+      database.searchTracks("name").length,
+      0,
+      "searchTracks 不应误匹配 artists/album JSON 字段名",
+    );
+    assert.equal(database.searchTracks("dvorak").length, 3);
+    assert.equal(database.searchTracks("Op.95").length, 2);
+
+    const quick = database.quickSearchLocalLibrary("德沃夏克", 8);
+    assert.equal(quick.composers.length, 1);
+    assert.equal(quick.composers[0]!.name, "Antonín Dvořák");
+    assert.equal(quick.works.length, 1);
+    assert.equal(quick.albums.length, 1);
+    assert.equal(quick.tracks.length, 3);
+
+    database.deleteTracksByDir("/music/Dvorak");
+    assert.deepEqual(database.getAlbumMaterials(albumId), []);
+
+    const sharedAlbumA = createLocalAlbumId("Shared Dir Album A", "/music/Shared/01.flac");
+    const sharedAlbumB = createLocalAlbumId("Shared Dir Album B", "/music/Shared/02.flac");
+    const sharedPdf = "/music/Shared/Booklet.pdf";
+    database.replaceAlbumMaterialsForAlbums(
+      new Map([
+        [
+          sharedAlbumA,
+          [
+            {
+              id: "shared-mat-a",
+              albumId: sharedAlbumA,
+              path: sharedPdf,
+              name: "Booklet.pdf",
+              kind: "booklet_pdf",
+              tier: "primary",
+              size: 2048,
+              mtime: 200,
+            },
+          ],
+        ],
+        [
+          sharedAlbumB,
+          [
+            {
+              id: "shared-mat-b",
+              albumId: sharedAlbumB,
+              path: sharedPdf,
+              name: "Booklet.pdf",
+              kind: "booklet_pdf",
+              tier: "primary",
+              size: 2048,
+              mtime: 200,
+            },
+          ],
+        ],
+      ]),
+    );
+    assert.equal(database.getAlbumMaterials(sharedAlbumA).length, 1);
+    assert.equal(database.getAlbumMaterials(sharedAlbumB).length, 1);
+    assert.equal(database.getAlbumMaterials(sharedAlbumA)[0]!.path, sharedPdf);
+    assert.equal(database.getAlbumMaterials(sharedAlbumB)[0]!.path, sharedPdf);
+  } finally {
+    database.closeDatabase();
+    if (previousDataDir === undefined) {
+      delete process.env.ATOM_DATA_DIR;
+    } else {
+      process.env.ATOM_DATA_DIR = previousDataDir;
+    }
+    rmSync(dataDir, { recursive: true, force: true });
+  }
+});

@@ -1,36 +1,55 @@
 <script setup lang="ts">
 import { useDataStore } from "@/stores/data";
 import { useStatusStore } from "@/stores/status";
+import { useLibraryStore } from "@/stores/library";
 import { useCoreCapabilitiesStore } from "@/stores/coreCapabilities";
+import { libraryClient } from "@/core/libraryClient";
 import { getHotSearches, type HotSearchItem } from "@/apis/search/hot";
 import { getSearchSuggest, type SuggestData, type SuggestSimpleItem } from "@/apis/search/suggest";
 import { songsByIds as getNeteaseSongsByIds } from "@/apis/song/netease";
 import { formatCompact } from "@/utils/format";
 import { navigateToAlbum, navigateToArtist, navigateToPlaylist } from "@/utils/navigate";
 import { parseMusicLink, type LinkType } from "@/utils/link";
+import type { LocalQuickSearchResult } from "@shared/types/library";
 import type { Platform } from "@shared/types/platform";
 import type { Track, TrackSource } from "@shared/types/player";
 import * as player from "@/core/player";
 import IconLucideMusic from "~icons/lucide/music";
 import IconLucideUser from "~icons/lucide/user";
 import IconLucideDisc from "~icons/lucide/disc";
+import IconLucideDisc3 from "~icons/lucide/disc-3";
+import IconLucideFolder from "~icons/lucide/folder";
 import IconLucideListMusic from "~icons/lucide/list-music";
+import IconLucideFeather from "~icons/lucide/feather";
+import IconLucideLayers from "~icons/lucide/layers";
+import IconLucidePlay from "~icons/lucide/play";
 
 const { t, locale } = useI18n();
 const router = useRouter();
 const data = useDataStore();
 const status = useStatusStore();
+const libraryStore = useLibraryStore();
 const coreCapabilities = useCoreCapabilitiesStore();
+
+type SearchScopeTab = "local" | "online";
 
 const dialogOpen = computed({
   get: () => status.searchOpen,
   set: (value: boolean) => (status.searchOpen = value),
 });
+const searchScope = ref<SearchScopeTab>("local");
 const searchQuery = ref("");
+
+const scopeTabs = computed(() => [
+  { key: "local", label: t("classical.search.tabLocal") },
+  { key: "online", label: t("classical.search.tabOnline") },
+]);
 
 const trimmedQuery = computed(() => searchQuery.value.trim());
 
-const parsedLink = computed(() => parseMusicLink(trimmedQuery.value));
+const parsedLink = computed(() =>
+  searchScope.value === "online" ? parseMusicLink(trimmedQuery.value) : null,
+);
 
 const activePlatform = computed<Platform>(() =>
   coreCapabilities.supportsPlatform(status.searchPlatform) ? status.searchPlatform : "netease",
@@ -39,12 +58,118 @@ const activePlatform = computed<Platform>(() =>
 const hotItems = ref<HotSearchItem[]>([]);
 
 const loadHot = async (): Promise<void> => {
+  if (searchScope.value !== "online") return;
   try {
     hotItems.value = await getHotSearches(activePlatform.value);
   } catch (err) {
     console.warn("[NavSearch] hot search failed:", err);
     hotItems.value = [];
   }
+};
+
+const EMPTY_LOCAL_RESULT: LocalQuickSearchResult = {
+  composers: [],
+  works: [],
+  albums: [],
+  tracks: [],
+};
+const localResult = shallowRef<LocalQuickSearchResult>({ ...EMPTY_LOCAL_RESULT });
+const localLoading = ref(false);
+const localLoadedQuery = ref("");
+let localSearchSeq = 0;
+
+const loadLocalSuggest = useDebounceFn(async (keyword: string) => {
+  const seq = ++localSearchSeq;
+  localLoading.value = true;
+  try {
+    const res = await libraryStore.quickSearch(keyword, 6);
+    if (seq !== localSearchSeq) return;
+    localResult.value = res.success && res.data ? res.data : { ...EMPTY_LOCAL_RESULT };
+    localLoadedQuery.value = keyword;
+  } catch (err) {
+    if (seq !== localSearchSeq) return;
+    console.warn("[NavSearch] local quick search failed:", err);
+    localResult.value = { ...EMPTY_LOCAL_RESULT };
+    localLoadedQuery.value = keyword;
+  } finally {
+    if (seq === localSearchSeq) localLoading.value = false;
+  }
+}, 200);
+
+const hasLocalHits = computed(() => {
+  const r = localResult.value;
+  return (
+    r.composers.length > 0 || r.works.length > 0 || r.albums.length > 0 || r.tracks.length > 0
+  );
+});
+
+const localQuickNav = computed(() => [
+  { key: "/albums/local", label: t("album.label"), icon: IconLucideDisc3 },
+  { key: "/artists/local", label: t("artist.label"), icon: IconLucideUser },
+  { key: "/songs", label: t("nav.songs"), icon: IconLucideMusic },
+  { key: "/folders", label: t("folder.label"), icon: IconLucideFolder },
+]);
+
+const openLocalRoute = (path: string): void => {
+  dialogOpen.value = false;
+  void router.push(path);
+};
+
+const pickLocalComposer = (name: string): void => {
+  data.addSearchHistory(name);
+  void router.push({ name: "search", query: { q: name } });
+  dialogOpen.value = false;
+};
+
+const openLocalWorkAlbum = (work: LocalQuickSearchResult["works"][number]): void => {
+  if (trimmedQuery.value) data.addSearchHistory(trimmedQuery.value);
+  dialogOpen.value = false;
+  navigateToAlbum(work.albumName, { source: "local", albumId: work.albumId });
+};
+
+const playLocalWork = async (work: LocalQuickSearchResult["works"][number]): Promise<void> => {
+  if (trimmedQuery.value) data.addSearchHistory(trimmedQuery.value);
+  dialogOpen.value = false;
+  const res = await libraryClient.getTracksByIds(work.trackIds);
+  if (!res.success || !res.data?.length) return;
+  const byId = new Map(res.data.map((track) => [track.id, track]));
+  const ordered = work.trackIds
+    .map((trackId) => byId.get(trackId))
+    .filter((track): track is Track => track !== undefined);
+  if (!ordered.length) return;
+  await player.playWork(ordered, {
+    workId: work.id,
+    workTitle: work.title,
+    startIndex: 0,
+    action: "replace",
+    autoPlay: true,
+    context: {
+      provider: "local",
+      originId: work.id,
+      originType: "work",
+      originName: work.composer ? `${work.composer} · ${work.title}` : work.title,
+    },
+  });
+};
+
+const pickLocalAlbum = (album: LocalQuickSearchResult["albums"][number]): void => {
+  if (trimmedQuery.value) data.addSearchHistory(trimmedQuery.value);
+  dialogOpen.value = false;
+  navigateToAlbum(album.name, { source: "local", albumId: album.id });
+};
+
+const pickLocalTrack = async (track: Track): Promise<void> => {
+  if (trimmedQuery.value) data.addSearchHistory(trimmedQuery.value);
+  dialogOpen.value = false;
+  try {
+    await player.playNow(track);
+  } catch (err) {
+    console.warn("[NavSearch] play local track failed:", err);
+  }
+};
+
+const onScopeChange = (value: string): void => {
+  searchScope.value = value === "online" ? "online" : "local";
 };
 
 const EMPTY_SUGGEST: SuggestData = {
@@ -204,6 +329,44 @@ const activeIndex = ref(-1);
 
 const keyboardItems = computed(() => {
   const items: Array<{ id: string; action: () => void }> = [];
+  if (searchScope.value === "local") {
+    if (trimmedQuery.value) {
+      items.push({ id: "quick", action: onSubmit });
+      for (const composer of localResult.value.composers) {
+        items.push({
+          id: `local-composer-${composer.name}`,
+          action: () => pickLocalComposer(composer.name),
+        });
+      }
+      for (const work of localResult.value.works) {
+        items.push({
+          id: `local-work-${work.id}`,
+          action: () => openLocalWorkAlbum(work),
+        });
+      }
+      for (const album of localResult.value.albums) {
+        items.push({
+          id: `local-album-${album.id}`,
+          action: () => pickLocalAlbum(album),
+        });
+      }
+      for (const track of localResult.value.tracks) {
+        items.push({
+          id: `local-track-${track.id}`,
+          action: () => void pickLocalTrack(track),
+        });
+      }
+    } else {
+      for (const word of data.searchHistory) {
+        items.push({ id: `history-${word}`, action: () => onPickKeyword(word) });
+      }
+      for (const nav of localQuickNav.value) {
+        items.push({ id: `local-nav-${nav.key}`, action: () => openLocalRoute(nav.key) });
+      }
+    }
+    return items;
+  }
+
   if (trimmedQuery.value) {
     if (parsedLink.value) {
       items.push({ id: "parsed-link", action: onPickLink });
@@ -280,13 +443,37 @@ const onMouseMove = () => {
 
 watch(trimmedQuery, (kw, prev) => {
   suggest.value = { ...EMPTY_SUGGEST };
+  localResult.value = { ...EMPTY_LOCAL_RESULT };
+  localLoadedQuery.value = "";
+  localSearchSeq++;
   if (kw) {
     if (!prev) bodyHeight.value = 0;
-    loadSuggest(kw);
+    if (searchScope.value === "local") loadLocalSuggest(kw);
+    else loadSuggest(kw);
+  } else {
+    localLoading.value = false;
+  }
+});
+
+watch(searchScope, (scope) => {
+  activeIndex.value = -1;
+  if (!dialogOpen.value) return;
+  if (scope === "local") {
+    localResult.value = { ...EMPTY_LOCAL_RESULT };
+    localLoadedQuery.value = "";
+    if (trimmedQuery.value) loadLocalSuggest(trimmedQuery.value);
+  } else {
+    suggest.value = { ...EMPTY_SUGGEST };
+    if (trimmedQuery.value) {
+      loadSuggest(trimmedQuery.value);
+    } else if (hotItems.value.length === 0) {
+      void loadHot();
+    }
   }
 });
 
 watch(activePlatform, () => {
+  if (searchScope.value !== "online") return;
   if (trimmedQuery.value) {
     suggest.value = { ...EMPTY_SUGGEST };
     loadSuggest(trimmedQuery.value);
@@ -299,10 +486,14 @@ watch(activePlatform, () => {
 watch(dialogOpen, (open) => {
   if (open) {
     searchQuery.value = "";
-    loadHot();
+    localResult.value = { ...EMPTY_LOCAL_RESULT };
+    localLoadedQuery.value = "";
+    if (searchScope.value === "online") void loadHot();
   } else {
     bodyHeight.value = null;
     activeIndex.value = -1;
+    localSearchSeq++;
+    localLoading.value = false;
   }
 });
 </script>
@@ -333,11 +524,24 @@ watch(dialogOpen, (open) => {
     top="10vh"
   >
     <div class="flex flex-col">
-
-      <div class="px-4 pt-4 pb-3">
+      <div class="flex flex-col gap-2.5 px-4 pt-4 pb-3">
+        <div class="w-52">
+          <STabs
+            :model-value="searchScope"
+            :tabs="scopeTabs"
+            type="segment"
+            size="small"
+            round
+            @update:model-value="onScopeChange"
+          />
+        </div>
         <NavSearchInput
           v-model="searchQuery"
-          :placeholder="t('nav.searchPlaceholder')"
+          :placeholder="
+            searchScope === 'local'
+              ? t('classical.search.localPlaceholder')
+              : t('nav.searchPlaceholder')
+          "
           @keydown="onKeydown"
         />
       </div>
@@ -347,7 +551,229 @@ watch(dialogOpen, (open) => {
           class="max-h-[65vh] overflow-y-auto px-4 pb-4 flex flex-col gap-4"
           @mousemove="onMouseMove"
         >
-          <template v-if="trimmedQuery">
+          <template v-if="searchScope === 'local'">
+            <template v-if="trimmedQuery">
+              <div class="flex flex-col gap-1.5">
+                <div class="px-2 flex items-center gap-1.5 text-sm font-medium text-primary">
+                  <IconLucideZap class="size-4" />
+                  <span>{{ t("nav.searchSection.quick") }}</span>
+                </div>
+                <div
+                  class="min-w-0 flex items-center gap-2.5 px-2 py-1.5 rounded-lg cursor-pointer hover:bg-on-surface/5 transition-colors duration-200"
+                  :class="{ 'bg-on-surface/5': isActive('quick') }"
+                  data-search-id="quick"
+                  @click="onSubmit"
+                >
+                  <span class="flex-1 truncate text-sm text-on-surface">
+                    {{ t("nav.searchGoto", { keyword: trimmedQuery }) }}
+                  </span>
+                  <IconLucideArrowRight class="size-4 shrink-0 text-on-surface-variant" />
+                </div>
+              </div>
+
+              <div v-if="localResult.composers.length > 0" class="flex flex-col gap-1.5">
+                <div class="px-2 flex items-center gap-1.5 text-sm font-medium text-primary">
+                  <IconLucideFeather class="size-4" />
+                  <span>{{ t("classical.search.composers") }}</span>
+                </div>
+                <div
+                  v-for="composer in localResult.composers"
+                  :key="composer.name"
+                  class="min-w-0 flex items-center gap-2.5 px-2 py-1.5 rounded-lg cursor-pointer hover:bg-on-surface/5 transition-colors duration-200"
+                  :class="{ 'bg-on-surface/5': isActive(`local-composer-${composer.name}`) }"
+                  :data-search-id="`local-composer-${composer.name}`"
+                  @click="pickLocalComposer(composer.name)"
+                >
+                  <div class="flex-1 min-w-0 flex flex-col leading-tight">
+                    <span class="truncate text-sm text-on-surface">{{ composer.name }}</span>
+                    <span class="truncate text-xs text-on-surface-variant">
+                      {{
+                        t("classical.search.composerMeta", {
+                          albums: composer.albumCount,
+                          tracks: composer.trackCount,
+                        })
+                      }}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div v-if="localResult.works.length > 0" class="flex flex-col gap-1.5">
+                <div class="px-2 flex items-center gap-1.5 text-sm font-medium text-primary">
+                  <IconLucideLayers class="size-4" />
+                  <span>{{ t("classical.search.works") }}</span>
+                </div>
+                <div
+                  v-for="work in localResult.works"
+                  :key="work.id"
+                  class="group min-w-0 flex items-center gap-2.5 px-2 py-1.5 rounded-lg cursor-pointer hover:bg-on-surface/5 transition-colors duration-200"
+                  :class="{ 'bg-on-surface/5': isActive(`local-work-${work.id}`) }"
+                  :data-search-id="`local-work-${work.id}`"
+                  @click="openLocalWorkAlbum(work)"
+                >
+                  <div class="flex-1 min-w-0 flex flex-col leading-tight">
+                    <span class="line-clamp-2 break-words text-sm text-on-surface">
+                      <template v-if="work.composer">{{ work.composer }} · </template>
+                      {{ work.title }}
+                    </span>
+                    <span class="truncate text-xs text-on-surface-variant">
+                      <template v-if="work.catalogNumber">{{ work.catalogNumber }} · </template>
+                      {{ work.albumName }} ·
+                      {{ t("classical.movementsCount", { count: work.trackCount }) }}
+                    </span>
+                  </div>
+                  <SButton
+                    variant="ghost"
+                    circle
+                    size="small"
+                    class="shrink-0"
+                    :title="t('classical.playWork')"
+                    @click.stop="playLocalWork(work)"
+                  >
+                    <template #icon><IconLucidePlay class="size-3.5" /></template>
+                  </SButton>
+                </div>
+              </div>
+
+              <div v-if="localResult.albums.length > 0" class="flex flex-col gap-1.5">
+                <div class="px-2 flex items-center gap-1.5 text-sm font-medium text-primary">
+                  <IconLucideDisc class="size-4" />
+                  <span>{{ t("classical.search.albums") }}</span>
+                </div>
+                <div
+                  v-for="album in localResult.albums"
+                  :key="album.id"
+                  class="min-w-0 flex items-center gap-2.5 px-2 py-1.5 rounded-lg cursor-pointer hover:bg-on-surface/5 transition-colors duration-200"
+                  :class="{ 'bg-on-surface/5': isActive(`local-album-${album.id}`) }"
+                  :data-search-id="`local-album-${album.id}`"
+                  @click="pickLocalAlbum(album)"
+                >
+                  <SImg
+                    v-if="album.cover"
+                    :src="album.cover"
+                    :alt="album.name"
+                    class="size-9 shrink-0 rounded-md"
+                  />
+                  <div class="flex-1 min-w-0 flex flex-col leading-tight">
+                    <span class="truncate text-sm text-on-surface">{{ album.name }}</span>
+                    <span class="truncate text-xs text-on-surface-variant">
+                      {{
+                        [album.artist, album.yearRange ?? (album.year ? String(album.year) : "")]
+                          .filter(Boolean)
+                          .join(" · ")
+                      }}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div v-if="localResult.tracks.length > 0" class="flex flex-col gap-1.5">
+                <div class="px-2 flex items-center gap-1.5 text-sm font-medium text-primary">
+                  <IconLucideMusic class="size-4" />
+                  <span>{{ t("classical.search.tracks") }}</span>
+                </div>
+                <div
+                  v-for="track in localResult.tracks"
+                  :key="track.id"
+                  class="min-w-0 flex items-center gap-2.5 px-2 py-1.5 rounded-lg cursor-pointer hover:bg-on-surface/5 transition-colors duration-200"
+                  :class="{ 'bg-on-surface/5': isActive(`local-track-${track.id}`) }"
+                  :data-search-id="`local-track-${track.id}`"
+                  @click="pickLocalTrack(track)"
+                >
+                  <div class="flex-1 min-w-0 flex flex-col leading-tight">
+                    <span class="line-clamp-2 break-words text-sm text-on-surface">
+                      {{ track.title }}
+                    </span>
+                    <span class="truncate text-xs text-on-surface-variant">
+                      {{
+                        [
+                          track.composer,
+                          track.artists.map((artist) => artist.name).join(" / "),
+                          track.album?.name,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")
+                      }}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div
+                v-if="localLoading && !hasLocalHits"
+                class="py-6 flex items-center justify-center gap-2 text-xs text-on-surface-variant/60"
+              >
+                <SLoading class="size-4" />
+                <span>{{ t("common.loading") }}</span>
+              </div>
+              <div
+                v-else-if="localLoadedQuery === trimmedQuery && !hasLocalHits"
+                class="py-6 text-center text-xs text-on-surface-variant/55"
+              >
+                {{ t("classical.search.localNoMatches") }}
+              </div>
+            </template>
+
+            <template v-else>
+              <div v-if="data.searchHistory.length > 0" class="flex flex-col gap-2">
+                <div class="px-2 flex items-center justify-between">
+                  <div class="flex items-center gap-1.5 text-sm font-medium text-primary">
+                    <IconLucideHistory class="size-4" />
+                    <span>{{ t("nav.searchSection.history") }}</span>
+                  </div>
+                  <SButton variant="ghost" size="tiny" circle @click="onClearHistory">
+                    <template #icon><IconLucideTrash2 /></template>
+                  </SButton>
+                </div>
+                <div class="flex flex-wrap gap-1.5">
+                  <STag
+                    v-for="word in data.searchHistory"
+                    :key="word"
+                    type="default"
+                    round
+                    closable
+                    class="max-w-50 cursor-pointer hover:bg-on-surface/20 transition-colors duration-200"
+                    :class="{ 'bg-on-surface/20': isActive(`history-${word}`) }"
+                    :data-search-id="`history-${word}`"
+                    @click="onPickKeyword(word)"
+                    @close="onRemoveHistory(word)"
+                  >
+                    <span class="truncate">{{ word }}</span>
+                  </STag>
+                </div>
+              </div>
+
+              <div class="flex flex-col gap-2">
+                <div class="px-2 flex items-center gap-1.5 text-sm font-medium text-primary">
+                  <IconLucideDisc3 class="size-4" />
+                  <span>{{ t("classical.search.quickNav") }}</span>
+                </div>
+                <div class="grid grid-cols-2 gap-1.5">
+                  <button
+                    v-for="nav in localQuickNav"
+                    :key="nav.key"
+                    type="button"
+                    class="flex items-center gap-2 rounded-lg border border-solid border-on-surface/10 px-3 py-2 text-left text-sm text-on-surface transition-colors hover:bg-on-surface/6"
+                    :class="{ 'bg-on-surface/6': isActive(`local-nav-${nav.key}`) }"
+                    :data-search-id="`local-nav-${nav.key}`"
+                    @click="openLocalRoute(nav.key)"
+                  >
+                    <component :is="nav.icon" class="size-4 shrink-0 text-primary" />
+                    <span class="truncate">{{ nav.label }}</span>
+                  </button>
+                </div>
+              </div>
+
+              <div
+                v-if="data.searchHistory.length === 0"
+                class="py-4 text-center text-xs text-on-surface-variant/45"
+              >
+                {{ t("classical.search.localEmpty") }}
+              </div>
+            </template>
+          </template>
+
+          <template v-else-if="trimmedQuery">
 
             <div class="flex flex-col gap-1.5">
               <div class="px-2 flex items-center gap-1.5 text-sm font-medium text-primary">

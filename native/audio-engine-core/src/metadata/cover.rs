@@ -60,6 +60,20 @@ pub(crate) fn is_directory_cover_thumbnail(path: &Path) -> bool {
         .is_some_and(|name| name.starts_with(DIRECTORY_THUMB_PREFIX))
 }
 
+pub(crate) fn save_cover_bytes_thumbnail(
+    data: &[u8],
+    source: &str,
+    cache_dir: &str,
+) -> Option<String> {
+    let thumb_file = cover_thumb_path(source, cache_dir);
+    if thumb_file.exists() {
+        return Some(thumb_file.to_string_lossy().into_owned());
+    }
+    fs::create_dir_all(cache_dir).ok()?;
+    generate_cover_thumbnail_atomic(data, &thumb_file).ok()?;
+    Some(thumb_file.to_string_lossy().into_owned())
+}
+
 pub(crate) fn extract_cover_thumbnail_with_fallback(
     reader: &AudioReader,
     source: &str,

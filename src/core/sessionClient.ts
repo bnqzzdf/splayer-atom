@@ -1,5 +1,21 @@
-import type { IpcResponse, PlaybackSessionSnapshot, PlayerApi } from "@shared/types/player";
+import type {
+  IpcResponse,
+  PlaybackContext,
+  PlaybackSessionSnapshot,
+  PlayerApi,
+  Track,
+} from "@shared/types/player";
 import { coreResult } from "./controlClient";
+
+export interface PlayWorkPayload {
+  tracks: Track[];
+  workId?: string;
+  workTitle?: string;
+  startIndex?: number;
+  action: "replace" | "play-next" | "append";
+  autoPlay?: boolean;
+  context?: PlaybackContext;
+}
 
 type SessionApi = Pick<
   PlayerApi,
@@ -24,7 +40,9 @@ type SessionApi = Pick<
   | "dislikePersonalFm"
   | "setSessionAutoClose"
   | "cancelSessionAutoClose"
->;
+> & {
+  playWork: (payload: PlayWorkPayload) => Promise<IpcResponse<PlaybackSessionSnapshot>>;
+};
 
 const json = (body: unknown): RequestInit => ({ method: "POST", body: JSON.stringify(body) });
 const patch = (body: unknown): RequestInit => ({ method: "PATCH", body: JSON.stringify(body) });
@@ -94,4 +112,5 @@ export const sessionClient: SessionApi = {
     coreResult<PlaybackSessionSnapshot>("/session/auto-close", json({ durationMin, waitSongEnd })),
   cancelSessionAutoClose: () =>
     coreResult<PlaybackSessionSnapshot>("/session/auto-close", { method: "DELETE" }),
+  playWork: (payload) => coreResult<PlaybackSessionSnapshot>("/session/play-work", json(payload)),
 };

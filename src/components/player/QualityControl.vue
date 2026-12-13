@@ -6,6 +6,7 @@ import { useSettingsStore } from "@/stores/settings";
 import { getQualityLabel } from "@/utils/quality";
 import * as player from "@/core/player";
 import { isPlatform } from "@shared/types/platform";
+import SignalPathPopover from "./SignalPathPopover.vue";
 
 withDefaults(defineProps<{ cover?: boolean }>(), { cover: false });
 
@@ -75,21 +76,5 @@ const onQualityChange = (value: string | number | boolean): void => {
       </span>
     </template>
   </SPopselect>
-  <STooltip
-    v-else-if="media.track"
-    :content="t('settings.songLevel.unsupportedHint')"
-    :side-offset="16"
-    side="top"
-  >
-    <span
-      :class="[
-        chipBase,
-        cover
-          ? 'border-cover/25 text-cover/55'
-          : 'border-on-surface-variant/25 text-on-surface-variant/80',
-      ]"
-    >
-      {{ qualityLabel }}
-    </span>
-  </STooltip>
+  <SignalPathPopover v-else-if="media.track" :cover="cover" compact />
 </template>
