@@ -22,6 +22,7 @@ import IconLucideFolder from "~icons/lucide/folder";
 import IconLucideListMusic from "~icons/lucide/list-music";
 import IconLucideFeather from "~icons/lucide/feather";
 import IconLucideLayers from "~icons/lucide/layers";
+import IconLucidePackage from "~icons/lucide/package";
 import IconLucidePlay from "~icons/lucide/play";
 import IconLucideUsers from "~icons/lucide/users";
 
@@ -108,6 +109,7 @@ const localQuickNav = computed(() => [
   { key: "/composers", label: t("classical.nav.composers"), icon: IconLucideFeather },
   { key: "/works", label: t("classical.nav.works"), icon: IconLucideLayers },
   { key: "/performers", label: t("classical.nav.performers"), icon: IconLucideUsers },
+  { key: "/box-sets", label: t("classical.nav.boxSets"), icon: IconLucidePackage },
   { key: "/albums/local", label: t("album.label"), icon: IconLucideDisc3 },
   { key: "/songs", label: t("nav.songs"), icon: IconLucideMusic },
   { key: "/folders", label: t("folder.label"), icon: IconLucideFolder },

@@ -11,16 +11,22 @@ import type {
 import { getEngine } from "./engine";
 import {
   CURRENT_METADATA_VERSION,
+  SIDECAR_FILENAME,
   getDb,
   getAllTracks,
   getAlbumMaterials,
+  getBoxSets,
   getTracksByPhysicalPaths,
+  matchSidecarEntriesToTracks,
+  parseAtomSidecarJson,
   upsertTracks,
   deleteTracksByPaths,
   getFileRecords,
   getCueTracksByDirs,
   rebuildClassicalIndexes,
   replaceAlbumMaterialsForAlbums,
+  replaceSidecarMetadataForTracks,
+  setLastScanIoErrors,
   type TrackClassicalExtra,
   type UpsertTrack,
 } from "@main/database";
@@ -90,11 +96,57 @@ let currentScanProgress: ScanProgress = { phase: "done", total: 0, scanned: 0 };
 let scanGeneration = 0;
 let pendingSacdSyncs: Promise<number>[] = [];
 let scanChanged = false;
+let scanIoErrorCount = 0;
+let scanIoErrorSamples: string[] = [];
+
+const MAX_IO_ERROR_SAMPLES = 10;
+
+export const isIoReadError = (error: unknown): boolean => {
+  if (!error) return false;
+  if (typeof error === "object") {
+    const err = error as { code?: unknown; errno?: unknown; message?: unknown };
+    if (err.code === "EIO" || err.errno === -5) return true;
+    if (typeof err.message === "string" && /\bEIO\b|input\/output error|i\/o error/i.test(err.message)) {
+      return true;
+    }
+  }
+  if (typeof error === "string" && /\bEIO\b|input\/output error|i\/o error/i.test(error)) {
+    return true;
+  }
+  return false;
+};
+
+export const recordScanIoError = (filePath: string, error?: unknown): boolean => {
+  if (error !== undefined && !isIoReadError(error)) return false;
+  scanIoErrorCount++;
+  const clean = filePath.trim();
+  if (clean && scanIoErrorSamples.length < MAX_IO_ERROR_SAMPLES && !scanIoErrorSamples.includes(clean)) {
+    scanIoErrorSamples.push(clean);
+  }
+  setLastScanIoErrors(scanIoErrorCount, scanIoErrorSamples);
+  return true;
+};
+
+export const resetScanIoErrorsForTest = (): void => {
+  scanIoErrorCount = 0;
+  scanIoErrorSamples = [];
+  setLastScanIoErrors(0, []);
+};
+
+const withIoTelemetry = (progress: ScanProgress): ScanProgress =>
+  scanIoErrorCount > 0
+    ? {
+        ...progress,
+        ioErrorCount: scanIoErrorCount,
+        ioErrorSamples: [...scanIoErrorSamples],
+      }
+    : progress;
 
 const isSacdAggregate = (track: JsScannedTrack): boolean =>
   /\.iso$/i.test(track.path) && /^sacd_/i.test(track.codec);
 
-const publishScanProgress = (progress: ScanProgress): void => {
+const publishScanProgress = (input: ScanProgress): void => {
+  const progress = withIoTelemetry(input);
   currentScanProgress = progress;
   publishCoreControlEvent({ type: "libraryScanProgress", data: progress });
 };
@@ -256,6 +308,7 @@ const syncSacdTracks = async (aggregate: JsScannedTrack, generation: number): Pr
     if (stalePaths.length > 0) deleteTracksByPaths(stalePaths);
     return normalized.length;
   } catch (error) {
+    recordScanIoError(isoPath, error);
     libraryLog.warn(`解析 SACD 失败 [${isoPath}]:`, error);
     return 0;
   }
@@ -465,6 +518,7 @@ const syncCueTracks = async (
         });
       }
     } catch (error) {
+      recordScanIoError(cuePath, error);
       libraryLog.warn(`解析 CUE 失败 [${cuePath}]:`, error);
       const existing = existingByCue.get(pathKey(cuePath));
       if (existing) {
@@ -524,7 +578,8 @@ const collectMaterialsInDir = async (
   let entries;
   try {
     entries = await fs.readdir(dir, { withFileTypes: true });
-  } catch {
+  } catch (error) {
+    recordScanIoError(dir, error);
     return;
   }
   for (const entry of entries) {
@@ -552,7 +607,8 @@ const collectMaterialsInDir = async (
         size: stat.size,
         mtime: stat.mtimeMs,
       });
-    } catch {
+    } catch (error) {
+      recordScanIoError(fullPath, error);
       continue;
     }
   }
@@ -674,6 +730,182 @@ const syncAlbumMaterials = async (
   return true;
 };
 
+const readSidecarFileSafe = async (
+  filePath: string,
+): Promise<{
+  sidecar: NonNullable<ReturnType<typeof parseAtomSidecarJson>>;
+  mtime: number;
+} | null> => {
+  try {
+    const stat = await fs.stat(filePath);
+    if (!stat.isFile()) return null;
+    const raw = await fs.readFile(filePath, "utf8");
+    const parsed = parseAtomSidecarJson(JSON.parse(raw) as unknown);
+    if (!parsed) return null;
+    return { sidecar: parsed, mtime: stat.mtimeMs };
+  } catch (error) {
+    recordScanIoError(filePath, error);
+    return null;
+  }
+};
+
+export const syncSidecarMetadataForDirs = async (
+  dirs: string[],
+  unavailableDirs: string[] = [],
+  generation = scanGeneration,
+): Promise<boolean> => {
+  const allTracks = getAllTracks();
+  const scopedTracks = allTracks.filter((track) => {
+    const source = track.cuePath ?? track.cueAudioPath ?? track.path;
+    if (!source) return false;
+    const physical = sacdIsoPathFromVirtual(source) ?? source;
+    if (!pathInScanDirs(physical, dirs)) return false;
+    if (unavailableDirs.some((dir) => pathInScanDirs(physical, [dir]))) return false;
+    return true;
+  });
+  if (scopedTracks.length === 0) return false;
+
+  const byAlbumRoot = new Map<string, typeof scopedTracks>();
+  for (const track of scopedTracks) {
+    const source = track.cuePath ?? track.cueAudioPath ?? track.path!;
+    const physical = sacdIsoPathFromVirtual(source) ?? source;
+    const root = localAlbumRoot(physical);
+    const list = byAlbumRoot.get(root) ?? [];
+    list.push(track);
+    byAlbumRoot.set(root, list);
+  }
+
+  const fileCache = new Map<
+    string,
+    Awaited<ReturnType<typeof readSidecarFileSafe>>
+  >();
+  const loadSidecar = async (dir: string) => {
+    const filePath = path.join(dir, SIDECAR_FILENAME);
+    const key = pathKey(filePath);
+    if (fileCache.has(key)) return { filePath, loaded: fileCache.get(key)! };
+    const loaded = await readSidecarFileSafe(filePath);
+    fileCache.set(key, loaded);
+    return { filePath, loaded };
+  };
+
+  const resolvedByTrack = new Map<
+    string,
+    {
+      trackId: string;
+      sourcePath: string;
+      sourceMtime: number;
+      patch: ReturnType<typeof matchSidecarEntriesToTracks>["matched"][number]["patch"];
+    }
+  >();
+
+  for (const [albumRoot, albumTracks] of byAlbumRoot) {
+    if (generation !== scanGeneration) return false;
+
+    const candidateDirs: string[] = [];
+    const parentDir = path.dirname(albumRoot);
+    const parentIsScanRoot = dirs.some((d) => pathKey(d) === pathKey(parentDir));
+    if (parentDir && parentDir !== albumRoot && !parentIsScanRoot && pathInScanDirs(parentDir, dirs)) {
+      candidateDirs.push(parentDir);
+    }
+    candidateDirs.push(albumRoot);
+    const discSubdirs = new Set<string>();
+    for (const track of albumTracks) {
+      const source = track.cuePath ?? track.cueAudioPath ?? track.path!;
+      const physical = sacdIsoPathFromVirtual(source) ?? source;
+      const directDir = path.dirname(physical);
+      if (pathKey(directDir) !== pathKey(albumRoot) && pathInScanDirs(directDir, dirs)) {
+        discSubdirs.add(directDir);
+      }
+    }
+    for (const sub of discSubdirs) candidateDirs.push(sub);
+
+    // 按由浅到深（盒装根目录 -> 专辑根目录 -> 分碟目录）合并只读 sidecar，后者覆盖前者
+    for (const dir of candidateDirs) {
+      const { filePath, loaded } = await loadSidecar(dir);
+      if (!loaded) continue;
+      const { matched } = matchSidecarEntriesToTracks(loaded.sidecar, albumTracks);
+      for (const { track, patch } of matched) {
+        const prev = resolvedByTrack.get(track.id);
+        resolvedByTrack.set(track.id, {
+          trackId: track.id,
+          sourcePath: filePath,
+          sourceMtime: loaded.mtime,
+          patch: prev ? { ...prev.patch, ...patch } : patch,
+        });
+      }
+    }
+  }
+
+  if (generation !== scanGeneration) return false;
+  return replaceSidecarMetadataForTracks(
+    [...resolvedByTrack.values()],
+    scopedTracks.map((t) => t.id),
+  );
+};
+
+const syncBoxSetRootMaterials = async (
+  dirs: string[],
+  unavailableDirs: string[],
+  generation: number,
+): Promise<boolean> => {
+  const realRoots: string[] = [];
+  for (const dir of dirs) {
+    try {
+      realRoots.push(await fs.realpath(dir));
+    } catch {
+      continue;
+    }
+  }
+  if (realRoots.length === 0) return false;
+
+  const boxSets = getBoxSets();
+  if (boxSets.length === 0) return false;
+
+  const updates = new Map<string, AlbumMaterialItem[]>();
+  const bookletBoxIds = new Set<string>();
+  for (const box of boxSets) {
+    if (generation !== scanGeneration) return false;
+    if (!box.rootDir) continue;
+    if (!pathInScanDirs(box.rootDir, dirs)) continue;
+    if (unavailableDirs.some((dir) => pathInScanDirs(box.rootDir, [dir]))) continue;
+
+    const found = new Map<string, AlbumMaterialItem>();
+    const dirsToScan = new Set<string>([box.rootDir]);
+    try {
+      const entries = await fs.readdir(box.rootDir, { withFileTypes: true });
+      for (const entry of entries) {
+        if (entry.isDirectory() && MATERIAL_SUBDIRS.has(entry.name.trim().toLowerCase())) {
+          dirsToScan.add(path.resolve(box.rootDir, entry.name));
+        }
+      }
+    } catch (error) {
+      recordScanIoError(box.rootDir, error);
+      continue;
+    }
+    for (const dir of dirsToScan) {
+      await collectMaterialsInDir(dir, box.id, realRoots, found);
+    }
+    const discovered = [...found.values()];
+    if (discovered.some((item) => item.kind === "booklet_pdf")) {
+      bookletBoxIds.add(box.id);
+    }
+    const existing = getAlbumMaterials(box.id);
+    if (!materialsEqual(existing, discovered)) {
+      updates.set(box.id, discovered);
+    }
+  }
+
+  if (updates.size > 0 && generation === scanGeneration) {
+    replaceAlbumMaterialsForAlbums(updates);
+    if (bookletBoxIds.size > 0) {
+      const markBooklet = getDb().prepare("UPDATE box_sets SET has_booklet = 1 WHERE id = ?");
+      for (const boxId of bookletBoxIds) markBooklet.run(boxId);
+    }
+    return true;
+  }
+  return false;
+};
+
 const finishScan = async (
   dirs: string[],
   event: JsScanEvent,
@@ -698,6 +930,13 @@ const finishScan = async (
     generation,
   );
   if (generation !== scanGeneration) return;
+  const sidecarChanged = await syncSidecarMetadataForDirs(
+    dirs,
+    event.unavailableDirs ?? [],
+    generation,
+  );
+  if (generation !== scanGeneration) return;
+  if (sidecarChanged) scanChanged = true;
   const materialsChanged = await syncAlbumMaterials(
     dirs,
     event.unavailableDirs ?? [],
@@ -710,6 +949,15 @@ const finishScan = async (
   if (scanChanged || !incremental) {
     rebuildClassicalIndexes();
   }
+  const boxMaterialsChanged = await syncBoxSetRootMaterials(
+    dirs,
+    event.unavailableDirs ?? [],
+    generation,
+  );
+  if (generation !== scanGeneration) return;
+  if (boxMaterialsChanged) scanChanged = true;
+
+  setLastScanIoErrors(scanIoErrorCount, scanIoErrorSamples);
   scanning = false;
   const changed = scanChanged;
   if (scanChanged) publishLibraryRevision();
@@ -723,7 +971,7 @@ const finishScan = async (
     changed,
   });
   libraryLog.info(
-    `扫描完成: ${event.scanned}/${event.total} 个文件，CUE 分轨 ${cueCount} 首，SACD 分轨 ${sacdCount} 首`,
+    `扫描完成: ${event.scanned}/${event.total} 个文件，CUE 分轨 ${cueCount} 首，SACD 分轨 ${sacdCount} 首${scanIoErrorCount > 0 ? `，I/O 读取错误 ${scanIoErrorCount} 次` : ""}`,
   );
 };
 
@@ -745,6 +993,9 @@ export const startScan = (dirs: string[], incremental = true): boolean => {
   const normalizedDirs = [...new Set(dirs.map((dir) => path.resolve(dir)))];
   scanning = true;
   scanChanged = false;
+  scanIoErrorCount = 0;
+  scanIoErrorSamples = [];
+  setLastScanIoErrors(0, []);
   const generation = ++scanGeneration;
   pendingSacdSyncs = [];
   publishScanProgress({
@@ -764,6 +1015,10 @@ export const startScan = (dirs: string[], incremental = true): boolean => {
     switch (event.eventType) {
       case "progress": {
         probingAt ??= performance.now();
+        const eventError = (event as { error?: unknown }).error;
+        if (eventError && event.current) {
+          recordScanIoError(event.current, eventError);
+        }
         if (event.tracks && event.tracks.length > 0) {
           const ordinary = event.tracks.filter((track) => !isSacdAggregate(track));
           if (ordinary.length > 0) {

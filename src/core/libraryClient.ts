@@ -2,8 +2,14 @@ import type {
   AlbumClassicalDetail,
   AlbumSummary,
   ArtistSummary,
+  AtomSidecarMetadata,
   BatchMetadataEditRequest,
   BatchMetadataEditResult,
+  BoxSetDetail,
+  BoxSetDiscItem,
+  BoxSetOverrideRequest,
+  BoxSetSummary,
+  BoxSetWorkEntry,
   ClassicalPersonRole,
   ComposerDetail,
   ComposerSummary,
@@ -22,6 +28,7 @@ import type {
   PerformerDetail,
   PerformerSummary,
   ScanProgress,
+  SidecarImportResult,
   WorkDetail,
   WorkRecordingItem,
   WorkSummary,
@@ -78,10 +85,29 @@ const mapWorkRecording = (recording: WorkRecordingItem): WorkRecordingItem => ({
   tracks: recording.tracks.map(mapTrack),
 });
 
-const buildQueryString = (params?: Record<string, string | undefined>): string => {
+const mapBoxSet = (boxSet: BoxSetSummary): BoxSetSummary => ({
+  ...boxSet,
+  cover: controlAssetUrl(boxSet.cover),
+});
+
+const mapBoxSetDisc = (disc: BoxSetDiscItem): BoxSetDiscItem => ({
+  ...disc,
+  cover: controlAssetUrl(disc.cover),
+});
+
+const mapBoxSetWork = (entry: BoxSetWorkEntry): BoxSetWorkEntry => ({
+  ...entry,
+  tracks: entry.tracks ? entry.tracks.map(mapTrack) : undefined,
+});
+
+const buildQueryString = (params?: Record<string, string | boolean | undefined>): string => {
   if (!params) return "";
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
+    if (typeof value === "boolean") {
+      if (value) search.set(key, "true");
+      continue;
+    }
     const trimmed = value?.trim();
     if (trimmed) search.set(key, trimmed);
   }
@@ -90,7 +116,7 @@ const buildQueryString = (params?: Record<string, string | undefined>): string =
 };
 
 const filterQuery = (params?: LibraryFilterParams): string =>
-  buildQueryString(params as Record<string, string | undefined> | undefined);
+  buildQueryString(params as Record<string, string | boolean | undefined> | undefined);
 
 export const libraryClient: LibraryApi = {
   scan: (incremental = true) =>
@@ -399,6 +425,56 @@ export const libraryClient: LibraryApi = {
         data: LibraryFavoriteItem[] | { items: LibraryFavoriteItem[] };
       }>("/library/favorites", json({ entityType, entityId, liked }));
       return Array.isArray(res.data) ? res.data : (res.data?.items ?? []);
+    }),
+
+  getBoxSets: (params?: { q?: string; sort?: string; order?: "asc" | "desc" }) =>
+    asIpc(async () =>
+      (
+        await request<{ data: BoxSetSummary[] }>(
+          `/library/box-sets${buildQueryString(params as Record<string, string | undefined> | undefined)}`,
+        )
+      ).data.map(mapBoxSet),
+    ),
+
+  getBoxSetDetail: (id: string) =>
+    asIpc(async () => {
+      const data = (
+        await request<{ data: BoxSetDetail }>(`/library/box-sets/${encodeURIComponent(id)}`)
+      ).data;
+      return {
+        boxSet: mapBoxSet(data.boxSet),
+        discs: (data.discs ?? []).map(mapBoxSetDisc),
+        works: (data.works ?? []).map(mapBoxSetWork),
+        materials: data.materials ?? [],
+      };
+    }),
+
+  setBoxSetOverride: (payload: BoxSetOverrideRequest) =>
+    asIpc(async () =>
+      (
+        await request<{ data: BoxSetSummary[] }>("/library/box-sets/override", json(payload))
+      ).data.map(mapBoxSet),
+    ),
+
+  exportAlbumSidecar: (albumId: string, albumName?: string) =>
+    asIpc(async () => {
+      const qs = albumName ? `?name=${encodeURIComponent(albumName)}` : "";
+      return (
+        await request<{ data: AtomSidecarMetadata }>(
+          `/library/albums/${encodeURIComponent(albumId)}/sidecar-export${qs}`,
+        )
+      ).data;
+    }),
+
+  importAlbumSidecar: (albumId: string, sidecar: AtomSidecarMetadata, albumName?: string) =>
+    asIpc(async () => {
+      const qs = albumName ? `?name=${encodeURIComponent(albumName)}` : "";
+      return (
+        await request<{ data: SidecarImportResult }>(
+          `/library/albums/${encodeURIComponent(albumId)}/sidecar-import${qs}`,
+          json({ sidecar }),
+        )
+      ).data;
     }),
 
   fetchArtistAvatar: (artistName) =>

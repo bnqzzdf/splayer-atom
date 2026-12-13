@@ -175,6 +175,62 @@ export const initDatabase = (): void => {
       PRIMARY KEY (target_type, target_id)
     );
 
+    CREATE TABLE IF NOT EXISTS sidecar_metadata (
+      track_id TEXT PRIMARY KEY,
+      source_path TEXT NOT NULL,
+      source_mtime INTEGER NOT NULL,
+      patch_json TEXT NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS box_sets (
+      id TEXT PRIMARY KEY,
+      target_key TEXT NOT NULL,
+      root_dir TEXT NOT NULL DEFAULT '',
+      title TEXT NOT NULL,
+      sort_title TEXT NOT NULL,
+      cover TEXT,
+      label TEXT,
+      catalog_number TEXT,
+      year_range TEXT,
+      disc_count INTEGER NOT NULL DEFAULT 0,
+      album_count INTEGER NOT NULL DEFAULT 0,
+      track_count INTEGER NOT NULL DEFAULT 0,
+      total_duration_ms INTEGER NOT NULL DEFAULT 0,
+      formats_json TEXT NOT NULL DEFAULT '[]',
+      composer_summary TEXT,
+      source TEXT NOT NULL DEFAULT 'auto-dir',
+      has_booklet INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS idx_box_sets_sort_title ON box_sets(sort_title);
+
+    CREATE TABLE IF NOT EXISTS box_set_discs (
+      box_set_id TEXT NOT NULL,
+      album_id TEXT NOT NULL,
+      title TEXT NOT NULL,
+      disc_order INTEGER NOT NULL,
+      disc_label TEXT,
+      dir_name TEXT,
+      cover TEXT,
+      year INTEGER,
+      track_count INTEGER NOT NULL DEFAULT 0,
+      duration_ms INTEGER NOT NULL DEFAULT 0,
+      composer_summary TEXT,
+      work_count INTEGER NOT NULL DEFAULT 0,
+      formats_json TEXT NOT NULL DEFAULT '[]',
+      PRIMARY KEY (box_set_id, album_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_box_set_discs_album ON box_set_discs(album_id);
+    CREATE INDEX IF NOT EXISTS idx_box_set_discs_order ON box_set_discs(box_set_id, disc_order);
+
+    CREATE TABLE IF NOT EXISTS box_set_overrides (
+      target_key TEXT PRIMARY KEY,
+      action TEXT NOT NULL CHECK(action IN ('include','exclude','rename')),
+      title TEXT,
+      album_ids_json TEXT,
+      updated_at INTEGER NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS library_favorites (
       entity_type TEXT NOT NULL CHECK(entity_type IN ('track','work','recording','composer','album','performer')),
       entity_id TEXT NOT NULL,
@@ -367,9 +423,12 @@ export const initDatabase = (): void => {
     CREATE INDEX IF NOT EXISTS idx_play_history_work_id ON play_history(work_id);
     CREATE INDEX IF NOT EXISTS idx_play_history_composer ON play_history(composer);
     CREATE INDEX IF NOT EXISTS idx_play_history_completed ON play_history(completed);
+    CREATE INDEX IF NOT EXISTS idx_box_sets_sort_title ON box_sets(sort_title);
+    CREATE INDEX IF NOT EXISTS idx_box_set_discs_album ON box_set_discs(album_id);
+    CREATE INDEX IF NOT EXISTS idx_box_set_discs_order ON box_set_discs(box_set_id, disc_order);
   `);
-  // 从 v12 及以前升级到 v13 时重建索引，立即合并中文全名重复作曲家
-  if (migration.previousVersion > 0 && migration.previousVersion < 13) {
+  // 从 v13 及以前升级到 v14 时重建古典索引，立即生效新作品切分、演绎者拆分与大盒装识别
+  if (migration.previousVersion > 0 && migration.previousVersion < 14) {
     rebuildClassicalIndexes();
   } else {
     ensureClassicalIndexes();
@@ -408,6 +467,7 @@ export {
   getAlbumClassicalDetail,
   getTrackClassicalMeta,
   getLocalMetadataStatus,
+  setLastScanIoErrors,
   quickSearchLocalLibrary,
   getArtistTracks,
   getTracksByIds,
@@ -430,6 +490,10 @@ export {
   getLibraryFacets,
   getFilteredAlbums,
   getFilteredTracks,
+  getBoxSets,
+  getBoxSetDetail,
+  getAlbumBoxSetMembershipMap,
+  applyBoxSetOverride,
 } from "./classicalIndex";
 
 export {
@@ -441,5 +505,19 @@ export {
   applyOverrideToTrackClassicalMeta,
   getMetadataAudit,
 } from "./metadataOverrides";
+
+export {
+  SIDECAR_FILENAME,
+  parseAtomSidecarJson,
+  matchSidecarEntriesToTracks,
+  getTrackSidecarPatch,
+  getAllTrackSidecarPatches,
+  mergeSidecarAndOverride,
+  getEffectiveTrackPatch,
+  getAllEffectiveTrackPatches,
+  replaceSidecarMetadataForTracks,
+  exportAlbumSidecarMetadata,
+  importAlbumSidecarMetadata,
+} from "./sidecarMetadata";
 
 export type { FileRecord, TrackClassicalExtra, UpsertTrack } from "./queries";

@@ -381,18 +381,19 @@ test("classical indexing merges multilingual composers, cross-album & box-set wo
     assert.ok(dvorak);
     assert.equal(beethoven.birthYear, 1770);
     assert.equal(beethoven.period, "Classical");
-    assert.equal(beethoven.workCount, 3, "Op. 125 (merged) + Op. 59 No. 1 + Op. 59 No. 2");
-    assert.equal(beethoven.recordingCount, 4);
+    assert.equal(beethoven.workCount, 4, "Op. 125 (merged) + Op. 59 No. 1 + Op. 59 No. 2 + Coriolan Overture");
+    assert.equal(beethoven.recordingCount, 5);
     assert.equal(database.getComposers({ q: "贝多芬" }).length, 1);
     assert.equal(database.getComposers({ q: "dvorak" }).length, 1);
 
     // 2. 跨专辑与盒装自动聚合 + 子编号区分
     const works = database.getWorks({ composerId: beethoven.id, sort: "catalog" });
-    assert.equal(works.length, 3);
+    assert.equal(works.length, 4);
     assert.equal(works[0]!.catalogNumber, "Op. 59 No. 1");
     assert.equal(works[1]!.catalogNumber, "Op. 59 No. 2");
     assert.equal(works[2]!.catalogNumber, "Op. 125");
     assert.equal(works[2]!.recordingCount, 2);
+    assert.equal(works[3]!.title, "Coriolan Overture");
 
     const op125Detail = database.getWorkDetail(works[2]!.id);
     assert.ok(op125Detail);
@@ -460,7 +461,7 @@ test("classical indexing merges multilingual composers, cross-album & box-set wo
     );
     assert.equal(composerDetailRes.status, 200);
     const { data: composerDetail } = (await composerDetailRes.json()) as { data: ComposerDetail };
-    assert.equal(composerDetail.works.length, 3);
+    assert.equal(composerDetail.works.length, 4);
     assert.ok(composerDetail.topPerformers.length > 0);
 
     assert.equal(

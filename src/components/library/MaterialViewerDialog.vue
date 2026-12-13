@@ -12,6 +12,7 @@ import IconFileText from "~icons/lucide/file-text";
 import IconImage from "~icons/lucide/image";
 import IconMaximize2 from "~icons/lucide/maximize-2";
 import IconMinimize2 from "~icons/lucide/minimize-2";
+import IconTriangleAlert from "~icons/lucide/triangle-alert";
 import IconZoomIn from "~icons/lucide/zoom-in";
 import IconZoomOut from "~icons/lucide/zoom-out";
 
@@ -57,8 +58,51 @@ const imageZoomed = ref(false);
 const textContent = ref("");
 const textTruncated = ref(false);
 const textLoading = ref(false);
+const ioError = ref(false);
+const mediaLoadFailed = ref(false);
 const textScrollMap = new Map<string, number>();
 let textLoadSeq = 0;
+let mediaProbeSeq = 0;
+
+const isDiskIoError = (error: unknown): boolean => {
+  if (!error) return false;
+  if (typeof error === "object") {
+    const record = error as { code?: unknown; status?: unknown; message?: unknown };
+    if (record.code === "EIO" || record.status === 503) return true;
+    if (typeof record.message === "string" && /\bEIO\b|i\/o error|HTTP 503/i.test(record.message)) {
+      return true;
+    }
+  }
+  return typeof error === "string" && /\bEIO\b|i\/o error|HTTP 503/i.test(error);
+};
+
+const probeBinaryMaterialForEio = async (url: string, seq: number): Promise<boolean> => {
+  if (!url || typeof fetch !== "function") return false;
+  try {
+    const response = await fetch(url, {
+      method: "GET",
+      headers: { Range: "bytes=0-0" },
+    });
+    if (seq !== mediaProbeSeq) return false;
+    if (response.status === 503) {
+      const payload = (await response.json().catch(() => null)) as { code?: string; error?: string } | null;
+      if (!payload || payload.code === "EIO" || isDiskIoError(payload.error)) {
+        ioError.value = true;
+        return true;
+      }
+    }
+  } catch {
+    // 仅用于探测 503 EIO 诊断，网络不可达时保持默认媒体渲染行为
+  }
+  return false;
+};
+
+const handleImageError = async (): Promise<void> => {
+  const url = materialUrl.value;
+  const seq = ++mediaProbeSeq;
+  mediaLoadFailed.value = true;
+  await probeBinaryMaterialForEio(url, seq);
+};
 
 const activeMaterial = computed<AlbumMaterialItem | null>(() => {
   if (!props.materials.length) return null;
@@ -112,6 +156,7 @@ const loadTextMaterial = async (item: AlbumMaterialItem): Promise<void> => {
   const seq = ++textLoadSeq;
   textContent.value = "";
   textTruncated.value = false;
+  ioError.value = false;
   textLoading.value = true;
   try {
     const result = await folderBrowserClient.readText(item.path);
@@ -122,8 +167,13 @@ const loadTextMaterial = async (item: AlbumMaterialItem): Promise<void> => {
     if (seq !== textLoadSeq) return;
     const saved = textScrollMap.get(item.path);
     if (saved && textViewerRef.value) textViewerRef.value.scrollTo({ top: saved });
-  } catch {
-    if (seq === textLoadSeq) toast.error(t("folder.materialLoadFailed"));
+  } catch (error) {
+    if (seq !== textLoadSeq) return;
+    if (isDiskIoError(error)) {
+      ioError.value = true;
+    } else {
+      toast.error(t("folder.materialLoadFailed"));
+    }
   } finally {
     if (seq === textLoadSeq) textLoading.value = false;
   }
@@ -183,8 +233,15 @@ watch(
 watch(
   [() => props.open, activeMaterial],
   ([open, item]) => {
-    if (!open || !item || !isTextKind(item.kind)) return;
-    void loadTextMaterial(item);
+    ioError.value = false;
+    mediaLoadFailed.value = false;
+    mediaProbeSeq++;
+    if (!open || !item) return;
+    if (isTextKind(item.kind)) {
+      void loadTextMaterial(item);
+    } else if (item.kind === "booklet_pdf") {
+      void probeBinaryMaterialForEio(folderBrowserClient.materialUrl(item.path), mediaProbeSeq);
+    }
   },
   { immediate: true },
 );
@@ -374,7 +431,25 @@ const showSidebar = computed(() => props.materials.length > 1);
           </div>
 
           <!-- 固定按 path 作为 key，缩放时只调整容器宽度，避免浏览器重挂载并重载 PDF iframe -->
-          <div class="min-h-0 flex-1 overflow-auto rounded-lg bg-black/5">
+          <div
+            v-if="ioError"
+            role="alert"
+            class="flex min-h-0 flex-1 items-center justify-center rounded-lg border border-solid border-amber-500/35 bg-amber-500/10 p-6"
+          >
+            <div class="max-w-md text-center">
+              <IconTriangleAlert class="mx-auto mb-3 size-10 text-amber-500" />
+              <div class="text-sm font-semibold text-on-surface">
+                {{ t("classical.ioError.materialTitle") }}
+              </div>
+              <p class="mt-2 text-xs leading-relaxed text-on-surface-variant">
+                {{ t("classical.ioError.materialDescription") }}
+              </p>
+              <div class="mt-3 break-all rounded-md bg-on-surface/6 px-2.5 py-1.5 font-mono text-[11px] text-on-surface-variant/80">
+                {{ activeMaterial.path }}
+              </div>
+            </div>
+          </div>
+          <div v-else class="min-h-0 flex-1 overflow-auto rounded-lg bg-black/5">
             <div
               class="h-full min-h-full"
               :style="{ width: pdfZoom === 100 ? '100%' : `${pdfZoom}%` }"
@@ -434,7 +509,24 @@ const showSidebar = computed(() => props.materials.length > 1);
             >
               <template #icon><IconChevronLeft /></template>
             </SButton>
+            <div
+              v-if="ioError"
+              role="alert"
+              class="max-w-md rounded-xl border border-solid border-amber-500/35 bg-amber-500/10 p-6 text-center"
+            >
+              <IconTriangleAlert class="mx-auto mb-3 size-10 text-amber-500" />
+              <div class="text-sm font-semibold text-on-surface">
+                {{ t("classical.ioError.materialTitle") }}
+              </div>
+              <p class="mt-2 text-xs leading-relaxed text-on-surface-variant">
+                {{ t("classical.ioError.materialDescription") }}
+              </p>
+              <div class="mt-3 break-all rounded-md bg-on-surface/6 px-2.5 py-1.5 font-mono text-[11px] text-on-surface-variant/80">
+                {{ activeMaterial.path }}
+              </div>
+            </div>
             <img
+              v-else
               :src="materialUrl"
               :alt="activeMaterial.name"
               class="transition-transform duration-200"
@@ -444,6 +536,7 @@ const showSidebar = computed(() => props.materials.length > 1);
                   : 'max-h-full max-w-full cursor-zoom-in object-contain'
               "
               @click="imageZoomed = !imageZoomed"
+              @error="handleImageError"
             />
             <SButton
               v-if="scanImages.length > 1"
@@ -502,6 +595,24 @@ const showSidebar = computed(() => props.materials.length > 1);
           >
             <div v-if="textLoading" class="flex h-full items-center justify-center">
               <SLoading class="size-6 text-primary/70" />
+            </div>
+            <div
+              v-else-if="ioError"
+              role="alert"
+              class="flex h-full items-center justify-center p-4"
+            >
+              <div class="max-w-md rounded-xl border border-solid border-amber-500/35 bg-amber-500/10 p-5 text-center">
+                <IconTriangleAlert class="mx-auto mb-2.5 size-9 text-amber-500" />
+                <div class="text-sm font-semibold text-on-surface">
+                  {{ t("classical.ioError.materialTitle") }}
+                </div>
+                <p class="mt-1.5 text-xs leading-relaxed text-on-surface-variant">
+                  {{ t("classical.ioError.materialDescription") }}
+                </p>
+                <div class="mt-2.5 break-all rounded-md bg-on-surface/6 px-2.5 py-1.5 font-mono text-[11px] text-on-surface-variant/80">
+                  {{ activeMaterial.path }}
+                </div>
+              </div>
             </div>
             <pre v-else class="m-0 whitespace-pre-wrap break-words font-mono text-xs leading-5">{{
               textContent

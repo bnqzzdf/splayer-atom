@@ -51,6 +51,9 @@ export interface AlbumClassicalDetail {
   label?: string;
   catalogNumber?: string;
   materials: AlbumMaterialItem[];
+  boxSetId?: string;
+  boxSetTitle?: string;
+  boxSetDiscOrder?: number;
 }
 
 export interface LocalMetadataStatus {
@@ -58,6 +61,8 @@ export interface LocalMetadataStatus {
   totalTracks: number;
   staleTracks: number;
   needsRefresh: boolean;
+  lastScanIoErrors?: number;
+  lastScanIoErrorSamples?: string[];
 }
 
 export interface LocalQuickSearchResult {
@@ -232,6 +237,103 @@ export interface LibraryFilterParams {
   q?: string;
   sort?: string;
   order?: "asc" | "desc";
+  collapseBoxSets?: boolean;
+}
+
+export type BoxSetSource = "auto-dir" | "auto-series" | "manual";
+
+export interface BoxSetSummary {
+  id: string;
+  rootDir: string;
+  title: string;
+  sortTitle: string;
+  cover?: string;
+  label?: string;
+  catalogNumber?: string;
+  yearRange?: string;
+  discCount: number;
+  albumCount: number;
+  trackCount: number;
+  totalDurationMs: number;
+  formats: string[];
+  composerSummary?: string;
+  source: BoxSetSource;
+  hasBooklet?: boolean;
+}
+
+export interface BoxSetDiscItem {
+  albumId: string;
+  title: string;
+  discOrder: number;
+  discLabel?: string;
+  dirName?: string;
+  cover?: string;
+  year?: number;
+  trackCount: number;
+  durationMs: number;
+  composerSummary?: string;
+  workCount: number;
+  formats: string[];
+}
+
+export interface BoxSetWorkEntry {
+  workId: string;
+  title: string;
+  composerId?: string;
+  composerName?: string;
+  catalogNumber?: string;
+  albumId: string;
+  albumTitle: string;
+  discOrder: number;
+  discLabel?: string;
+  trackCount: number;
+  durationMs: number;
+  trackIds: string[];
+  tracks?: Track[];
+}
+
+export interface BoxSetDetail {
+  boxSet: BoxSetSummary;
+  discs: BoxSetDiscItem[];
+  works: BoxSetWorkEntry[];
+  materials: AlbumMaterialItem[];
+}
+
+export interface BoxSetOverrideRequest {
+  rootDir?: string;
+  albumIds?: string[];
+  action: "include" | "exclude" | "rename" | "reset";
+  title?: string;
+}
+
+export interface AtomSidecarTrackEntry {
+  match?: {
+    fileName?: string;
+    disc?: number;
+    track?: number;
+    title?: string;
+  };
+  patch: ClassicalMetadataPatch;
+}
+
+export interface AtomSidecarMetadata {
+  version: 1;
+  exportedAt?: string;
+  album?: {
+    title?: string;
+    label?: string;
+    catalogNumber?: string;
+    recordingDate?: string;
+    boxSetTitle?: string;
+    discSubtitles?: Record<string, string>;
+  };
+  tracks: AtomSidecarTrackEntry[];
+}
+
+export interface SidecarImportResult {
+  matchedTracks: number;
+  unmatchedEntries: number;
+  overrideSaved: number;
 }
 
 export interface ClassicalMetadataPatch {
@@ -394,6 +496,9 @@ export interface AlbumSummary {
   label?: string;
   hasBooklet?: boolean;
   composerSummary?: string;
+  boxSetId?: string;
+  boxSetTitle?: string;
+  boxSetDiscOrder?: number;
 }
 
 export interface ArtistSummary {
@@ -412,6 +517,8 @@ export interface ScanProgress {
   scopeDirs?: string[];
   incremental?: boolean;
   changed?: boolean;
+  ioErrorCount?: number;
+  ioErrorSamples?: string[];
 }
 
 export interface LibraryApi {
@@ -475,6 +582,24 @@ export interface LibraryApi {
     entityId: string,
     liked: boolean,
   ) => Promise<IpcResponse<LibraryFavoriteItem[]>>;
+  getBoxSets?: (params?: {
+    q?: string;
+    sort?: string;
+    order?: "asc" | "desc";
+  }) => Promise<IpcResponse<BoxSetSummary[]>>;
+  getBoxSetDetail?: (id: string) => Promise<IpcResponse<BoxSetDetail>>;
+  setBoxSetOverride?: (
+    request: BoxSetOverrideRequest,
+  ) => Promise<IpcResponse<BoxSetSummary[]>>;
+  exportAlbumSidecar?: (
+    albumId: string,
+    albumName?: string,
+  ) => Promise<IpcResponse<AtomSidecarMetadata>>;
+  importAlbumSidecar?: (
+    albumId: string,
+    sidecar: AtomSidecarMetadata,
+    albumName?: string,
+  ) => Promise<IpcResponse<SidecarImportResult>>;
   fetchArtistAvatar: (artistName: string) => Promise<IpcResponse<string | null>>;
   prefetchArtistAvatars: (artistNames: string[]) => Promise<IpcResponse<Record<string, string>>>;
 }

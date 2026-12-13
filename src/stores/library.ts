@@ -4,8 +4,12 @@ import type {
   AlbumClassicalDetail,
   AlbumSummary,
   ArtistSummary,
+  AtomSidecarMetadata,
   BatchMetadataEditRequest,
   BatchMetadataEditResult,
+  BoxSetDetail,
+  BoxSetOverrideRequest,
+  BoxSetSummary,
   ClassicalPersonRole,
   ComposerDetail,
   ComposerSummary,
@@ -23,6 +27,7 @@ import type {
   PerformerDetail,
   PerformerSummary,
   ScanProgress,
+  SidecarImportResult,
   WorkDetail,
   WorkSummary,
 } from "@shared/types/library";
@@ -480,6 +485,52 @@ export const useLibraryStore = defineStore("library", () => {
       ? libraryClient.applyMusicBrainzIdentification(albumId, request)
       : Promise.resolve({ success: false, error: "UNSUPPORTED" });
 
+  const getBoxSets = (params?: {
+    q?: string;
+    sort?: string;
+    order?: "asc" | "desc";
+  }): Promise<IpcResponse<BoxSetSummary[]>> =>
+    libraryClient.getBoxSets
+      ? libraryClient.getBoxSets(params)
+      : Promise.resolve({ success: false, error: "UNSUPPORTED" });
+
+  const getBoxSetDetail = (id: string): Promise<IpcResponse<BoxSetDetail>> =>
+    libraryClient.getBoxSetDetail
+      ? libraryClient.getBoxSetDetail(id)
+      : Promise.resolve({ success: false, error: "UNSUPPORTED" });
+
+  const setBoxSetOverride = async (
+    request: BoxSetOverrideRequest,
+  ): Promise<IpcResponse<BoxSetSummary[]>> => {
+    if (!libraryClient.setBoxSetOverride) {
+      return { success: false, error: "UNSUPPORTED" };
+    }
+    const res = await libraryClient.setBoxSetOverride(request);
+    if (res.success) revision.value++;
+    return res;
+  };
+
+  const exportAlbumSidecar = (
+    albumId: string,
+    albumName?: string,
+  ): Promise<IpcResponse<AtomSidecarMetadata>> =>
+    libraryClient.exportAlbumSidecar
+      ? libraryClient.exportAlbumSidecar(albumId, albumName)
+      : Promise.resolve({ success: false, error: "UNSUPPORTED" });
+
+  const importAlbumSidecar = async (
+    albumId: string,
+    sidecar: AtomSidecarMetadata,
+    albumName?: string,
+  ): Promise<IpcResponse<SidecarImportResult>> => {
+    if (!libraryClient.importAlbumSidecar) {
+      return { success: false, error: "UNSUPPORTED" };
+    }
+    const res = await libraryClient.importAlbumSidecar(albumId, sidecar, albumName);
+    if (res.success) revision.value++;
+    return res;
+  };
+
   const getAlbumCollection = async (
     albumId: string,
     albumName?: string,
@@ -600,6 +651,11 @@ export const useLibraryStore = defineStore("library", () => {
     getMetadataAudit,
     identifyAlbumMusicBrainz,
     applyMusicBrainzIdentification,
+    getBoxSets,
+    getBoxSetDetail,
+    setBoxSetOverride,
+    exportAlbumSidecar,
+    importAlbumSidecar,
     getAlbumCollection,
     getArtistProfile,
   };

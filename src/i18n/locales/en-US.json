@@ -634,6 +634,12 @@
     "scanProgress": "Scanning {scanned}/{total}",
     "scanDiscovering": "Finding files…",
     "scanFinalizing": "Updating the library…",
+    "scanIoErrorLive": "{count} disk I/O read errors (EIO) skipped",
+    "scanIoErrorToast": "Scan finished with {count} disk I/O read failures (EIO) skipped",
+    "scanIoErrorSummary": "Last scan skipped {count} files due to underlying disk I/O read errors (EIO)",
+    "scanIoErrorHint": "The storage disk or NAS may have bad sectors, read-only protection, or connection issues. Please check disk health and back up your data.",
+    "scanIoErrorShowSamples": "Show sample paths ({count})",
+    "scanIoErrorHideSamples": "Hide sample paths",
     "removeFolder": "Remove Directory",
     "removeFolderConfirm": "Removing this directory will delete its songs from the library!",
     "nestedHint": "Folder is nested with an existing one; skipped"
@@ -1957,7 +1963,8 @@
     "nav": {
       "composers": "Composers",
       "works": "Works",
-      "performers": "Performers"
+      "performers": "Performers",
+      "boxSets": "Box Sets"
     },
     "roles": {
       "all": "All",
@@ -2175,6 +2182,57 @@
       "moveUp": "Move up",
       "moveDown": "Move down",
       "reorderFailed": "Failed to reorder playlist"
+    },
+    "boxSets": {
+      "title": "Box Sets",
+      "totalCount": "{count} box sets",
+      "searchPlaceholder": "Search box sets, labels, or composers",
+      "sortDiscs": "By Discs",
+      "sortTitle": "By Title",
+      "sortTracks": "By Tracks",
+      "sortDuration": "By Duration",
+      "discsBadge": "{count} Discs",
+      "albumsCount": "{count} original jackets",
+      "bookletBadge": "Booklet",
+      "sourceAutoDir": "Folder Box",
+      "sourceAutoSeries": "Series Box",
+      "sourceManual": "Manual Box",
+      "empty": "No local classical box sets detected",
+      "noMatch": "No matching box sets",
+      "notFound": "Box set not found",
+      "tabJackets": "Original Jackets",
+      "tabWorks": "Works Index",
+      "crossDiscSearch": "Search discs, jacket titles, composers, or works…",
+      "noCrossDiscMatch": "No matching discs or works in this box set",
+      "renameAction": "Rename Box Set",
+      "renamePlaceholder": "Enter new box set title",
+      "renameSuccess": "Box set renamed",
+      "dissolveAction": "Dissolve Box Set",
+      "dissolveConfirm": "This only ungroups the box set view (all discs remain in Albums; host files are never modified or deleted). Dissolve?",
+      "dissolveSuccess": "Box set dissolved",
+      "overrideFailed": "Failed to update box set",
+      "collapseInAlbums": "Collapse box-set discs",
+      "boxSetTag": "Box Set",
+      "belongsTo": "Box Set: {title}",
+      "discOrder": "Disc {order}"
+    },
+    "sidecar": {
+      "exportAction": "Export Sidecar JSON",
+      "importAction": "Import Sidecar JSON",
+      "exportSuccess": "Exported atom-metadata.json",
+      "exportFailed": "Failed to export sidecar metadata",
+      "importSuccess": "Matched {matched} tracks, saved {saved} overrides",
+      "importSuccessPartial": "Matched {matched} tracks, saved {saved} overrides ({unmatched} unmatched)",
+      "importInvalid": "Invalid atom-metadata.json (requires version: 1 and tracks array)",
+      "importFailed": "Failed to import sidecar metadata"
+    },
+    "ioError": {
+      "materialTitle": "Storage I/O Read Failure (EIO)",
+      "materialDescription": "The underlying disk may have bad sectors, read-only protection, or connection issues. Check disk health and back up your data first.",
+      "scanBannerTitle": "{count} files failed to read due to storage I/O errors (EIO) during the last scan and were skipped",
+      "scanBannerHint": "Affected tracks cannot be refreshed until the underlying disk or share is healthy again.",
+      "showSamples": "Show failed paths ({count})",
+      "hideSamples": "Hide failed paths"
     }
   }
 }

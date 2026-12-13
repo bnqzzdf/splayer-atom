@@ -1,4 +1,5 @@
 import { createReadStream } from "node:fs";
+import fsp from "node:fs/promises";
 import { Readable } from "node:stream";
 import type { Context } from "hono";
 import { Hono } from "hono";
@@ -21,6 +22,7 @@ import {
   authorizeFolderPath,
   browseFolder,
   getFolderMaterial,
+  isDiskIoError,
   listFolderRoots,
   listPinnedFolders,
   makeFolderDirectoryThumbnail,
@@ -39,8 +41,13 @@ import { isScanning, startScan } from "@main/services/scanner";
 const errorText = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
+export { isDiskIoError };
+
 const errorResponse = (c: Context, error: unknown) => {
   const message = errorText(error);
+  if (isDiskIoError(error)) {
+    return c.json({ error: message, code: "EIO" }, 503);
+  }
   const status =
     message === "FOLDER_CURSOR_STALE"
       ? 409
@@ -50,6 +57,16 @@ const errorResponse = (c: Context, error: unknown) => {
           ? 404
           : 400;
   return c.json({ error: message }, status);
+};
+
+const probeMaterialSlice = async (filePath: string, start: number): Promise<void> => {
+  if (start <= 0) return;
+  const handle = await fsp.open(filePath, "r");
+  try {
+    await handle.read(Buffer.alloc(1), 0, 1, start);
+  } finally {
+    await handle.close().catch(() => undefined);
+  }
 };
 
 const boundedInt = (
@@ -130,9 +147,10 @@ const streamMaterial = async (c: Context) => {
     const start = range?.start ?? 0;
     const end = range?.end ?? Math.max(0, material.entry.size - 1);
     const status = range ? 206 : 200;
+    if (material.entry.size > 0) await probeMaterialSlice(material.entry.path, start);
     if (range) c.header("Content-Range", `bytes ${start}-${end}/${material.entry.size}`);
     c.header("Content-Length", String(material.entry.size === 0 ? 0 : end - start + 1));
-    if (material.entry.size === 0) return c.body(null, status);
+    if (material.entry.size === 0 || c.req.method === "HEAD") return c.body(null, status);
     const stream = Readable.toWeb(createReadStream(material.entry.path, { start, end }));
     return new Response(stream as ReadableStream, {
       status,

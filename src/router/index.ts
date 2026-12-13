@@ -92,6 +92,16 @@ const router = createRouter({
           component: () => import("@/pages/LocalList.vue"),
         },
         {
+          path: "box-sets",
+          name: "box-sets",
+          component: () => import("@/pages/BoxSets.vue"),
+        },
+        {
+          path: "box-set/:id",
+          name: "box-set-detail",
+          component: () => import("@/pages/BoxSetDetail.vue"),
+        },
+        {
           path: "composers",
           name: "composers",
           component: () => import("@/pages/Composers.vue"),

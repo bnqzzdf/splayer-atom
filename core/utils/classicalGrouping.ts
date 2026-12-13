@@ -393,17 +393,192 @@ export const canonicalizeComposer = (raw: string | undefined): string | undefine
 export const isKnownClassicalComposer = (raw?: string): boolean =>
   lookupComposerInfo(raw) !== undefined;
 
+export interface ConductorDictEntry {
+  name: string;
+  sortName: string;
+  aliases: readonly string[];
+}
+
+const RAW_CONDUCTORS: ReadonlyArray<readonly [string, string, readonly string[]]> = [
+  ["Herbert von Karajan", "Karajan, Herbert von", ["Karajan", "赫伯特·冯·卡拉扬", "卡拉扬", "カラヤン"]],
+  ["Leonard Bernstein", "Bernstein, Leonard", ["Bernstein", "伦纳德·伯恩斯坦", "伯恩斯坦", "バーンスタイン"]],
+  ["Claudio Abbado", "Abbado, Claudio", ["Abbado", "克劳迪奥·阿巴多", "阿巴多", "アバド"]],
+  ["Karl Böhm", "Böhm, Karl", ["Karl Bohm", "Böhm", "Bohm", "卡尔·伯姆", "伯姆", "卡尔·贝姆", "贝姆", "ベーム"]],
+  ["Wilhelm Furtwängler", "Furtwängler, Wilhelm", ["Wilhelm Furtwangler", "Furtwängler", "Furtwangler", "威廉·富特文格勒", "富特文格勒", "フルトヴェングラー"]],
+  ["Bernard Haitink", "Haitink, Bernard", ["Haitink", "伯纳德·海廷克", "海廷克", "ハイティンク"]],
+  ["John Eliot Gardiner", "Gardiner, John Eliot", ["Sir John Eliot Gardiner", "Gardiner", "约翰·艾略特·加德纳", "加德纳", "ガーディナー"]],
+  ["Simon Rattle", "Rattle, Simon", ["Sir Simon Rattle", "Rattle", "西蒙·拉特尔", "西蒙·拉特", "拉特尔", "ラトル"]],
+  ["Georg Solti", "Solti, Georg", ["Sir Georg Solti", "Solti", "乔治·索尔蒂", "索尔蒂", "ショルティ"]],
+  ["Carlos Kleiber", "Kleiber, Carlos", ["卡洛斯·克莱伯", "克莱伯", "クライバー"]],
+  ["Erich Kleiber", "Kleiber, Erich", ["埃里希·克莱伯"]],
+  ["Rafael Kubelík", "Kubelík, Rafael", ["Rafael Kubelik", "Kubelík", "Kubelik", "拉斐尔·库贝利克", "库贝利克", "クーベリック"]],
+  ["George Szell", "Szell, George", ["Szell", "乔治·塞尔", "塞尔", "セル"]],
+  ["Fritz Reiner", "Reiner, Fritz", ["Reiner", "弗里茨·莱纳", "莱纳", "ライナー"]],
+  ["Bruno Walter", "Walter, Bruno", ["布鲁诺·瓦尔特", "瓦尔特", "ワルター"]],
+  ["Otto Klemperer", "Klemperer, Otto", ["Klemperer", "奥托·克伦佩勒", "克伦佩勒", "クレンペラー"]],
+  ["Pierre Boulez", "Boulez, Pierre", ["Boulez", "皮埃尔·布列兹", "布列兹", "ブーレーズ"]],
+  ["Daniel Barenboim", "Barenboim, Daniel", ["Barenboim", "丹尼尔·巴伦博伊姆", "巴伦博伊姆", "バレンボイム"]],
+  ["Nikolaus Harnoncourt", "Harnoncourt, Nikolaus", ["Harnoncourt", "尼古劳斯·哈农库特", "哈农库特", "アーノンクール"]],
+  ["Trevor Pinnock", "Pinnock, Trevor", ["Pinnock", "特雷弗·平诺克", "平诺克", "ピノック"]],
+  ["Christopher Hogwood", "Hogwood, Christopher", ["Hogwood", "克里斯托弗·霍格伍德", "霍格伍德", "ホグウッド"]],
+  ["Neville Marriner", "Marriner, Neville", ["Sir Neville Marriner", "Marriner", "内维尔·马里纳", "马里纳", "マリナー"]],
+  ["Willem Mengelberg", "Mengelberg, Willem", ["Mengelberg", "威廉·门格尔贝格", "门格尔贝格", "メンゲルベルク"]],
+  ["Gustavo Dudamel", "Dudamel, Gustavo", ["Dudamel", "古斯塔沃·杜达梅尔", "杜达梅尔", "ドゥダメル"]],
+  ["Mariss Jansons", "Jansons, Mariss", ["Jansons", "马里斯·杨颂斯", "杨颂斯", "ヤンソンス"]],
+  ["Christian Thielemann", "Thielemann, Christian", ["Thielemann", "克里斯蒂安·蒂勒曼", "蒂勒曼", "ティーレマン"]],
+  ["Riccardo Muti", "Muti, Riccardo", ["Muti", "里卡多·穆蒂", "穆蒂", "ムーティ"]],
+  ["Zubin Mehta", "Mehta, Zubin", ["Mehta", "祖宾·梅塔", "梅塔", "メータ"]],
+  ["Lorin Maazel", "Maazel, Lorin", ["Maazel", "洛林·马泽尔", "马泽尔", "マゼール"]],
+  ["Seiji Ozawa", "Ozawa, Seiji", ["Ozawa", "小泽征尔", "小澤征爾"]],
+  ["Carlo Maria Giulini", "Giulini, Carlo Maria", ["Giulini", "卡洛·马里亚·朱里尼", "朱里尼", "ジュリーニ"]],
+  ["Arturo Toscanini", "Toscanini, Arturo", ["Toscanini", "阿图罗·托斯卡尼尼", "托斯卡尼尼", "トスカニーニ"]],
+  ["Yevgeny Mravinsky", "Mravinsky, Yevgeny", ["Evgeny Mravinsky", "Mravinsky", "叶夫根尼·穆拉文斯基", "穆拉文斯基", "ムラヴィンスキー"]],
+  ["Yevgeny Svetlanov", "Svetlanov, Yevgeny", ["Evgeny Svetlanov", "Svetlanov", "叶夫根尼·斯维特拉诺夫", "斯维特拉诺夫", "スヴェトラーノフ"]],
+  ["Leopold Stokowski", "Stokowski, Leopold", ["Stokowski", "列奥波德·斯托科夫斯基", "斯托科夫斯基", "ストコフスキー"]],
+  ["Eugene Ormandy", "Ormandy, Eugene", ["Ormandy", "尤金·奥曼迪", "奥曼迪", "オーマンディ"]],
+  ["Charles Munch", "Munch, Charles", ["查尔斯·明希", "明希", "ミュンシュ"]],
+  ["Pierre Monteux", "Monteux, Pierre", ["Monteux", "皮埃尔·蒙特", "蒙特", "モントゥー"]],
+  ["Colin Davis", "Davis, Colin", ["Sir Colin Davis", "科林·戴维斯", "戴维斯", "コリン・デイヴィス"]],
+  ["Charles Mackerras", "Mackerras, Charles", ["Sir Charles Mackerras", "Mackerras", "查尔斯·麦凯拉斯", "麦凯拉斯", "マッケラス"]],
+  ["Frans Brüggen", "Brüggen, Frans", ["Frans Bruggen", "Brüggen", "Bruggen", "弗兰斯·布鲁根", "布鲁根", "ブリュッヘン"]],
+  ["Jordi Savall", "Savall, Jordi", ["Savall", "霍尔迪·萨瓦尔", "萨瓦尔", "サヴァール"]],
+  ["Philippe Herreweghe", "Herreweghe, Philippe", ["Herreweghe", "菲利普·赫尔维格", "赫尔维格", "ヘレヴェッヘ"]],
+  ["Ton Koopman", "Koopman, Ton", ["Koopman", "唐·库普曼", "库普曼", "コープマン"]],
+  ["Masaaki Suzuki", "Suzuki, Masaaki", ["铃木雅明", "鈴木雅明"]],
+  ["Valery Gergiev", "Gergiev, Valery", ["Gergiev", "瓦列里·捷杰耶夫", "捷杰耶夫", "ゲルギエフ"]],
+  ["Kirill Petrenko", "Petrenko, Kirill", ["基里尔·佩特连科", "佩特连科"]],
+  ["Andris Nelsons", "Nelsons, Andris", ["Nelsons", "安德里斯·尼尔森斯", "尼尔森斯"]],
+  ["Iván Fischer", "Fischer, Iván", ["Ivan Fischer", "伊万·费舍尔"]],
+  ["Yannick Nézet-Séguin", "Nézet-Séguin, Yannick", ["Yannick Nezet-Seguin", "雅尼克·涅杰-瑟贡"]],
+  ["Riccardo Chailly", "Chailly, Riccardo", ["Chailly", "里卡多·夏伊", "夏伊", "シャイー"]],
+  ["Esa-Pekka Salonen", "Salonen, Esa-Pekka", ["Salonen", "埃萨-佩卡·萨洛宁", "萨洛宁"]],
+  ["Paavo Järvi", "Järvi, Paavo", ["Paavo Jarvi", "帕沃·雅尔维"]],
+  ["Neeme Järvi", "Järvi, Neeme", ["Neeme Jarvi", "尼姆·雅尔维"]],
+  ["Sir Adrian Boult", "Boult, Adrian", ["Adrian Boult", "Boult", "阿德里安·博尔特", "博尔特"]],
+  ["Sir John Barbirolli", "Barbirolli, John", ["John Barbirolli", "Barbirolli", "约翰·巴比罗利", "巴比罗利"]],
+  ["Sir Thomas Beecham", "Beecham, Thomas", ["Thomas Beecham", "Beecham", "托马斯·比彻姆", "比彻姆"]],
+  ["Kirill Kondrashin", "Kondrashin, Kirill", ["Kondrashin", "基里尔·康德拉申", "康德拉申"]],
+  ["Günter Wand", "Wand, Günter", ["Gunter Wand", "君特·旺德", "旺德", "ヴァント"]],
+  ["Sergiu Celibidache", "Celibidache, Sergiu", ["Celibidache", "塞尔吉乌·切利比达克", "切利比达克", "チェリビダッケ"]],
+  ["Eugen Jochum", "Jochum, Eugen", ["Jochum", "欧根·约胡姆", "约胡姆", "ヨッフム"]],
+  ["Wolfgang Sawallisch", "Sawallisch, Wolfgang", ["Sawallisch", "沃尔夫冈·萨瓦利什", "萨瓦利什"]],
+  ["Kurt Masur", "Masur, Kurt", ["Masur", "库尔特·马舒尔", "马舒尔"]],
+  ["Charles Dutoit", "Dutoit, Charles", ["Dutoit", "夏尔·迪图瓦", "迪图瓦"]],
+  ["André Previn", "Previn, André", ["Andre Previn", "Previn", "安德烈·普列文", "普列文"]],
+];
+
+const CONDUCTOR_DICTIONARY: readonly ConductorDictEntry[] = RAW_CONDUCTORS.map(
+  ([name, sortName, aliases]) => ({ name, sortName, aliases }),
+);
+
+const CONDUCTOR_ALIAS_MAP = new Map<string, ConductorDictEntry>();
+const CONDUCTOR_COMPACT_MAP = new Map<string, ConductorDictEntry>();
+for (const entry of CONDUCTOR_DICTIONARY) {
+  const keys = [entry.name, entry.sortName, ...entry.aliases];
+  for (const key of keys) {
+    const norm = normalizeSearchText(key);
+    if (norm && !CONDUCTOR_ALIAS_MAP.has(norm)) CONDUCTOR_ALIAS_MAP.set(norm, entry);
+    const compact = normalizeComposerLookupKey(key);
+    if (compact && !CONDUCTOR_COMPACT_MAP.has(compact)) CONDUCTOR_COMPACT_MAP.set(compact, entry);
+  }
+}
+
+export const lookupConductorInfo = (raw: string | undefined): ConductorDictEntry | undefined => {
+  if (!raw) return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  const withoutHonorific = trimmed.replace(/^(?:Sir|Dame|Maestro)\s+/i, "").trim();
+  for (const candidate of withoutHonorific !== trimmed ? [trimmed, withoutHonorific] : [trimmed]) {
+    const exact = CONDUCTOR_ALIAS_MAP.get(normalizeSearchText(candidate));
+    if (exact) return exact;
+    const compact = CONDUCTOR_COMPACT_MAP.get(normalizeComposerLookupKey(candidate));
+    if (compact) return compact;
+  }
+  return undefined;
+};
+
+export const isKnownConductor = (raw?: string): boolean => lookupConductorInfo(raw) !== undefined;
+
 const ORCHESTRA_PATTERN =
-  /\b(?:orchestra|orchester|orchestre|philharmonic|philharmoniker|philharmonia|sinfonieorchester|symphonieorchester|staatskapelle|gewandhausorchester|concertgebouw|symphony|sinfonietta|rundfunkorchester|kammerorchester)\b|交响乐团|爱乐乐团|管弦乐团|交響楽団|フィルハーモニー/i;
+  /\b(?:orchestra|orchester|orchestre|philharmonic|philharmoniker|philharmonia|sinfonieorchester|symphonieorchester|staatskapelle|gewandhausorchester|concertgebouw|symphony|sinfonietta|rundfunkorchester|kammerorchester)\b|交响乐团|爱乐乐团|爱乐|管弦乐团|乐团|学院乐团|交響楽団|フィルハーモニー/i;
 
 const ENSEMBLE_PATTERN =
-  /\b(?:quartet|quartett|quatuor|trio|quintet|quintett|sextet|octet|ensemble|consort|choir|chorus|chor|chœur|choeur|singers|soloists|collegium|camerata|academy\s+of|players|baroque|musici|virtuosi|capella|kapelle|band)\b|四重奏|三重奏|五重奏|室内乐团|合唱团|室内合奏团|合奏团|カルテット|クァルテット/i;
+  /\b(?:quartet|quartett|quatuor|trio|quintet|quintett|sextet|octet|ensemble|consort|choir|chorus|chor|chœur|choeur|singers|soloists|collegium|camerata|academy\s+of|players|baroque|musici|virtuosi|capella|kapelle|band)\b|四重奏|三重奏|五重奏|重奏|室内乐团|合唱团|室内合奏团|合奏团|古乐学会|カルテット|クァルテット/i;
 
 export const classifyEnsembleHeuristic = (name: string): "orchestra" | "ensemble" | null => {
   if (!name.trim()) return null;
   if (ORCHESTRA_PATTERN.test(name)) return "orchestra";
   if (ENSEMBLE_PATTERN.test(name)) return "ensemble";
   return null;
+};
+
+const BARE_COLLECTIVE_SUFFIX_PATTERN =
+  /^(?:(?:the|his|her|its)\s+)?(?:chorus|choir|chor|chœur|choeur|orchestra|orchester|orchestre|ensemble|players|singers|friends|consort|soloists|band|strings|winds|voices|合唱团|乐团|管弦乐团|室内乐团)$/i;
+
+const isInvertedPersonName = (value: string): boolean => {
+  const parts = value.split(",");
+  if (parts.length !== 2) return false;
+  const left = parts[0]!.trim();
+  const right = parts[1]!.trim();
+  if (!left || !right) return false;
+  if (classifyEnsembleHeuristic(value)) return false;
+  if (/[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/.test(value)) return false;
+  const leftWords = left.split(/\s+/).filter(Boolean);
+  const rightWords = right.split(/\s+/).filter(Boolean);
+  return leftWords.length === 1 && rightWords.length >= 1 && rightWords.length <= 3;
+};
+
+const splitAmpersandCredit = (segment: string): string[] => {
+  const trimmed = segment.trim();
+  if (!trimmed) return [];
+  if (!/\s&\s/.test(trimmed)) return [trimmed];
+  const parts = trimmed.split(/\s+&\s+/).map((p) => p.trim()).filter(Boolean);
+  if (parts.length <= 1) return [trimmed];
+  const merged: string[] = [parts[0]!];
+  for (let i = 1; i < parts.length; i++) {
+    const right = parts[i]!;
+    if (BARE_COLLECTIVE_SUFFIX_PATTERN.test(right)) {
+      merged[merged.length - 1] = `${merged[merged.length - 1]} & ${right}`;
+    } else {
+      merged.push(right);
+    }
+  }
+  return merged;
+};
+
+export const splitClassicalCreditList = (raw: string, isComposer = false): string[] => {
+  const trimmed = raw.trim();
+  if (!trimmed) return [];
+
+  const results: string[] = [];
+  const primarySegments = trimmed
+    .split(/\s*(?:;|、|\/)\s*/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  for (const segment of primarySegments) {
+    const hasAmpersand = /\s&\s/.test(segment);
+    const commaCount = (segment.match(/,/g) ?? []).length;
+    const shouldSplitCommas =
+      commaCount >= 2 ||
+      (commaCount === 1 && hasAmpersand) ||
+      (commaCount === 1 && !isInvertedPersonName(segment) && isComposer);
+
+    const commaPieces = shouldSplitCommas
+      ? segment
+          .split(/\s*,\s*/)
+          .map((p) => p.trim())
+          .filter(Boolean)
+      : [segment];
+
+    for (const piece of commaPieces) {
+      for (const token of splitAmpersandCredit(piece)) {
+        if (token) results.push(token);
+      }
+    }
+  }
+
+  return [...new Set(results)];
 };
 
 export const computePersonSortName = (name: string): string => {
@@ -487,11 +662,17 @@ const CLASSICAL_GENRE_PATTERN =
 export const isClassicalGenre = (genre?: string): boolean =>
   Boolean(genre && CLASSICAL_GENRE_PATTERN.test(genre));
 
+const ROMAN_MOVEMENT_MARKER =
+  /^[IVX]{1,5}(?:[a-z](?:-[a-z])?)?(?:\.(?:\s|$)|(?=\s))/;
+
 const STRUCTURAL_MOVEMENT_MARKER =
-  /^(?:[IVX]{1,5}(?:\.|(?=\s))|\d{1,2}\.(?:\s|$)|(?:No|Nr|Mov|Movement|Mvt|Act|Scene|Part|Parte|Section|Satz|Teil|Var|Variation)\.?[\s\dIVX]|第[一二三四五六七八九十\d]+[乐樂]章|第[一二三四五六七八九十\d]+[幕场場首部变變])/i;
+  /^(?:\d{1,2}\.(?:\s|$)|(?:No|Nr|Mov|Movement|Mvt|Act|Scene|Part|Parte|Section|Satz|Teil|Var|Variation|Variations)\.?[\s\dIVX]|第[一二三四五六七八九十\d]+[乐樂]章|第[一二三四五六七八九十\d]+[幕场場首部变變])/i;
 
 const CLASSICAL_MOVEMENT_OPENING =
-  /^(?:Allegro|Adagio|Andante|Andantino|Presto|Prestissimo|Vivace|Largo|Larghetto|Lento|Moderato|Scherzo|Menuetto|Minuet|Finale|Rondo|Prelude|Prélude|Fugue|Fuga|Toccata|Allemande|Courante|Sarabande|Gigue|Bourrée|Gavotte|Passepied|Siciliana|Aria|Recitative|Recitativo|Overture|Ouverture|Sinfonia|Kyrie|Gloria|Credo|Sanctus|Benedictus|Agnus\s+Dei|Dies\s+irae|Introitus|Lacrimosa|Offertorium|Intermezzo|Nocturne|Romanze|Romance|Tema|Theme|Cadenza|Coda|Grave|Maestoso|Molto|Poco|Assai)\b/i;
+  /^(?:Allegro|Adagio|Andante|Andantino|Presto|Prestissimo|Vivace|Largo|Larghetto|Lento|Moderato|Scherzo|Menuetto|Minuet|Finale|Rondo|Prelude|Prélude|Interlude|Intermezzo|Fugue|Fuga|Toccata|Allemande|Courante|Sarabande|Gigue|Bourrée|Gavotte|Passepied|Siciliana|Aria|Recitative|Recitativo|Overture|Ouvertüre|Ouverture|Sinfonia|Kyrie|Gloria|Credo|Sanctus|Benedictus|Agnus\s+Dei|Dies\s+irae|Introitus|Lacrimosa|Offertorium|Nocturne|Romanze|Romance|Tema|Theme|Variation|Variations|Introduction|Entr['’]acte|Prologue|Epilogue|Cadenza|Coda|Grave|Maestoso|Molto|Poco|Assai)\b/i;
+
+const STANDALONE_CLASSICAL_WORK_PATTERN =
+  /\b(?:overture|ouvertüre|ouverture|nocturne|ballade|scherzo|etude|étude|prelude|prélude|impromptu|rhapsody|boléro|bolero|symphonic\s+poem|waltz|valse|mazurka|polonaise|rondo|fantasia|fantasy|variations|gymnopédie|arabesque|bagatelle|intermezzo|sonatina|duet|canon|caprice|romance|elegy|barcarolle|berceuse|humoresque|toccata|fugue|passacaglia|chaconne|aria|lied|ave\s+maria|requiem|mass|symphony|concerto|sonata|quartet|quintet|trio|suite|partita|serenade|divertimento|sinfonia)\b|序曲|夜曲|叙事曲|谐谑曲|练习曲|前奏曲|即兴曲|狂想曲|圆舞曲|回旋曲|幻想曲|变奏曲|交响曲|协奏曲|奏鸣曲|四重奏|三重奏|五重奏|组曲|安魂曲|弥撒/i;
 
 const splitTitlePrefixAndMovement = (
   title: string,
@@ -508,7 +689,8 @@ const splitTitlePrefixAndMovement = (
       if (idx <= 0) break;
       const prefix = trimmed.slice(0, idx).trim();
       const movement = trimmed.slice(idx + delimiter.length).trim();
-      const structural = STRUCTURAL_MOVEMENT_MARKER.test(movement);
+      const structural =
+        ROMAN_MOVEMENT_MARKER.test(movement) || STRUCTURAL_MOVEMENT_MARKER.test(movement);
       const matched =
         structural || (allowTempoMarker && CLASSICAL_MOVEMENT_OPENING.test(movement));
       if (prefix.length >= 4 && movement.length >= 2 && matched) {
@@ -569,10 +751,29 @@ export const computeWorkId = (
   return `wk_${createHash("sha256").update(key).digest("hex").slice(0, 16)}`;
 };
 
+const extractTrackComposer = (track: Track): string | undefined => {
+  if (track.composer?.trim()) {
+    const parts = splitClassicalCreditList(track.composer, true);
+    const known = parts.find((part) => isKnownClassicalComposer(part));
+    return known ?? parts[0] ?? track.composer.trim();
+  }
+  for (const artist of track.artists) {
+    const parts = splitClassicalCreditList(artist.name, true);
+    const known = parts.find((part) => isKnownClassicalComposer(part));
+    if (known) return known;
+  }
+  return undefined;
+};
+
 const trackHasClassicalSignal = (track: Track): boolean =>
   isClassicalGenre(track.genre) ||
   isKnownClassicalComposer(track.composer) ||
-  track.artists.some((artist) => isKnownClassicalComposer(artist.name)) ||
+  (track.composer
+    ? splitClassicalCreditList(track.composer, true).some((name) => isKnownClassicalComposer(name))
+    : false) ||
+  track.artists.some((artist) =>
+    splitClassicalCreditList(artist.name, true).some((name) => isKnownClassicalComposer(name)),
+  ) ||
   isKnownClassicalComposer(track.album?.artist) ||
   extractCatalogToken(track.title) !== undefined ||
   extractCatalogToken(track.workTitle) !== undefined ||
@@ -584,6 +785,20 @@ export const groupAlbumWorks = (
   if (tracks.length === 0) return { works: [], hasClassicalGrouping: false };
 
   const albumHasClassicalSignal = tracks.some(trackHasClassicalSignal);
+  const albumIsClassical = tracks.some(
+    (track) =>
+      isClassicalGenre(track.genre) ||
+      Boolean(
+        track.composer &&
+          splitClassicalCreditList(track.composer, true).some((name) =>
+            isKnownClassicalComposer(name),
+          ),
+      ) ||
+      track.artists.some((artist) =>
+        splitClassicalCreditList(artist.name, true).some((name) => isKnownClassicalComposer(name)),
+      ) ||
+      isKnownClassicalComposer(track.album?.artist),
+  );
   const works: AlbumWorkGroup[] = [];
   let groupSeq = 0;
 
@@ -658,10 +873,7 @@ export const groupAlbumWorks = (
       if (groupTracks.length >= 2 && runHasClassicalContext) {
         const catalog = extractCatalogToken(parsedFirst.prefix);
         const composer =
-          groupTracks.find((t) => t.composer?.trim())?.composer?.trim() ??
-          groupTracks
-            .flatMap((t) => t.artists.map((artist) => artist.name))
-            .find((name) => isKnownClassicalComposer(name));
+          groupTracks.map(extractTrackComposer).find(Boolean);
         const workId = computeWorkId(composer, parsedFirst.prefix, catalog);
         groupSeq++;
         works.push({
@@ -678,6 +890,36 @@ export const groupAlbumWorks = (
         index = cursor;
         continue;
       }
+    }
+
+    // 单轨独立古典作品（如序曲、夜曲、变奏曲、带 Op./WoO/BWV/K. 编号的单乐章作品）
+    const standaloneTitle = parsedFirst ? parsedFirst.prefix : first.title.trim();
+    const standaloneCatalog = extractCatalogToken(standaloneTitle) ?? extractCatalogToken(first.title);
+    const standaloneComposer = extractTrackComposer(first);
+    const hasKnownComposer = Boolean(standaloneComposer && isKnownClassicalComposer(standaloneComposer));
+    const matchesCatalogRule = Boolean(
+      standaloneCatalog && (hasKnownComposer || albumIsClassical),
+    );
+    const titleTokens = standaloneTitle.split(/\s+/).filter(Boolean);
+    const hasSpecificWorkTitle =
+      titleTokens.length >= 2 || /[\u4e00-\u9fff]{3,}/.test(standaloneTitle);
+    const matchesFormRule = Boolean(
+      hasKnownComposer && hasSpecificWorkTitle && STANDALONE_CLASSICAL_WORK_PATTERN.test(standaloneTitle),
+    );
+    if (standaloneTitle && (matchesCatalogRule || matchesFormRule)) {
+      const workId = computeWorkId(standaloneComposer, standaloneTitle, standaloneCatalog);
+      groupSeq++;
+      works.push({
+        id: `${workId}_d${disc}_${groupSeq}`,
+        workId,
+        disc,
+        composer: standaloneComposer,
+        title: standaloneTitle,
+        catalogNumber: standaloneCatalog,
+        trackIds: [first.id],
+        durationMs: first.duration,
+        source: "heuristic",
+      });
     }
 
     index++;

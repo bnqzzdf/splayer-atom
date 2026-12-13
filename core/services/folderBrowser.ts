@@ -81,6 +81,16 @@ const collator = new Intl.Collator(undefined, {
   numeric: true,
 });
 
+export const isDiskIoError = (error: unknown): boolean => {
+  if (error && typeof error === "object") {
+    const record = error as { code?: unknown; errno?: unknown; cause?: unknown };
+    if (record.code === "EIO" || record.errno === -5) return true;
+    if (record.cause && record.cause !== error && isDiskIoError(record.cause)) return true;
+  }
+  const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
+  return /\bEIO\b/i.test(message) || /(?:i\/o error|input\/output error)/i.test(message);
+};
+
 const extension = (value: string): string => path.extname(value).slice(1).toLowerCase();
 const pathKey = (value: string): string => {
   const resolved = path.resolve(value);
@@ -278,7 +288,7 @@ const readPrefix = async (filePath: string, length = 32): Promise<Buffer> => {
     const { bytesRead } = await handle.read(buffer, 0, length, 0);
     return buffer.subarray(0, bytesRead);
   } finally {
-    await handle.close();
+    await handle.close().catch(() => undefined);
   }
 };
 
@@ -689,7 +699,8 @@ export const browseFolder = async (
   let directoryStat;
   try {
     directoryStat = await fs.stat(resolved.path);
-  } catch {
+  } catch (error) {
+    if (isDiskIoError(error)) throw error;
     return {
       path: resolved.path,
       root: resolved.root,
@@ -1541,7 +1552,7 @@ export const readFolderTextMaterial = async (input: string): Promise<FolderTextM
       size: material.entry.size,
     };
   } finally {
-    await handle.close();
+    await handle.close().catch(() => undefined);
   }
 };
 

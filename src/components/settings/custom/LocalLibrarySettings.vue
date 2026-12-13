@@ -1,17 +1,61 @@
 <script setup lang="ts">
 import { useLibraryStore } from "@/stores/library";
+import { subscribeCoreControlEvent } from "@/core/controlEventClient";
+import { toast } from "@/composables/useToast";
 import FolderManager from "@/components/library/FolderManager.vue";
 
 const { t } = useI18n();
 const libraryStore = useLibraryStore();
 const { scanDirs, scanning, scanProgress } = storeToRefs(libraryStore);
 
+const lastIoErrors = ref(0);
+const lastIoErrorSamples = ref<string[]>([]);
+const samplesExpanded = ref(false);
+let unsubscribeScan: (() => void) | null = null;
+let disposed = false;
+
 const scanPercent = computed(() => {
   if (!scanProgress.value?.total) return 0;
   return Math.min(100, Math.round((scanProgress.value.scanned / scanProgress.value.total) * 100));
 });
 
-onMounted(() => void libraryStore.syncScanProgress());
+const liveIoErrors = computed(() => scanProgress.value?.ioErrorCount ?? 0);
+
+const syncLastIoErrors = async (): Promise<void> => {
+  const res = await libraryStore.getMetadataStatus().catch(() => null);
+  if (disposed || !res?.success || !res.data) return;
+  lastIoErrors.value = res.data.lastScanIoErrors ?? 0;
+  lastIoErrorSamples.value = res.data.lastScanIoErrorSamples ?? [];
+};
+
+onMounted(() => {
+  void libraryStore.syncScanProgress();
+  void syncLastIoErrors();
+  unsubscribeScan = subscribeCoreControlEvent("libraryScanProgress", (data) => {
+    const count = data.ioErrorCount ?? 0;
+    if (data.phase === "scanning") {
+      if (count > 0) {
+        lastIoErrors.value = count;
+        lastIoErrorSamples.value = data.ioErrorSamples ?? [];
+      }
+      return;
+    }
+    if (data.phase === "done") {
+      lastIoErrors.value = count;
+      lastIoErrorSamples.value = data.ioErrorSamples ?? [];
+      if (count > 0) {
+        toast.warning(t("library.scanIoErrorToast", { count }));
+      }
+      void syncLastIoErrors();
+    }
+  });
+});
+
+onBeforeUnmount(() => {
+  disposed = true;
+  unsubscribeScan?.();
+  unsubscribeScan = null;
+});
 </script>
 
 <template>
@@ -63,7 +107,7 @@ onMounted(() => void libraryStore.syncScanProgress());
 
       <div
         v-if="scanning && scanProgress"
-        class="flex items-center gap-2 rounded-lg bg-on-surface/4 px-3 py-2 text-sm text-on-surface-variant/70"
+        class="flex flex-wrap items-center gap-2 rounded-lg bg-on-surface/4 px-3 py-2 text-sm text-on-surface-variant/70"
       >
         <SLoading class="size-3.5 shrink-0 text-primary" />
         <span v-if="scanProgress.stage === 'discovering'">{{ t("library.scanDiscovering") }}</span>
@@ -85,8 +129,49 @@ onMounted(() => void libraryStore.syncScanProgress());
         >
           {{ scanPercent }}%
         </span>
+        <span
+          v-if="liveIoErrors > 0"
+          class="ml-auto inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300"
+        >
+          <IconLucideAlertTriangle class="size-3.5 shrink-0" />
+          {{ t("library.scanIoErrorLive", { count: liveIoErrors }) }}
+        </span>
       </div>
       <p v-else class="text-xs text-on-surface-variant/50">{{ t("library.scanIdleHint") }}</p>
+
+      <div
+        v-if="!scanning && lastIoErrors > 0"
+        role="alert"
+        class="flex flex-col gap-2 rounded-xl border border-solid border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-200"
+      >
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2 font-medium">
+            <IconLucideAlertTriangle class="size-4 shrink-0 text-amber-600 dark:text-amber-300" />
+            <span>{{ t("library.scanIoErrorSummary", { count: lastIoErrors }) }}</span>
+          </div>
+          <button
+            v-if="lastIoErrorSamples.length > 0"
+            type="button"
+            class="text-xs font-medium underline underline-offset-2 opacity-80 hover:opacity-100"
+            @click="samplesExpanded = !samplesExpanded"
+          >
+            {{
+              samplesExpanded
+                ? t("library.scanIoErrorHideSamples")
+                : t("library.scanIoErrorShowSamples", { count: lastIoErrorSamples.length })
+            }}
+          </button>
+        </div>
+        <p class="m-0 leading-relaxed opacity-85">{{ t("library.scanIoErrorHint") }}</p>
+        <ul
+          v-if="samplesExpanded && lastIoErrorSamples.length > 0"
+          class="m-0 flex flex-col gap-1 rounded-lg bg-black/5 px-3 py-2 font-mono text-[11px] dark:bg-white/5"
+        >
+          <li v-for="sample in lastIoErrorSamples" :key="sample" class="break-all">
+            {{ sample }}
+          </li>
+        </ul>
+      </div>
     </section>
   </div>
 </template>

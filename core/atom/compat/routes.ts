@@ -1,12 +1,16 @@
 import { Hono, type Context } from "hono";
 import {
+  applyBoxSetOverride,
   deleteTracksByDir,
+  exportAlbumSidecarMetadata,
   getAlbumClassicalDetail,
   getAlbumList,
   getAlbumTracks,
   getAllTracks,
   getArtistList,
   getArtistTracks,
+  getBoxSetDetail,
+  getBoxSets,
   getComposerDetail,
   getComposers,
   getFilteredAlbums,
@@ -23,6 +27,8 @@ import {
   getTracksByIds,
   getWorkDetail,
   getWorks,
+  importAlbumSidecarMetadata,
+  parseAtomSidecarJson,
   quickSearchLocalLibrary,
   rebuildClassicalIndexes,
   searchTracks,
@@ -30,6 +36,7 @@ import {
 import type {
   AudioFormatBucket,
   BatchMetadataEditRequest,
+  BoxSetOverrideRequest,
   ClassicalPersonRole,
   ContainerFilter,
   LibraryFilterParams,
@@ -135,6 +142,7 @@ const parseFilterParams = (c: Context): LibraryFilterParams => {
   const decade = c.req.query("decade")?.trim();
   const q = c.req.query("q")?.trim();
   const sort = c.req.query("sort")?.trim();
+  const collapseBoxSetsRaw = c.req.query("collapseBoxSets")?.trim().toLowerCase();
   if (composerId) params.composerId = composerId;
   if (performerId) params.performerId = performerId;
   if (roleRaw && VALID_ROLES.has(roleRaw as ClassicalPersonRole)) {
@@ -152,6 +160,9 @@ const parseFilterParams = (c: Context): LibraryFilterParams => {
   if (q) params.q = q;
   if (sort) params.sort = sort;
   if (orderRaw === "asc" || orderRaw === "desc") params.order = orderRaw;
+  if (collapseBoxSetsRaw === "true" || collapseBoxSetsRaw === "1") {
+    params.collapseBoxSets = true;
+  }
   return params;
 };
 
@@ -165,7 +176,8 @@ const hasFilterQuery = (params: LibraryFilterParams): boolean =>
       params.format ||
       params.container ||
       params.decade ||
-      params.q,
+      params.q ||
+      params.collapseBoxSets,
   );
 
 export const buildAtomCompatRoutes = (): Hono => {
@@ -187,6 +199,58 @@ export const buildAtomCompatRoutes = (): Hono => {
       return c.json({ data: hasFilterQuery(params) ? getFilteredAlbums(params) : getAlbumList() });
     } catch (error) {
       return c.json({ error: errorMessage(error) }, 500);
+    }
+  });
+
+  api.get("/library/box-sets", (c) => {
+    try {
+      const params = parseFilterParams(c);
+      return c.json({
+        data: getBoxSets({
+          q: params.q,
+          sort: params.sort,
+          order: params.order,
+        }),
+      });
+    } catch (error) {
+      return c.json({ error: errorMessage(error) }, 500);
+    }
+  });
+
+  api.get("/library/box-sets/:id", (c) => {
+    try {
+      const detail = getBoxSetDetail(c.req.param("id"));
+      if (!detail) return c.json({ error: "BOX_SET_NOT_FOUND" }, 404);
+      return c.json({ data: detail });
+    } catch (error) {
+      return c.json({ error: errorMessage(error) }, 500);
+    }
+  });
+
+  api.post("/library/box-sets/override", async (c) => {
+    const body = (await c.req.json().catch(() => null)) as Partial<BoxSetOverrideRequest> | null;
+    const validActions = new Set(["include", "exclude", "rename", "reset"]);
+    if (
+      !body ||
+      typeof body.action !== "string" ||
+      !validActions.has(body.action) ||
+      (typeof body.rootDir !== "string" &&
+        (!Array.isArray(body.albumIds) || body.albumIds.length === 0))
+    ) {
+      return c.json({ success: false, error: "box_set_override_invalid" }, 400);
+    }
+    try {
+      const data = applyBoxSetOverride({
+        action: body.action as BoxSetOverrideRequest["action"],
+        rootDir: typeof body.rootDir === "string" ? body.rootDir : undefined,
+        albumIds: Array.isArray(body.albumIds)
+          ? body.albumIds.filter((id): id is string => typeof id === "string")
+          : undefined,
+        title: typeof body.title === "string" ? body.title : undefined,
+      });
+      return c.json({ success: true, data });
+    } catch (error) {
+      return c.json({ success: false, error: errorMessage(error) }, 400);
     }
   });
 
@@ -293,6 +357,36 @@ export const buildAtomCompatRoutes = (): Hono => {
       });
     } catch (error) {
       return c.json({ error: errorMessage(error) }, 500);
+    }
+  });
+
+  api.get("/library/albums/:albumId/sidecar-export", (c) => {
+    try {
+      return c.json({
+        data: exportAlbumSidecarMetadata(c.req.param("albumId"), c.req.query("name")),
+      });
+    } catch (error) {
+      return c.json({ error: errorMessage(error) }, 500);
+    }
+  });
+
+  api.post("/library/albums/:albumId/sidecar-import", async (c) => {
+    const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+    const rawSidecar =
+      body && typeof body === "object" && "sidecar" in body ? body.sidecar : body;
+    const parsed = parseAtomSidecarJson(rawSidecar);
+    if (!parsed) {
+      return c.json({ success: false, error: "invalid_sidecar_metadata" }, 400);
+    }
+    try {
+      const result = importAlbumSidecarMetadata(
+        c.req.param("albumId"),
+        parsed,
+        c.req.query("name"),
+      );
+      return c.json({ success: true, data: result });
+    } catch (error) {
+      return c.json({ success: false, error: errorMessage(error) }, 400);
     }
   });
 

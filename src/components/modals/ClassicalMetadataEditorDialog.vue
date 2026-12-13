@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type {
+  AtomSidecarMetadata,
   BatchMetadataEditResult,
   ClassicalMetadataPatch,
   MusicBrainzReleaseCandidate,
@@ -9,9 +10,11 @@ import type { Track } from "@shared/types/player";
 import { useLibraryStore } from "@/stores/library";
 import { toast } from "@/composables/useToast";
 import IconCheck from "~icons/lucide/check";
+import IconDownload from "~icons/lucide/download";
 import IconRotateCcw from "~icons/lucide/rotate-ccw";
 import IconShieldCheck from "~icons/lucide/shield-check";
 import IconSparkles from "~icons/lucide/sparkles";
+import IconUpload from "~icons/lucide/upload";
 
 type EditorTab = "edit" | "musicbrainz";
 type TextFieldKey =
@@ -56,6 +59,9 @@ const activeTab = ref<EditorTab>("edit");
 const writeBackToFiles = ref(false);
 const saving = ref(false);
 const resetting = ref(false);
+const sidecarExporting = ref(false);
+const sidecarImporting = ref(false);
+const sidecarFileInputRef = ref<HTMLInputElement | null>(null);
 
 const form = reactive<Record<TextFieldKey, string> & Record<NumberFieldKey, number | null>>({
   composer: "",
@@ -371,6 +377,100 @@ const handleApplyMusicBrainz = async (): Promise<void> => {
 const onTabChange = (key: string): void => {
   activeTab.value = key === "musicbrainz" && props.albumId ? "musicbrainz" : "edit";
 };
+
+const handleExportSidecar = async (): Promise<void> => {
+  if (!props.albumId || sidecarExporting.value) return;
+  sidecarExporting.value = true;
+  try {
+    const res = await libraryStore.exportAlbumSidecar(props.albumId, props.albumName);
+    if (!res.success || !res.data) {
+      toast.error(`${t("classical.sidecar.exportFailed")}: ${res.error ?? "UNKNOWN"}`);
+      return;
+    }
+    const blob = new Blob([JSON.stringify(res.data, null, 2)], {
+      type: "application/json;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "atom-metadata.json";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    toast.success(t("classical.sidecar.exportSuccess"));
+  } finally {
+    sidecarExporting.value = false;
+  }
+};
+
+const triggerImportSidecar = (): void => {
+  if (!props.albumId || sidecarImporting.value) return;
+  sidecarFileInputRef.value?.click();
+};
+
+const handleSidecarFileChange = async (event: Event): Promise<void> => {
+  const input = event.target as HTMLInputElement | null;
+  const file = input?.files?.[0];
+  if (input) input.value = "";
+  if (!file || !props.albumId || sidecarImporting.value) return;
+  sidecarImporting.value = true;
+  try {
+    const raw = await file.text();
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      toast.error(t("classical.sidecar.importInvalid"));
+      return;
+    }
+    if (
+      !parsed ||
+      typeof parsed !== "object" ||
+      (parsed as Partial<AtomSidecarMetadata>).version !== 1 ||
+      !Array.isArray((parsed as Partial<AtomSidecarMetadata>).tracks)
+    ) {
+      toast.error(t("classical.sidecar.importInvalid"));
+      return;
+    }
+    const res = await libraryStore.importAlbumSidecar(
+      props.albumId,
+      parsed as AtomSidecarMetadata,
+      props.albumName,
+    );
+    if (!res.success || !res.data) {
+      toast.error(`${t("classical.sidecar.importFailed")}: ${res.error ?? "UNKNOWN"}`);
+      return;
+    }
+    const summary = res.data;
+    if (summary.unmatchedEntries > 0) {
+      toast.success(
+        t("classical.sidecar.importSuccessPartial", {
+          matched: summary.matchedTracks,
+          saved: summary.overrideSaved,
+          unmatched: summary.unmatchedEntries,
+        }),
+      );
+    } else {
+      toast.success(
+        t("classical.sidecar.importSuccess", {
+          matched: summary.matchedTracks,
+          saved: summary.overrideSaved,
+        }),
+      );
+    }
+    emit("saved", {
+      updatedTracks: summary.matchedTracks,
+      overrideSaved: summary.overrideSaved,
+      writtenFiles: 0,
+      skippedReadOnly: 0,
+      errors: [],
+    });
+    emit("update:open", false);
+  } finally {
+    sidecarImporting.value = false;
+  }
+};
 </script>
 
 <template>
@@ -394,14 +494,47 @@ const onTabChange = (key: string): void => {
       </div>
 
       <div
-        class="flex items-start gap-2.5 rounded-xl border border-solid border-primary/20 bg-primary/6 px-3.5 py-2.5 text-xs text-on-surface"
+        class="flex flex-wrap items-start justify-between gap-2.5 rounded-xl border border-solid border-primary/20 bg-primary/6 px-3.5 py-2.5 text-xs text-on-surface"
       >
-        <IconShieldCheck class="mt-0.5 size-4 shrink-0 text-primary" />
-        <div class="min-w-0 flex-1 leading-relaxed">
-          <div>{{ t("classical.editor.safeNotice") }}</div>
-          <div class="mt-1 text-on-surface-variant/75">
-            {{ t("classical.editor.editingCount", { count: tracks.length }) }}
+        <div class="flex min-w-0 flex-1 items-start gap-2.5">
+          <IconShieldCheck class="mt-0.5 size-4 shrink-0 text-primary" />
+          <div class="min-w-0 flex-1 leading-relaxed">
+            <div>{{ t("classical.editor.safeNotice") }}</div>
+            <div class="mt-1 text-on-surface-variant/75">
+              {{ t("classical.editor.editingCount", { count: tracks.length }) }}
+            </div>
           </div>
+        </div>
+        <div v-if="albumId" class="flex shrink-0 flex-wrap items-center gap-1.5">
+          <input
+            ref="sidecarFileInputRef"
+            type="file"
+            accept=".json,application/json"
+            class="hidden"
+            @change="handleSidecarFileChange"
+          />
+          <SButton
+            variant="secondary"
+            size="tiny"
+            round
+            :loading="sidecarExporting"
+            :disabled="saving || mbApplying || sidecarImporting"
+            @click="handleExportSidecar"
+          >
+            <template #icon><IconDownload class="size-3.5" /></template>
+            {{ t("classical.sidecar.exportAction") }}
+          </SButton>
+          <SButton
+            variant="secondary"
+            size="tiny"
+            round
+            :loading="sidecarImporting"
+            :disabled="saving || mbApplying || sidecarExporting"
+            @click="triggerImportSidecar"
+          >
+            <template #icon><IconUpload class="size-3.5" /></template>
+            {{ t("classical.sidecar.importAction") }}
+          </SButton>
         </div>
       </div>
 

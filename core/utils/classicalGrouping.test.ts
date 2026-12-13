@@ -10,9 +10,11 @@ import {
   groupAlbumWorks,
   isClassicalGenre,
   isKnownClassicalComposer,
+  lookupConductorInfo,
   normalizeCatalogToken,
   parseCatalogParts,
   parsePerformerRoleText,
+  splitClassicalCreditList,
 } from "./classicalGrouping";
 
 const makeTrack = (overrides: Partial<Track> & { id: string; title: string }): Track => ({
@@ -131,12 +133,15 @@ test("groupAlbumWorks applies conservative Tier 3 fallback for classical movemen
 
   const { works, hasClassicalGrouping } = groupAlbumWorks(tracks);
   assert.equal(hasClassicalGrouping, true);
-  assert.equal(works.length, 1);
-  assert.equal(works[0]!.source, "heuristic");
-  assert.equal(works[0]!.title, "Piano Sonata No. 7 in B-Flat Major, Op. 83");
-  assert.equal(works[0]!.catalogNumber, "Op. 83");
-  assert.equal(works[0]!.composer, "Serge Prokofiev");
-  assert.deepEqual(works[0]!.trackIds, ["p2", "p3", "p4"]);
+  assert.equal(works.length, 2);
+  assert.equal(works[0]!.title, "Piano Sonata No. 3 in A Minor, Op. 28");
+  assert.equal(works[0]!.catalogNumber, "Op. 28");
+  assert.deepEqual(works[0]!.trackIds, ["p1"]);
+  assert.equal(works[1]!.source, "heuristic");
+  assert.equal(works[1]!.title, "Piano Sonata No. 7 in B-Flat Major, Op. 83");
+  assert.equal(works[1]!.catalogNumber, "Op. 83");
+  assert.equal(works[1]!.composer, "Serge Prokofiev");
+  assert.deepEqual(works[1]!.trackIds, ["p2", "p3", "p4"]);
 });
 
 test("groupAlbumWorks does not false-positive on pop albums", () => {
@@ -190,4 +195,142 @@ test("catalog parsing preserves sub-numbers and separates performer roles cleanl
     name: "Claudio Abbado",
     explicitRole: "conductor",
   });
+});
+
+test("Phase 4 real-library sub-movement Roman suffixes, standalone classical works, and non-classical protection", () => {
+  const beethovenTracks: Track[] = [
+    makeTrack({
+      id: "b9-4a",
+      disc: 1,
+      track: 1,
+      composer: "Ludwig van Beethoven",
+      title: 'Symphony No. 9 in D Minor, Op. 125 "Choral": IVa-b. Presto – Allegro assai',
+    }),
+    makeTrack({
+      id: "b9-4c",
+      disc: 1,
+      track: 2,
+      composer: "Ludwig van Beethoven",
+      title: 'Symphony No. 9 in D Minor, Op. 125 "Choral": IVc-j. Presto – Allegro assai vivace',
+    }),
+    makeTrack({
+      id: "cs1-a",
+      disc: 1,
+      track: 3,
+      composer: "Ludwig van Beethoven",
+      title: "Cello Sonata No. 1 in F Major, Op. 5 No. 1: Ia. Adagio sostenuto –",
+    }),
+    makeTrack({
+      id: "cs1-b",
+      disc: 1,
+      track: 4,
+      composer: "Ludwig van Beethoven",
+      title: "Cello Sonata No. 1 in F Major, Op. 5 No. 1: Ib. Allegro",
+    }),
+    makeTrack({
+      id: "cs1-c",
+      disc: 1,
+      track: 5,
+      composer: "Ludwig van Beethoven",
+      title: "Cello Sonata No. 1 in F Major, Op. 5 No. 1: Ic. Adagio – Presto",
+    }),
+    makeTrack({
+      id: "cs1-2",
+      disc: 1,
+      track: 6,
+      composer: "Ludwig van Beethoven",
+      title: "Cello Sonata No. 1 in F Major, Op. 5 No. 1: II. Rondo. Allegro vivace",
+    }),
+    makeTrack({
+      id: "ov-coriolan",
+      disc: 1,
+      track: 7,
+      composer: "Ludwig van Beethoven",
+      title: "Coriolan Overture, Op. 62",
+    }),
+    makeTrack({
+      id: "ov-prometheus",
+      disc: 1,
+      track: 8,
+      composer: "Ludwig van Beethoven",
+      title: "Die Geschöpfe des Prometheus, Op. 43: Overture",
+    }),
+    makeTrack({
+      id: "woo40",
+      disc: 1,
+      track: 9,
+      composer: "Ludwig van Beethoven",
+      title: "12 Variations in F Major, WoO 40: Theme. Variations 1-12 – Coda",
+    }),
+    makeTrack({
+      id: "satie-1",
+      disc: 1,
+      track: 10,
+      composer: "Erik Satie",
+      title: "Gymnopédie No. 1",
+    }),
+  ];
+
+  const { works, hasClassicalGrouping } = groupAlbumWorks(beethovenTracks);
+  assert.equal(hasClassicalGrouping, true);
+  assert.equal(works.length, 6);
+  assert.deepEqual(works[0]!.trackIds, ["b9-4a", "b9-4c"]);
+  assert.deepEqual(works[1]!.trackIds, ["cs1-a", "cs1-b", "cs1-c", "cs1-2"]);
+  assert.deepEqual(works[2]!.trackIds, ["ov-coriolan"]);
+  assert.equal(works[2]!.title, "Coriolan Overture, Op. 62");
+  assert.deepEqual(works[3]!.trackIds, ["ov-prometheus"]);
+  assert.equal(works[3]!.title, "Die Geschöpfe des Prometheus, Op. 43");
+  assert.deepEqual(works[4]!.trackIds, ["woo40"]);
+  assert.equal(works[4]!.title, "12 Variations in F Major, WoO 40");
+  assert.deepEqual(works[5]!.trackIds, ["satie-1"]);
+  assert.equal(works[5]!.title, "Gymnopédie No. 1");
+
+  // 流行/原声专辑不得误触发独立古典作品
+  const ostTracks: Track[] = [
+    makeTrack({
+      id: "ost-1",
+      genre: "Soundtrack",
+      artists: [{ name: "Hans Zimmer" }],
+      title: "Main Theme Overture",
+    }),
+    makeTrack({
+      id: "ost-2",
+      genre: "Pop",
+      artists: [{ name: "Jay Chou" }],
+      title: "Nocturne",
+    }),
+  ];
+  assert.deepEqual(groupAlbumWorks(ostTracks).works, []);
+});
+
+test("splitClassicalCreditList splits Apple Music compound credits while protecting inverted names and ensembles", () => {
+  assert.deepEqual(
+    splitClassicalCreditList("Alfred Brendel, Vienna Philharmonic & Sir Simon Rattle"),
+    ["Alfred Brendel", "Vienna Philharmonic", "Sir Simon Rattle"],
+  );
+  assert.deepEqual(
+    splitClassicalCreditList("Alfons Kontarsky, Aloys Kontarsky, 维也纳爱乐 & 卡尔・伯姆"),
+    ["Alfons Kontarsky", "Aloys Kontarsky", "维也纳爱乐", "卡尔・伯姆"],
+  );
+  assert.deepEqual(
+    splitClassicalCreditList("Academy of St Martin in the Fields & Sir Neville Marriner"),
+    ["Academy of St Martin in the Fields", "Sir Neville Marriner"],
+  );
+  assert.deepEqual(
+    splitClassicalCreditList("Ludwig van Beethoven & Johann Friedrich Rochlitz", true),
+    ["Ludwig van Beethoven", "Johann Friedrich Rochlitz"],
+  );
+  // 保护倒序人名与带 Chorus 后缀的乐团名
+  assert.deepEqual(splitClassicalCreditList("Beethoven, Ludwig van", true), [
+    "Beethoven, Ludwig van",
+  ]);
+  assert.deepEqual(splitClassicalCreditList("London Symphony Orchestra & Chorus"), [
+    "London Symphony Orchestra & Chorus",
+  ]);
+
+  assert.equal(lookupConductorInfo("Sir Simon Rattle")?.name, "Simon Rattle");
+  assert.equal(lookupConductorInfo("卡尔・伯姆")?.name, "Karl Böhm");
+  assert.equal(lookupConductorInfo("Sir Neville Marriner")?.name, "Neville Marriner");
+  assert.equal(classifyEnsembleHeuristic("维也纳爱乐"), "orchestra");
+  assert.equal(classifyEnsembleHeuristic("古乐学会"), "ensemble");
 });

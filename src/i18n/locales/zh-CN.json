@@ -634,6 +634,12 @@
     "scanProgress": "正在扫描 {scanned}/{total}",
     "scanDiscovering": "正在查找文件…",
     "scanFinalizing": "正在整理曲库…",
+    "scanIoErrorLive": "已跳过 {count} 个磁盘 I/O 失败文件 (EIO)",
+    "scanIoErrorToast": "扫描完成，但检测到 {count} 个文件底层磁盘 I/O 读取失败 (EIO)，已自动跳过",
+    "scanIoErrorSummary": "上次扫描检测到 {count} 个文件底层磁盘 I/O 读取失败（EIO），已跳过",
+    "scanIoErrorHint": "文件所在磁盘或 NAS 可能存在坏块、只读保护或连接异常，请优先检查存储健康并备份数据。",
+    "scanIoErrorShowSamples": "查看示例路径 ({count})",
+    "scanIoErrorHideSamples": "收起示例路径",
     "removeFolder": "移除此目录",
     "removeFolderConfirm": "移除该目录后，其中的歌曲将从本地曲库中删除！",
     "nestedHint": "该目录与已添加目录嵌套，已自动跳过"
@@ -1957,7 +1963,8 @@
     "nav": {
       "composers": "作曲家",
       "works": "作品",
-      "performers": "演绎者"
+      "performers": "演绎者",
+      "boxSets": "套装"
     },
     "roles": {
       "all": "全部",
@@ -2175,6 +2182,57 @@
       "moveUp": "上移",
       "moveDown": "下移",
       "reorderFailed": "调整排序失败"
+    },
+    "boxSets": {
+      "title": "原封套装",
+      "totalCount": "共 {count} 套",
+      "searchPlaceholder": "搜索套装标题、厂牌或作曲家",
+      "sortDiscs": "按碟数",
+      "sortTitle": "按标题",
+      "sortTracks": "按曲目数",
+      "sortDuration": "按总时长",
+      "discsBadge": "{count} 碟",
+      "albumsCount": "{count} 张原封专辑",
+      "bookletBadge": "含册页",
+      "sourceAutoDir": "目录套装",
+      "sourceAutoSeries": "系列套装",
+      "sourceManual": "手动套装",
+      "empty": "暂未识别到本机古典大套装",
+      "noMatch": "没有匹配的套装",
+      "notFound": "未找到该套装",
+      "tabJackets": "原封封面网格",
+      "tabWorks": "跨碟作品索引",
+      "crossDiscSearch": "跨碟搜索碟号、原封标题、作曲家或作品…",
+      "noCrossDiscMatch": "套装内没有匹配的碟片或作品",
+      "renameAction": "重命名套装",
+      "renamePlaceholder": "输入新的套装标题",
+      "renameSuccess": "已更新套装标题",
+      "dissolveAction": "解散套装",
+      "dissolveConfirm": "仅取消套装分组展示（所有子专辑仍保留在专辑列表中，绝不修改或删除磁盘文件）。确定解散吗？",
+      "dissolveSuccess": "已解散该套装分组",
+      "overrideFailed": "更新套装分组失败",
+      "collapseInAlbums": "折叠套装内单碟",
+      "boxSetTag": "套装",
+      "belongsTo": "所属套装：{title}",
+      "discOrder": "第 {order} 碟"
+    },
+    "sidecar": {
+      "exportAction": "导出侧车 JSON",
+      "importAction": "导入侧车 JSON",
+      "exportSuccess": "已导出 atom-metadata.json",
+      "exportFailed": "导出侧车元数据失败",
+      "importSuccess": "已匹配 {matched} 首曲目，保存 {saved} 条覆盖记录",
+      "importSuccessPartial": "已匹配 {matched} 首曲目，保存 {saved} 条覆盖记录（{unmatched} 条未匹配）",
+      "importInvalid": "无效的 atom-metadata.json（需要 version: 1 与 tracks 数组）",
+      "importFailed": "导入侧车元数据失败"
+    },
+    "ioError": {
+      "materialTitle": "底层存储 I/O 读取失败（EIO）",
+      "materialDescription": "文件所在磁盘可能存在坏块、只读保护或连接异常，请优先检查磁盘健康并备份数据。",
+      "scanBannerTitle": "上次扫描有 {count} 个文件因底层磁盘 I/O 错误（EIO）无法读取，已跳过",
+      "scanBannerHint": "在磁盘或共享存储恢复正常前，这些文件对应的待刷新曲目无法重新索引。",
+      "showSamples": "查看异常路径 ({count})",
+      "hideSamples": "收起异常路径"
     }
   }
 }

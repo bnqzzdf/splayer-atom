@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import fsp from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -198,6 +199,194 @@ test("Folder HTTP routes keep material streaming and path authorization inside l
     );
     assert.equal(invalidBatchPlaylist.status, 400);
   } finally {
+    database.closeDatabase();
+    if (previousDataDir === undefined) delete process.env.ATOM_DATA_DIR;
+    else process.env.ATOM_DATA_DIR = previousDataDir;
+    rmSync(dataDir, { recursive: true, force: true });
+    rmSync(root, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
+  }
+});
+
+test("Folder HTTP routes classify disk EIO as 503 { code: EIO } while preserving 400/403/404/409", async () => {
+  const dataDir = mkdtempSync(path.join(tmpdir(), "splayer-folder-eio-data-"));
+  const root = mkdtempSync(path.join(tmpdir(), "splayer-folder-eio-root-"));
+  const outside = mkdtempSync(path.join(tmpdir(), "splayer-folder-eio-outside-"));
+  const previousDataDir = process.env.ATOM_DATA_DIR;
+  process.env.ATOM_DATA_DIR = dataDir;
+
+  const pdf = path.join(root, "Booklet.pdf");
+  const rangedPdf = path.join(root, "RangedBooklet.pdf");
+  const textFile = path.join(root, "Rip.log");
+  const imageFile = path.join(root, "Scan.png");
+  const badDir = path.join(root, "FailingDiskDir");
+  const disguisedPdf = path.join(root, "Disguised.pdf");
+  const healthyLog = path.join(root, "Healthy.log");
+  const missingDir = path.join(root, "DoesNotExist");
+  mkdirSync(badDir);
+  writeFileSync(pdf, "%PDF-1.7\n0123456789");
+  writeFileSync(rangedPdf, "%PDF-1.7\n0123456789abcdef");
+  writeFileSync(textFile, "Exact Audio Copy\nOK\n");
+  writeFileSync(healthyLog, "Healthy log\n");
+  writeFileSync(
+    imageFile,
+    Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl9ZQAAAABJRU5ErkJggg==",
+      "base64",
+    ),
+  );
+  writeFileSync(disguisedPdf, "not a pdf header");
+
+  const makeEioError = (syscall: string): NodeJS.ErrnoException => {
+    const err = new Error(`EIO: i/o error, ${syscall}`) as NodeJS.ErrnoException;
+    err.code = "EIO";
+    err.errno = -5;
+    err.syscall = syscall;
+    return err;
+  };
+
+  const database = await import("@main/database");
+  const { store } = await import("@main/store");
+  const { buildFolderRoutes, isDiskIoError } = await import("./folderRoutes");
+
+  const originalOpen = fsp.open;
+  const originalReadFile = fsp.readFile;
+  const originalStat = fsp.stat;
+
+  try {
+    assert.equal(isDiskIoError(makeEioError("read")), true);
+    assert.equal(isDiskIoError({ errno: -5 }), true);
+    assert.equal(isDiskIoError(new Error("Input/output error (os error 5)")), true);
+    assert.equal(
+      isDiskIoError(new Error("wrapper", { cause: makeEioError("open") })),
+      true,
+    );
+    assert.equal(isDiskIoError(new Error("FOLDER_CURSOR_STALE")), false);
+    assert.equal(isDiskIoError(new Error("FOLDER_PATH_OUTSIDE_LIBRARY_ROOT")), false);
+    assert.equal(isDiskIoError(new Error("FOLDER_MATERIAL_NOT_FOUND")), false);
+    assert.equal(isDiskIoError(new Error("FOLDER_MATERIAL_CONTENT_MISMATCH")), false);
+
+    database.initDatabase();
+    store.set("library.scanDirs", [root]);
+    store.set("library.pinnedFolders", []);
+    const app = buildFolderRoutes();
+
+    let rangedOpenCount = 0;
+    fsp.open = (async (filePath: Parameters<typeof fsp.open>[0], ...rest: unknown[]) => {
+      const target = String(filePath);
+      if (target === pdf || target === textFile) {
+        throw makeEioError("read");
+      }
+      if (target === rangedPdf) {
+        rangedOpenCount++;
+        if (rangedOpenCount >= 2) {
+          throw makeEioError("read");
+        }
+      }
+      return (originalOpen as (...args: unknown[]) => ReturnType<typeof fsp.open>)(
+        filePath,
+        ...rest,
+      );
+    }) as typeof fsp.open;
+
+    fsp.readFile = (async (filePath: Parameters<typeof fsp.readFile>[0], ...rest: unknown[]) => {
+      if (String(filePath) === imageFile) {
+        throw makeEioError("read");
+      }
+      return (originalReadFile as (...args: unknown[]) => ReturnType<typeof fsp.readFile>)(
+        filePath,
+        ...rest,
+      );
+    }) as typeof fsp.readFile;
+
+    fsp.stat = (async (filePath: Parameters<typeof fsp.stat>[0], ...rest: unknown[]) => {
+      if (String(filePath) === badDir) {
+        throw makeEioError("stat");
+      }
+      return (originalStat as (...args: unknown[]) => ReturnType<typeof fsp.stat>)(
+        filePath,
+        ...rest,
+      );
+    }) as typeof fsp.stat;
+
+    const materialRes = await app.request(
+      `http://folder.test/library/folders/material?path=${encodeURIComponent(pdf)}`,
+    );
+    assert.equal(materialRes.status, 503);
+    const materialBody = (await materialRes.json()) as { code?: string; error?: string };
+    assert.equal(materialBody.code, "EIO");
+    assert.match(materialBody.error ?? "", /EIO/);
+
+    const headMaterialRes = await app.request(
+      `http://folder.test/library/folders/material?path=${encodeURIComponent(pdf)}`,
+      { method: "HEAD" },
+    );
+    assert.equal(headMaterialRes.status, 503);
+
+    const rangedRes = await app.request(
+      `http://folder.test/library/folders/material?path=${encodeURIComponent(rangedPdf)}`,
+      { headers: { Range: "bytes=8-15" } },
+    );
+    assert.equal(rangedRes.status, 503);
+    assert.equal(((await rangedRes.json()) as { code?: string }).code, "EIO");
+
+    const textRes = await app.request(
+      `http://folder.test/library/folders/material/text?path=${encodeURIComponent(textFile)}`,
+    );
+    assert.equal(textRes.status, 503);
+    const textBody = (await textRes.json()) as { code?: string; error?: string };
+    assert.equal(textBody.code, "EIO");
+    assert.match(textBody.error ?? "", /EIO/);
+
+    const thumbRes = await app.request(
+      `http://folder.test/library/folders/material/thumbnail?path=${encodeURIComponent(imageFile)}`,
+    );
+    assert.equal(thumbRes.status, 503);
+    const thumbBody = (await thumbRes.json()) as { code?: string; error?: string };
+    assert.equal(thumbBody.code, "EIO");
+    assert.match(thumbBody.error ?? "", /EIO/);
+
+    const browseEioRes = await app.request(
+      `http://folder.test/library/folders/browse?path=${encodeURIComponent(badDir)}`,
+    );
+    assert.equal(browseEioRes.status, 503);
+    assert.equal(((await browseEioRes.json()) as { code?: string }).code, "EIO");
+
+    const outsideRes = await app.request(
+      `http://folder.test/library/folders/material?path=${encodeURIComponent(path.join(outside, "a.pdf"))}`,
+    );
+    assert.equal(outsideRes.status, 403);
+    assert.equal(((await outsideRes.json()) as { code?: string }).code, undefined);
+
+    const notFoundPinRes = await app.request("http://folder.test/library/folders/pins", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: missingDir }),
+    });
+    assert.equal(notFoundPinRes.status, 404);
+
+    const mismatchRes = await app.request(
+      `http://folder.test/library/folders/material?path=${encodeURIComponent(disguisedPdf)}`,
+    );
+    assert.equal(mismatchRes.status, 400);
+    assert.deepEqual(await mismatchRes.json(), { error: "FOLDER_MATERIAL_CONTENT_MISMATCH" });
+
+    const firstPage = await app.request(
+      `http://folder.test/library/folders/browse?path=${encodeURIComponent(root)}&limit=1`,
+    );
+    assert.equal(firstPage.status, 200);
+    const firstJson = (await firstPage.json()) as { nextCursor?: string };
+    assert.ok(firstJson.nextCursor);
+    writeFileSync(path.join(root, "z-added.log"), "new\n");
+    const staleRes = await app.request(
+      `http://folder.test/library/folders/browse?path=${encodeURIComponent(root)}&limit=1&cursor=${encodeURIComponent(firstJson.nextCursor!)}`,
+    );
+    assert.equal(staleRes.status, 409);
+    assert.deepEqual(await staleRes.json(), { error: "FOLDER_CURSOR_STALE" });
+  } finally {
+    fsp.open = originalOpen;
+    fsp.readFile = originalReadFile;
+    fsp.stat = originalStat;
     database.closeDatabase();
     if (previousDataDir === undefined) delete process.env.ATOM_DATA_DIR;
     else process.env.ATOM_DATA_DIR = previousDataDir;

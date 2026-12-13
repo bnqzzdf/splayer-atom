@@ -356,8 +356,10 @@ test("v11 classical metadata, album materials, metadata status, and quick search
     assert.equal(classical.discs.length, 2);
     assert.equal(classical.discSubtitles[1], "Symphony No. 9 'From the New World'");
     assert.equal(classical.discSubtitles[2], "Symphony No. 8");
-    assert.equal(classical.works.length, 1);
+    assert.equal(classical.works.length, 2);
     assert.deepEqual(classical.works[0]!.trackIds, ["dv1", "dv2"]);
+    assert.deepEqual(classical.works[1]!.trackIds, ["dv3"]);
+    assert.equal(classical.works[1]!.title, "Symphony No. 8 in G major, Op. 88");
     assert.equal(classical.materials.length, 2);
     assert.equal(classical.materials[0]!.tier, "primary");
     assert.equal(classical.materials[1]!.tier, "secondary");
@@ -383,7 +385,7 @@ test("v11 classical metadata, album materials, metadata status, and quick search
     const quick = database.quickSearchLocalLibrary("德沃夏克", 8);
     assert.equal(quick.composers.length, 1);
     assert.equal(quick.composers[0]!.name, "Antonín Dvořák");
-    assert.equal(quick.works.length, 1);
+    assert.equal(quick.works.length, 2);
     assert.equal(quick.albums.length, 1);
     assert.equal(quick.tracks.length, 3);
 

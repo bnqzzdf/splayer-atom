@@ -27,16 +27,23 @@ import {
   normalizeSearchText,
 } from "@main/utils/classicalGrouping";
 import { getDb } from "./index";
-import { searchTrackIdsViaFts } from "./classicalIndex";
+import { getAlbumBoxSetMembershipMap, searchTrackIdsViaFts } from "./classicalIndex";
 import {
   applyOverrideToTrack,
   applyOverrideToTrackClassicalMeta,
-  getAllTrackOverrides,
-  getTrackOverride,
 } from "./metadataOverrides";
+import { getAllEffectiveTrackPatches, getEffectiveTrackPatch } from "./sidecarMetadata";
 import type { ClassicalMetadataPatch } from "@shared/types/library";
 
 export const CURRENT_METADATA_VERSION = 2;
+
+let lastScanIoErrors = 0;
+let lastScanIoErrorSamples: string[] = [];
+
+export const setLastScanIoErrors = (count: number, samples: readonly string[]): void => {
+  lastScanIoErrors = Math.max(0, Math.trunc(count));
+  lastScanIoErrorSamples = samples.slice(0, 10);
+};
 
 export interface TrackClassicalExtra {
   composers?: string[];
@@ -192,7 +199,7 @@ const rowToTrack = (
 
 const rowsToTracks = (rows: TrackRow[]): Track[] => {
   if (rows.length === 0) return [];
-  const overrides = getAllTrackOverrides();
+  const overrides = getAllEffectiveTrackPatches();
   if (overrides.size === 0) return rows.map((row) => rowToTrack(row));
   return rows.map((row) => rowToTrack(row, overrides.get(row.id)));
 };
@@ -284,7 +291,7 @@ export const getRandomTrack = (): Track | null => {
   const row = getDb()
     .prepare(`SELECT * FROM tracks WHERE ${excludeCueContainer()} ORDER BY RANDOM() LIMIT 1`)
     .get() as TrackRow | undefined;
-  return row ? rowToTrack(row, getTrackOverride(row.id)) : null;
+  return row ? rowToTrack(row, getEffectiveTrackPatch(row.id)) : null;
 };
 
 export const getRandomTracks = (limit: number): Track[] => {
@@ -486,12 +493,17 @@ const deleteTracksWhere = (whereClause: string, paramSets: readonly string[][]):
      WHERE target_type = 'track'
        AND target_id IN (SELECT id FROM tracks WHERE ${whereClause})`,
   );
+  const removeSidecars = database.prepare(
+    `DELETE FROM sidecar_metadata
+     WHERE track_id IN (SELECT id FROM tracks WHERE ${whereClause})`,
+  );
   const removeTracks = database.prepare(`DELETE FROM tracks WHERE ${whereClause}`);
   database.transaction(() => {
     for (const args of paramSets) {
       removeMemberships.run(...args);
       removeLikes.run(...args);
       removeOverrides.run(...args);
+      removeSidecars.run(...args);
       removeTracks.run(...args);
     }
   })();
@@ -689,7 +701,8 @@ export const getAlbumList = (): AlbumSummary[] => {
     | "label"
     | "recording_date"
   >[];
-  const overrides = getAllTrackOverrides();
+  const overrides = getAllEffectiveTrackPatches();
+  const boxMemberships = getAlbumBoxSetMembershipMap();
 
   const bookletAlbums = new Set(
     (
@@ -792,6 +805,12 @@ export const getAlbumList = (): AlbumSummary[] => {
     if (bookletAlbums.has(album.id)) summary.hasBooklet = true;
     if (composers.size > 0) {
       summary.composerSummary = [...composers.values()].slice(0, 3).join(" / ");
+    }
+    const box = boxMemberships.get(album.id);
+    if (box) {
+      summary.boxSetId = box.boxSetId;
+      summary.boxSetTitle = box.boxSetTitle;
+      summary.boxSetDiscOrder = box.discOrder;
     }
     return summary;
   });
@@ -941,6 +960,7 @@ export const getAlbumClassicalDetail = (
 
   const { works, hasClassicalGrouping } = groupAlbumWorks(tracks);
   const materials = getAlbumMaterials(resolvedAlbumId);
+  const box = getAlbumBoxSetMembershipMap().get(resolvedAlbumId);
 
   return {
     albumId: resolvedAlbumId,
@@ -953,6 +973,13 @@ export const getAlbumClassicalDetail = (
     label,
     catalogNumber,
     materials,
+    ...(box
+      ? {
+          boxSetId: box.boxSetId,
+          boxSetTitle: box.boxSetTitle,
+          boxSetDiscOrder: box.discOrder,
+        }
+      : {}),
   };
 };
 
@@ -962,7 +989,7 @@ export const getTrackClassicalMeta = (trackId: string): TrackClassicalMeta | nul
     | undefined;
   if (!row) return null;
 
-  const override = getTrackOverride(row.id);
+  const override = getEffectiveTrackPatch(row.id);
   const track = rowToTrack(row, override);
   const performers = parseJsonSafe<string[]>(row.performers_json) ?? [];
   const extra = parseJsonSafe<TrackClassicalExtra>(row.classical_extra_json);
@@ -1015,6 +1042,12 @@ export const getLocalMetadataStatus = (): LocalMetadataStatus => {
     totalTracks: row.totalTracks,
     staleTracks: row.staleTracks,
     needsRefresh: row.staleTracks > 0,
+    ...(lastScanIoErrors > 0
+      ? {
+          lastScanIoErrors,
+          lastScanIoErrorSamples: [...lastScanIoErrorSamples],
+        }
+      : {}),
   };
 };
 

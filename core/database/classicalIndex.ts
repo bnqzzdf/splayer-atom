@@ -1,8 +1,15 @@
 import { createHash } from "node:crypto";
 import type { Album, Artist, Track } from "@shared/types/player";
 import type {
+  AlbumMaterialItem,
   AlbumSummary,
   AudioFormatBucket,
+  BoxSetDetail,
+  BoxSetDiscItem,
+  BoxSetOverrideRequest,
+  BoxSetSource,
+  BoxSetSummary,
+  BoxSetWorkEntry,
   ClassicalPersonRole,
   ComposerDetail,
   ComposerSummary,
@@ -25,25 +32,39 @@ import {
   groupAlbumWorks,
   inferWorkFormGenre,
   lookupComposerInfo,
+  lookupConductorInfo,
   normalizeCatalogToken,
   normalizeSearchText,
   normalizeWorkTitleForMerge,
   parseCatalogParts,
   parsePerformerRoleText,
+  splitClassicalCreditList,
 } from "@main/utils/classicalGrouping";
+import {
+  detectBoxSets,
+  makeBoxSetDirKey,
+  makeBoxSetId,
+  type BoxSetCandidateAlbum,
+  type BoxSetOverrideRecord,
+} from "@main/utils/boxSets";
 import {
   createLocalAlbumId,
   inferDiscNumberFromPath,
+  localAlbumRoot,
 } from "@main/utils/localAlbum";
 import { sacdIsoPathFromVirtual } from "@main/utils/localPhysicalSource";
-import { getDb } from "./index";
+import { publishLibraryRevision } from "@main/services/libraryRevision";
+import { store } from "@main/store";
+import { getDb, isDbOpen } from "./index";
 import {
   getAlbumList,
+  getAlbumMaterials,
   getAllTracks,
   getTracksByIds,
   type TrackClassicalExtra,
 } from "./queries";
-import { applyOverrideToTrack, getAllTrackOverrides } from "./metadataOverrides";
+import { applyOverrideToTrack } from "./metadataOverrides";
+import { getAllEffectiveTrackPatches } from "./sidecarMetadata";
 
 interface RawTrackIndexRow {
   id: string;
@@ -327,9 +348,10 @@ export const rebuildClassicalIndexes = (): void => {
   const registerPerson = (rawName: string): PersonRecord | null => {
     const trimmed = rawName.trim();
     if (!trimmed) return null;
-    const dict = lookupComposerInfo(trimmed);
-    const id = computeCanonicalPersonId(trimmed);
-    const displayName = dict ? dict.name : trimmed;
+    const composerDict = lookupComposerInfo(trimmed);
+    const conductorDict = composerDict ? undefined : lookupConductorInfo(trimmed);
+    const displayName = composerDict?.name ?? conductorDict?.name ?? trimmed;
+    const id = computeCanonicalPersonId(displayName);
     const normalizedName = normalizeSearchText(displayName);
     if (!normalizedName) return null;
 
@@ -339,20 +361,25 @@ export const rebuildClassicalIndexes = (): void => {
         id,
         name: displayName,
         normalizedName,
-        sortName: dict ? dict.sortName : computePersonSortName(displayName),
-        period: dict?.period,
-        birthYear: dict?.birthYear,
-        deathYear: dict?.deathYear,
+        sortName:
+          composerDict?.sortName ?? conductorDict?.sortName ?? computePersonSortName(displayName),
+        period: composerDict?.period,
+        birthYear: composerDict?.birthYear,
+        deathYear: composerDict?.deathYear,
         aliases: new Set<string>([normalizedName]),
       };
-      if (dict) {
-        for (const alias of dict.aliases) {
-          const normAlias = normalizeSearchText(alias);
-          if (normAlias) person.aliases.add(normAlias);
-        }
+      const dictAliases = composerDict?.aliases ?? conductorDict?.aliases ?? [];
+      for (const alias of dictAliases) {
+        const normAlias = normalizeSearchText(alias);
+        if (normAlias) person.aliases.add(normAlias);
       }
       people.set(id, person);
-    } else if (!dict && hasDiacritics(trimmed) && !hasDiacritics(person.name)) {
+    } else if (
+      !composerDict &&
+      !conductorDict &&
+      hasDiacritics(trimmed) &&
+      !hasDiacritics(person.name)
+    ) {
       person.name = trimmed;
       person.sortName = computePersonSortName(trimmed);
     }
@@ -389,9 +416,9 @@ export const rebuildClassicalIndexes = (): void => {
     return person;
   };
 
-  const overrides = getAllTrackOverrides();
+  const effectivePatches = getAllEffectiveTrackPatches();
   const parsedTracks = rows.map((row) => {
-    const override = overrides.get(row.id);
+    const override = effectivePatches.get(row.id);
     const track = applyOverrideToTrack(rawRowToTrack(row), override);
     const basePerformers = parseJsonSafe<string[]>(row.performers_json) ?? [];
     const performers =
@@ -406,6 +433,16 @@ export const rebuildClassicalIndexes = (): void => {
   >();
   const trackItemById = new Map<string, (typeof parsedTracks)[number]>();
 
+  const expandCredits = (values: string[], isComposer = false): string[] => {
+    const result: string[] = [];
+    for (const raw of values) {
+      for (const piece of splitClassicalCreditList(raw, isComposer)) {
+        if (piece) result.push(piece);
+      }
+    }
+    return [...new Set(result)];
+  };
+
   for (const item of parsedTracks) {
     trackItemById.set(item.track.id, item);
     const albumId = item.track.album?.id ?? `unassigned:${item.track.id}`;
@@ -418,73 +455,100 @@ export const rebuildClassicalIndexes = (): void => {
     const assignedPeopleOnTrack = new Set<string>();
     let position = 0;
 
-    const composerNames =
+    const rawComposerNames =
       item.override?.composer !== undefined
         ? splitDisplayNames(item.override.composer)
         : item.extra?.composers && item.extra.composers.length > 0
           ? item.extra.composers
           : splitDisplayNames(item.row.composer);
-    for (const name of composerNames) {
+    for (const name of expandCredits(rawComposerNames, true)) {
       const person = addCredit(item.track.id, name, "composer", "", position++);
       if (person) assignedPeopleOnTrack.add(person.id);
     }
 
-    const conductorNames =
+    const rawConductorNames =
       item.override?.conductor !== undefined
         ? splitDisplayNames(item.override.conductor)
         : item.extra?.conductors && item.extra.conductors.length > 0
           ? item.extra.conductors
           : splitDisplayNames(item.row.conductor);
-    for (const name of conductorNames) {
+    for (const name of expandCredits(rawConductorNames, false)) {
       const person = addCredit(item.track.id, name, "conductor", "", position++);
       if (person) assignedPeopleOnTrack.add(person.id);
     }
 
-    const ensembleNames =
+    const rawEnsembleNames =
       item.override?.ensemble !== undefined
         ? splitDisplayNames(item.override.ensemble)
         : item.extra?.ensembles && item.extra.ensembles.length > 0
           ? item.extra.ensembles
           : splitDisplayNames(item.row.ensemble);
-    for (const name of ensembleNames) {
+    for (const name of expandCredits(rawEnsembleNames, false)) {
       const role = classifyEnsembleHeuristic(name) ?? "ensemble";
       const person = addCredit(item.track.id, name, role, "", position++);
       if (person) assignedPeopleOnTrack.add(person.id);
     }
 
     for (const rawPerf of item.performers) {
-      const parsed = parsePerformerRoleText(rawPerf);
-      if (!parsed.name) continue;
-      const role = parsed.explicitRole ?? "performer";
-      const person = addCredit(item.track.id, parsed.name, role, parsed.instrument ?? "", position++);
-      if (person) assignedPeopleOnTrack.add(person.id);
+      for (const piece of splitClassicalCreditList(rawPerf, false)) {
+        const parsed = parsePerformerRoleText(piece);
+        if (!parsed.name) continue;
+        const role: ClassicalPersonRole =
+          parsed.explicitRole ??
+          (lookupConductorInfo(parsed.name) ? "conductor" : undefined) ??
+          classifyEnsembleHeuristic(parsed.name) ??
+          "performer";
+        const person = addCredit(
+          item.track.id,
+          parsed.name,
+          role,
+          parsed.instrument ?? "",
+          position++,
+        );
+        if (person) assignedPeopleOnTrack.add(person.id);
+      }
     }
 
     for (const artist of item.track.artists) {
-      const name = artist.name.trim();
-      if (!name) continue;
-      const candidateId = computeCanonicalPersonId(name);
-      if (assignedPeopleOnTrack.has(candidateId)) continue;
-      const ensembleRole = classifyEnsembleHeuristic(name);
-      const role: ClassicalPersonRole = ensembleRole ?? "performer";
-      const person = addCredit(item.track.id, name, role, "", position++);
-      if (person) assignedPeopleOnTrack.add(person.id);
+      for (const piece of splitClassicalCreditList(artist.name, false)) {
+        const parsed = parsePerformerRoleText(piece);
+        const name = parsed.name.trim();
+        if (!name) continue;
+        const canonicalName =
+          lookupComposerInfo(name)?.name ?? lookupConductorInfo(name)?.name ?? name;
+        const candidateId = computeCanonicalPersonId(canonicalName);
+        if (assignedPeopleOnTrack.has(candidateId)) continue;
+        const role: ClassicalPersonRole =
+          parsed.explicitRole ??
+          (lookupConductorInfo(name) ? "conductor" : undefined) ??
+          classifyEnsembleHeuristic(name) ??
+          "performer";
+        const person = addCredit(item.track.id, name, role, parsed.instrument ?? "", position++);
+        if (person) assignedPeopleOnTrack.add(person.id);
+      }
     }
 
     const albumArtist = item.track.album?.artist?.trim();
     if (albumArtist) {
-      const candidateId = computeCanonicalPersonId(albumArtist);
-      if (!assignedPeopleOnTrack.has(candidateId)) {
-        addCredit(item.track.id, albumArtist, "album_artist", "", position++);
+      for (const piece of splitClassicalCreditList(albumArtist, false)) {
+        const canonicalName =
+          lookupComposerInfo(piece)?.name ?? lookupConductorInfo(piece)?.name ?? piece;
+        const candidateId = computeCanonicalPersonId(canonicalName);
+        if (!assignedPeopleOnTrack.has(candidateId)) {
+          addCredit(item.track.id, piece, "album_artist", "", position++);
+        }
       }
     }
   }
+
+  const albumWorkCounts = new Map<string, number>();
 
   for (const [albumId, bucket] of byAlbum) {
     bucket.items.sort((a, b) => compareAlbumTracks(a.track, b.track));
     const orderedTracks = bucket.items.map((item) => item.track);
     const isBoxSet = bucket.discs.size >= 4;
     const { works: albumWorks } = groupAlbumWorks(orderedTracks);
+    albumWorkCounts.set(albumId, albumWorks.length);
 
     for (const group of albumWorks) {
       const groupItems = group.trackIds
@@ -624,6 +688,100 @@ export const rebuildClassicalIndexes = (): void => {
     }
   }
 
+  const bookletAlbums = new Set(
+    (
+      database
+        .prepare("SELECT DISTINCT album_id FROM album_materials WHERE kind = 'booklet_pdf'")
+        .all() as { album_id: string }[]
+    ).map((row) => row.album_id),
+  );
+
+  const boxSetCandidates: BoxSetCandidateAlbum[] = [];
+  for (const [albumId, bucket] of byAlbum) {
+    if (albumId.startsWith("unassigned:") || !bucket.albumName) continue;
+    const first = bucket.items[0]!;
+    const rawSource = first.row.cue_path ?? first.row.cue_audio_path ?? first.row.path;
+    const physicalSource = sacdIsoPathFromVirtual(rawSource) ?? rawSource;
+    const albumDir = physicalSource ? localAlbumRoot(physicalSource) : "";
+    const formats = new Set<string>();
+    const composers = new Map<string, string>();
+    let cover: string | undefined;
+    let label: string | undefined;
+    let catalogNumber: string | undefined;
+    let year: number | undefined;
+    let durationMs = 0;
+
+    for (const item of bucket.items) {
+      durationMs += item.track.duration;
+      if (!cover && item.track.cover) cover = item.track.cover;
+      if (!label && item.track.label) label = item.track.label;
+      if (!catalogNumber && item.track.catalogNumber) catalogNumber = item.track.catalogNumber;
+      const candYear = extractYear(item.track.recordingDate) ?? item.track.album?.year;
+      if (year == null && candYear != null) year = candYear;
+      const badge = formatQualityBadge(item.track);
+      if (badge) formats.add(badge);
+      for (const credit of trackCreditsByTrack.get(item.track.id) ?? []) {
+        if (credit.role !== "composer") continue;
+        const p = people.get(credit.personId);
+        if (p) composers.set(p.id, p.name);
+      }
+    }
+
+    boxSetCandidates.push({
+      albumId,
+      title: bucket.albumName,
+      albumDir,
+      cover,
+      label,
+      catalogNumber,
+      year,
+      trackCount: bucket.items.length,
+      durationMs,
+      composerSummary:
+        composers.size > 0 ? [...composers.values()].slice(0, 3).join(" / ") : undefined,
+      workCount: albumWorkCounts.get(albumId) ?? 0,
+      formats: [...formats],
+      hasBooklet: bookletAlbums.has(albumId),
+    });
+  }
+
+  let scanRoots: string[] = [];
+  try {
+    const dirs = store.get("library.scanDirs");
+    if (Array.isArray(dirs)) scanRoots = dirs.filter((d): d is string => typeof d === "string");
+  } catch {
+    scanRoots = [];
+  }
+
+  const boxOverrideRows = database
+    .prepare(
+      "SELECT target_key, action, title, album_ids_json, updated_at FROM box_set_overrides",
+    )
+    .all() as Array<{
+    target_key: string;
+    action: "include" | "exclude" | "rename";
+    title: string | null;
+    album_ids_json: string | null;
+    updated_at: number;
+  }>;
+  const boxOverrides: BoxSetOverrideRecord[] = boxOverrideRows.map((r) => ({
+    targetKey: r.target_key,
+    action: r.action,
+    title: r.title ?? undefined,
+    albumIds: parseJsonSafe<string[]>(r.album_ids_json),
+    updatedAt: r.updated_at,
+  }));
+
+  const detectedBoxSets = detectBoxSets(boxSetCandidates, scanRoots, boxOverrides);
+  const boxSetAlbumIds = new Set<string>();
+  for (const box of detectedBoxSets) {
+    if (bookletAlbums.has(box.summary.id)) box.summary.hasBooklet = true;
+    for (const disc of box.discs) boxSetAlbumIds.add(disc.albumId);
+  }
+  for (const rec of recordings) {
+    if (boxSetAlbumIds.has(rec.albumId)) rec.isBoxSet = true;
+  }
+
   database.transaction(() => {
     database.exec(`
       DELETE FROM people;
@@ -631,6 +789,8 @@ export const rebuildClassicalIndexes = (): void => {
       DELETE FROM track_credits;
       DELETE FROM works;
       DELETE FROM work_recordings;
+      DELETE FROM box_sets;
+      DELETE FROM box_set_discs;
       DELETE FROM library_fts;
     `);
 
@@ -725,6 +885,59 @@ export const rebuildClassicalIndexes = (): void => {
     const updateTrackWorkId = database.prepare("UPDATE tracks SET work_id = ? WHERE id = ?");
     for (const [trackId, workId] of trackCanonicalWorkId) {
       updateTrackWorkId.run(workId, trackId);
+    }
+
+    const insertBoxSet = database.prepare(`
+      INSERT INTO box_sets
+        (id, target_key, root_dir, title, sort_title, cover, label, catalog_number, year_range,
+         disc_count, album_count, track_count, total_duration_ms, formats_json, composer_summary,
+         source, has_booklet)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    const insertBoxSetDisc = database.prepare(`
+      INSERT INTO box_set_discs
+        (box_set_id, album_id, title, disc_order, disc_label, dir_name, cover, year,
+         track_count, duration_ms, composer_summary, work_count, formats_json)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    for (const box of detectedBoxSets) {
+      const s = box.summary;
+      insertBoxSet.run(
+        s.id,
+        box.targetKey,
+        s.rootDir,
+        s.title,
+        s.sortTitle,
+        s.cover ?? null,
+        s.label ?? null,
+        s.catalogNumber ?? null,
+        s.yearRange ?? null,
+        s.discCount,
+        s.albumCount,
+        s.trackCount,
+        s.totalDurationMs,
+        JSON.stringify(s.formats),
+        s.composerSummary ?? null,
+        s.source,
+        s.hasBooklet ? 1 : 0,
+      );
+      for (const disc of box.discs) {
+        insertBoxSetDisc.run(
+          s.id,
+          disc.albumId,
+          disc.title,
+          disc.discOrder,
+          disc.discLabel ?? null,
+          disc.dirName ?? null,
+          disc.cover ?? null,
+          disc.year ?? null,
+          disc.trackCount,
+          disc.durationMs,
+          disc.composerSummary ?? null,
+          disc.workCount,
+          JSON.stringify(disc.formats),
+        );
+      }
     }
 
     const insertFts = database.prepare(`
@@ -1531,7 +1744,10 @@ export const getFilteredTracks = (params: LibraryFilterParams = {}): Track[] => 
 };
 
 export const getFilteredAlbums = (params: LibraryFilterParams = {}): AlbumSummary[] => {
-  const albums = getAlbumList();
+  let albums = getAlbumList();
+  if (params.collapseBoxSets) {
+    albums = albums.filter((album) => !album.boxSetId);
+  }
   if (!hasActiveFilters(params)) return albums;
 
   const { tracks } = filterVisibleTracks(params);
@@ -1539,6 +1755,349 @@ export const getFilteredAlbums = (params: LibraryFilterParams = {}): AlbumSummar
     tracks.map((track) => track.album?.id).filter((id): id is string => Boolean(id)),
   );
   return albums.filter((album) => matchedAlbumIds.has(album.id));
+};
+
+export interface AlbumBoxSetMembership {
+  boxSetId: string;
+  boxSetTitle: string;
+  discOrder: number;
+}
+
+export const getAlbumBoxSetMembershipMap = (): Map<string, AlbumBoxSetMembership> => {
+  const map = new Map<string, AlbumBoxSetMembership>();
+  if (!isDbOpen()) return map;
+  const rows = getDb()
+    .prepare(
+      `SELECT d.album_id AS albumId, d.box_set_id AS boxSetId, b.title AS boxSetTitle, d.disc_order AS discOrder
+       FROM box_set_discs d
+       JOIN box_sets b ON b.id = d.box_set_id`,
+    )
+    .all() as Array<{
+    albumId: string;
+    boxSetId: string;
+    boxSetTitle: string;
+    discOrder: number;
+  }>;
+  for (const row of rows) {
+    map.set(row.albumId, {
+      boxSetId: row.boxSetId,
+      boxSetTitle: row.boxSetTitle,
+      discOrder: row.discOrder,
+    });
+  }
+  return map;
+};
+
+interface BoxSetRow {
+  id: string;
+  target_key: string;
+  root_dir: string;
+  title: string;
+  sort_title: string;
+  cover: string | null;
+  label: string | null;
+  catalog_number: string | null;
+  year_range: string | null;
+  disc_count: number;
+  album_count: number;
+  track_count: number;
+  total_duration_ms: number;
+  formats_json: string;
+  composer_summary: string | null;
+  source: BoxSetSource;
+  has_booklet: number;
+}
+
+const rowToBoxSetSummary = (row: BoxSetRow): BoxSetSummary => ({
+  id: row.id,
+  rootDir: row.root_dir,
+  title: row.title,
+  sortTitle: row.sort_title,
+  cover: row.cover ?? undefined,
+  label: row.label ?? undefined,
+  catalogNumber: row.catalog_number ?? undefined,
+  yearRange: row.year_range ?? undefined,
+  discCount: row.disc_count,
+  albumCount: row.album_count,
+  trackCount: row.track_count,
+  totalDurationMs: row.total_duration_ms,
+  formats: parseJsonSafe<string[]>(row.formats_json) ?? [],
+  composerSummary: row.composer_summary ?? undefined,
+  source: row.source,
+  hasBooklet: row.has_booklet === 1,
+});
+
+export const getBoxSets = (
+  params: { q?: string; sort?: string; order?: "asc" | "desc" } = {},
+): BoxSetSummary[] => {
+  ensureClassicalIndexes();
+  const rows = getDb().prepare("SELECT * FROM box_sets").all() as BoxSetRow[];
+  let items = rows.map(rowToBoxSetSummary);
+
+  const q = params.q?.trim();
+  if (q) {
+    const normQ = normalizeSearchText(q);
+    items = items.filter((item) => {
+      const haystack = normalizeSearchText(
+        [item.title, item.label, item.catalogNumber, item.composerSummary, item.rootDir]
+          .filter(Boolean)
+          .join(" "),
+      );
+      return haystack.includes(normQ);
+    });
+  }
+
+  const sort = params.sort ?? "title";
+  const dir = params.order === "desc" ? -1 : 1;
+  items.sort((a, b) => {
+    if (sort === "discs" || sort === "discCount") {
+      return (a.discCount - b.discCount) * dir || a.sortTitle.localeCompare(b.sortTitle);
+    }
+    if (sort === "tracks" || sort === "trackCount") {
+      return (a.trackCount - b.trackCount) * dir || a.sortTitle.localeCompare(b.sortTitle);
+    }
+    if (sort === "duration" || sort === "totalDurationMs") {
+      return (a.totalDurationMs - b.totalDurationMs) * dir || a.sortTitle.localeCompare(b.sortTitle);
+    }
+    return a.sortTitle.localeCompare(b.sortTitle) * dir;
+  });
+
+  return items;
+};
+
+export const getBoxSetDetail = (id: string): BoxSetDetail | null => {
+  ensureClassicalIndexes();
+  const database = getDb();
+  const boxRow = database.prepare("SELECT * FROM box_sets WHERE id = ? LIMIT 1").get(id) as
+    | BoxSetRow
+    | undefined;
+  if (!boxRow) return null;
+  const boxSet = rowToBoxSetSummary(boxRow);
+
+  const discRows = database
+    .prepare(
+      `SELECT album_id, title, disc_order, disc_label, dir_name, cover, year,
+              track_count, duration_ms, composer_summary, work_count, formats_json
+       FROM box_set_discs
+       WHERE box_set_id = ?
+       ORDER BY disc_order ASC, title COLLATE NOCASE ASC`,
+    )
+    .all(id) as Array<{
+    album_id: string;
+    title: string;
+    disc_order: number;
+    disc_label: string | null;
+    dir_name: string | null;
+    cover: string | null;
+    year: number | null;
+    track_count: number;
+    duration_ms: number;
+    composer_summary: string | null;
+    work_count: number;
+    formats_json: string;
+  }>;
+
+  const discs: BoxSetDiscItem[] = discRows.map((row) => ({
+    albumId: row.album_id,
+    title: row.title,
+    discOrder: row.disc_order,
+    discLabel: row.disc_label ?? undefined,
+    dirName: row.dir_name ?? undefined,
+    cover: row.cover ?? undefined,
+    year: row.year ?? undefined,
+    trackCount: row.track_count,
+    durationMs: row.duration_ms,
+    composerSummary: row.composer_summary ?? undefined,
+    workCount: row.work_count,
+    formats: parseJsonSafe<string[]>(row.formats_json) ?? [],
+  }));
+
+  const discByAlbumId = new Map(discs.map((d) => [d.albumId, d]));
+  const albumIds = discs.map((d) => d.albumId);
+
+  const works: BoxSetWorkEntry[] = [];
+  if (albumIds.length > 0) {
+    const placeholders = albumIds.map(() => "?").join(",");
+    const recRows = database
+      .prepare(
+        `SELECT r.work_id, r.album_id, r.album_name, r.disc, r.track_count, r.duration_ms, r.track_ids_json,
+                w.title AS work_title, w.composer_id, w.catalog_type, w.catalog_number,
+                p.name AS composer_name
+         FROM work_recordings r
+         JOIN works w ON w.id = r.work_id
+         LEFT JOIN people p ON p.id = w.composer_id
+         WHERE r.album_id IN (${placeholders})`,
+      )
+      .all(...albumIds) as Array<{
+      work_id: string;
+      album_id: string;
+      album_name: string;
+      disc: number;
+      track_count: number;
+      duration_ms: number;
+      track_ids_json: string;
+      work_title: string;
+      composer_id: string | null;
+      catalog_type: string | null;
+      catalog_number: string | null;
+      composer_name: string | null;
+    }>;
+
+    const allTrackIds = new Set<string>();
+    const parsedRecs = recRows.map((row) => {
+      const trackIds = parseJsonSafe<string[]>(row.track_ids_json) ?? [];
+      for (const tid of trackIds) allTrackIds.add(tid);
+      return { row, trackIds };
+    });
+    const trackMap = new Map(getTracksByIds([...allTrackIds]).map((t) => [t.id, t]));
+
+    for (const { row, trackIds } of parsedRecs) {
+      const discInfo = discByAlbumId.get(row.album_id);
+      const catalogDisplay =
+        row.catalog_type && row.catalog_number
+          ? `${row.catalog_type} ${row.catalog_number}`
+          : (row.catalog_number ?? undefined);
+      const tracks = trackIds
+        .map((tid) => trackMap.get(tid))
+        .filter((t): t is Track => t !== undefined);
+      works.push({
+        workId: row.work_id,
+        title: row.work_title,
+        composerId: row.composer_id ?? undefined,
+        composerName: row.composer_name ?? undefined,
+        catalogNumber: catalogDisplay,
+        albumId: row.album_id,
+        albumTitle: row.album_name,
+        discOrder: discInfo?.discOrder ?? row.disc,
+        discLabel: discInfo?.discLabel,
+        trackCount: row.track_count,
+        durationMs: row.duration_ms,
+        trackIds,
+        tracks,
+      });
+    }
+
+    works.sort(
+      (a, b) =>
+        a.discOrder - b.discOrder ||
+        (a.tracks?.[0]?.track ?? 0) - (b.tracks?.[0]?.track ?? 0) ||
+        a.title.localeCompare(b.title),
+    );
+  }
+
+  // 盒装根目录资料（总册 PDF / 封面扫描）优先展示，随后合并各分碟资料并按路径去重
+  const materialsByPath = new Map<string, AlbumMaterialItem>();
+  for (const item of getAlbumMaterials(id)) {
+    materialsByPath.set(item.path, item);
+  }
+  for (const albumId of albumIds) {
+    for (const item of getAlbumMaterials(albumId)) {
+      if (!materialsByPath.has(item.path)) {
+        materialsByPath.set(item.path, item);
+      }
+    }
+  }
+
+  return {
+    boxSet,
+    discs,
+    works,
+    materials: [...materialsByPath.values()],
+  };
+};
+
+export const applyBoxSetOverride = (request: BoxSetOverrideRequest): BoxSetSummary[] => {
+  ensureClassicalIndexes();
+  const database = getDb();
+  const now = Date.now();
+
+  const resolveTargetKey = (): string | null => {
+    const rawRoot = request.rootDir?.trim();
+    const cleanIds =
+      request.albumIds && request.albumIds.length > 0
+        ? [...new Set(request.albumIds.map((id) => id.trim()).filter(Boolean))]
+        : [];
+
+    // 对 rename/exclude/reset 优先通过现存套装的 albumIds 精确反查 target_key（兼容 auto-series 与共享 rootDir 场景）
+    if (request.action !== "include" && cleanIds.length > 0) {
+      const placeholders = cleanIds.map(() => "?").join(",");
+      const matchedBox = database
+        .prepare(
+          `SELECT b.target_key, COUNT(*) AS hit_count, b.album_count
+           FROM box_sets b
+           JOIN box_set_discs d ON d.box_set_id = b.id
+           WHERE d.album_id IN (${placeholders})
+           GROUP BY b.id
+           ORDER BY hit_count DESC
+           LIMIT 1`,
+        )
+        .get(...cleanIds) as
+        | { target_key: string; hit_count: number; album_count: number }
+        | undefined;
+      if (matchedBox && matchedBox.hit_count === cleanIds.length && matchedBox.hit_count === matchedBox.album_count) {
+        return matchedBox.target_key;
+      }
+    }
+
+    if (rawRoot) {
+      const existingBox = database
+        .prepare(
+          "SELECT target_key FROM box_sets WHERE id = ? OR target_key = ? OR root_dir = ? LIMIT 1",
+        )
+        .get(rawRoot, rawRoot, rawRoot) as { target_key: string } | undefined;
+      if (existingBox) return existingBox.target_key;
+      if (rawRoot.startsWith("dir:") || rawRoot.startsWith("series:") || rawRoot.startsWith("manual:")) {
+        return rawRoot;
+      }
+      if (rawRoot.startsWith("box_")) return rawRoot;
+      return makeBoxSetDirKey(rawRoot);
+    }
+    if (cleanIds.length > 0) {
+      const sorted = [...cleanIds].sort();
+      return `manual:${makeBoxSetId(sorted.join(","))}`;
+    }
+    return null;
+  };
+
+  const targetKey = resolveTargetKey();
+  if (!targetKey) throw new Error("box_set_target_required");
+
+  if (request.action === "reset") {
+    const boxId = makeBoxSetId(targetKey);
+    database
+      .prepare("DELETE FROM box_set_overrides WHERE target_key = ? OR target_key = ?")
+      .run(targetKey, boxId);
+  } else {
+    const cleanTitle = request.title?.trim() || null;
+    const cleanAlbumIds =
+      request.albumIds && request.albumIds.length > 0
+        ? JSON.stringify([...new Set(request.albumIds.map((id) => id.trim()).filter(Boolean))])
+        : null;
+    const existingOverride = database
+      .prepare("SELECT action, album_ids_json FROM box_set_overrides WHERE target_key = ? LIMIT 1")
+      .get(targetKey) as { action: string; album_ids_json: string | null } | undefined;
+    const effectiveAction =
+      request.action === "rename" && existingOverride?.action === "include"
+        ? "include"
+        : request.action;
+    const effectiveAlbumIds =
+      cleanAlbumIds ?? (effectiveAction === "include" ? (existingOverride?.album_ids_json ?? null) : null);
+    database
+      .prepare(
+        `INSERT INTO box_set_overrides (target_key, action, title, album_ids_json, updated_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(target_key) DO UPDATE SET
+           action = excluded.action,
+           title = excluded.title,
+           album_ids_json = excluded.album_ids_json,
+           updated_at = excluded.updated_at`,
+      )
+      .run(targetKey, effectiveAction, cleanTitle, effectiveAlbumIds, now);
+  }
+
+  rebuildClassicalIndexes();
+  publishLibraryRevision();
+  return getBoxSets();
 };
 
 const FORMAT_LABELS: Record<AudioFormatBucket, string> = {

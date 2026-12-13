@@ -17,6 +17,7 @@ import IconLucideArrowUpDown from "~icons/lucide/arrow-up-down";
 import IconLucideArrowDown from "~icons/lucide/arrow-down";
 import IconLucideArrowUp from "~icons/lucide/arrow-up";
 import IconLucideClipboardCheck from "~icons/lucide/clipboard-check";
+import IconLucidePackage from "~icons/lucide/package";
 
 type Mode = "artist" | "album";
 type SortMode = "default" | "addedAt" | "year" | "name" | "artist" | "trackCount";
@@ -34,13 +35,15 @@ const sortMode = ref<SortMode>(mode === "album" ? "addedAt" : "default");
 const sortOrder = ref<SortOrder>("desc");
 const searchQuery = ref("");
 const albumFilters = ref<LibraryFilterParams>({});
+const collapseBoxSets = ref(false);
 
 const hasAlbumFilters = computed(
   () =>
     mode === "album" &&
-    Object.values(albumFilters.value).some(
-      (value) => typeof value === "string" && value.trim().length > 0,
-    ),
+    (collapseBoxSets.value ||
+      Object.values(albumFilters.value).some(
+        (value) => typeof value === "string" && value.trim().length > 0,
+      )),
 );
 
 const sortOptions = computed<SSelectOption[]>(() =>
@@ -101,7 +104,12 @@ const items = computed<CoverItem[]>(() => {
           title: item.name,
           cover: item.cover,
           subtitle: item.artist || item.composerSummary || t("playlist.unknownArtist"),
-          badge: item.discCount && item.discCount > 1 ? `${item.discCount} CD` : undefined,
+          badge:
+            item.discCount && item.discCount > 1
+              ? `${item.discCount} CD`
+              : item.boxSetId && !collapseBoxSets.value
+                ? t("classical.boxSets.boxSetTag")
+                : undefined,
           trackCount: item.trackCount,
           artist: item.artist,
           year: item.year,
@@ -180,7 +188,10 @@ const loadList = async (force = false): Promise<void> => {
     mode === "artist"
       ? await libraryStore.getArtistList()
       : hasAlbumFilters.value
-        ? await libraryStore.getAlbumList(albumFilters.value)
+        ? await libraryStore.getAlbumList({
+            ...albumFilters.value,
+            ...(collapseBoxSets.value ? { collapseBoxSets: true } : {}),
+          })
         : await libraryStore.getAlbumList();
   if (seq !== loadSeq) return;
   if (!result.success || !result.data) {
@@ -195,7 +206,7 @@ const loadList = async (force = false): Promise<void> => {
 };
 
 watch(
-  albumFilters,
+  [albumFilters, collapseBoxSets],
   () => {
     if (mode === "album" && active.value) void loadList(true);
   },
@@ -265,6 +276,17 @@ onDeactivated(() => {
           <div :class="[config.selectWidth, 'shrink-0']">
             <SSelect v-model="sortMode" :options="sortOptions" />
           </div>
+          <SButton
+            v-if="mode === 'album'"
+            :type="collapseBoxSets ? 'primary' : 'default'"
+            variant="secondary"
+            round
+            size="small"
+            @click="collapseBoxSets = !collapseBoxSets"
+          >
+            <template #icon><IconLucidePackage class="size-3.5" /></template>
+            {{ t("classical.boxSets.collapseInAlbums") }}
+          </SButton>
           <SButton
             v-if="mode === 'album'"
             variant="secondary"

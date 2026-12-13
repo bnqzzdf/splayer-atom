@@ -40,6 +40,7 @@ import IconLucideChevronRight from "~icons/lucide/chevron-right";
 import IconLucideDisc3 from "~icons/lucide/disc-3";
 import IconLucideLayers from "~icons/lucide/layers";
 import IconLucideList from "~icons/lucide/list";
+import IconLucidePackage from "~icons/lucide/package";
 import IconLucidePencil from "~icons/lucide/pencil";
 import IconLucideSparkles from "~icons/lucide/sparkles";
 import IconLucideTrash2 from "~icons/lucide/trash-2";
@@ -392,6 +393,12 @@ const openClassicalEditor = (tab: "edit" | "musicbrainz"): void => {
   if (!collection.value?.tracks.length) return;
   classicalEditorTab.value = tab;
   classicalEditorOpen.value = true;
+};
+
+const openParentBoxSet = (): void => {
+  const boxSetId = classicalDetail.value?.boxSetId;
+  if (!boxSetId) return;
+  void router.push({ name: "box-set-detail", params: { id: boxSetId } });
 };
 
 const applyReorderedPlaylistDetail = async (
@@ -949,6 +956,29 @@ onBeforeUnmount(() => {
               :class="collapsed ? 'grid-rows-[0fr] opacity-0' : 'grid-rows-[1fr] opacity-100'"
             >
               <div class="overflow-hidden flex flex-col gap-2.5">
+                <div v-if="isLocalAlbum && classicalDetail?.boxSetId" class="flex flex-wrap items-center">
+                  <button
+                    type="button"
+                    class="inline-flex max-w-full items-center gap-1.5 rounded-full border border-solid border-primary/30 bg-primary/10 px-3 py-1 text-xs font-medium text-primary transition-colors hover:bg-primary/18"
+                    @click="openParentBoxSet"
+                  >
+                    <IconLucidePackage class="size-3.5 shrink-0" />
+                    <span class="truncate">
+                      {{
+                        t("classical.boxSets.belongsTo", {
+                          title: classicalDetail.boxSetTitle || classicalDetail.boxSetId,
+                        })
+                      }}
+                    </span>
+                    <span
+                      v-if="classicalDetail.boxSetDiscOrder"
+                      class="shrink-0 opacity-80"
+                    >
+                      · {{ t("classical.boxSets.discOrder", { order: classicalDetail.boxSetDiscOrder }) }}
+                    </span>
+                    <IconLucideChevronRight class="size-3.5 shrink-0" />
+                  </button>
+                </div>
 
                 <div
                   v-if="type === 'album' && visibleHeaderArtists.length"
