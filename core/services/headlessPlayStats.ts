@@ -1,7 +1,16 @@
 import { insertPlayEvent } from "@main/database/playStats";
+import { defaultScrobbleThresholdMs } from "@main/services/playProgress";
 import type { PlayerState, Track } from "@shared/types/player";
 
 const MIN_RECORD_MS = 5000;
+
+export const isCompletedPlay = (durationMs: number, listenedMs: number): boolean => {
+  if (listenedMs < MIN_RECORD_MS) return false;
+  if (!Number.isFinite(durationMs) || durationMs <= 0) return true;
+  const durationSec = durationMs / 1000;
+  if (durationSec <= 30) return listenedMs >= durationMs * 0.5;
+  return listenedMs >= defaultScrobbleThresholdMs(durationSec);
+};
 
 interface CoreStatsSession {
   track: Track;
@@ -24,7 +33,8 @@ const finalize = (): void => {
   const { track, startedAt, listenedMs } = session;
   session = null;
   if (listenedMs < MIN_RECORD_MS) return;
-  insertPlayEvent({ track, startedAt, listenedMs });
+  const completed = isCompletedPlay(track.duration, listenedMs);
+  insertPlayEvent({ track, startedAt, listenedMs, completed });
 };
 
 export const beginCorePlayStats = (track: Track, autoPlay: boolean): void => {

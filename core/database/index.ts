@@ -4,7 +4,7 @@ import Database from "better-sqlite3";
 import { libraryLog } from "@main/utils/logger";
 import { databaseDir } from "@main/utils/paths";
 import { migrate } from "./migration";
-import { ensureClassicalIndexes } from "./classicalIndex";
+import { ensureClassicalIndexes, rebuildClassicalIndexes } from "./classicalIndex";
 
 const dbPath = path.join(databaseDir, "library.db");
 
@@ -167,6 +167,23 @@ export const initDatabase = (): void => {
       tokenize='unicode61 remove_diacritics 2'
     );
 
+    CREATE TABLE IF NOT EXISTS metadata_overrides (
+      target_type TEXT NOT NULL CHECK(target_type IN ('track','album','disc','work')),
+      target_id TEXT NOT NULL,
+      patch_json TEXT NOT NULL,
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (target_type, target_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS library_favorites (
+      entity_type TEXT NOT NULL CHECK(entity_type IN ('track','work','recording','composer','album','performer')),
+      entity_id TEXT NOT NULL,
+      liked_at INTEGER NOT NULL,
+      PRIMARY KEY (entity_type, entity_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_library_favorites_type_at
+      ON library_favorites(entity_type, liked_at DESC);
+
     CREATE TABLE IF NOT EXISTS library_likes (
       track_id TEXT PRIMARY KEY,
       liked_at INTEGER NOT NULL
@@ -222,7 +239,12 @@ export const initDatabase = (): void => {
       source TEXT NOT NULL,
       started_at INTEGER NOT NULL,
       listened_ms INTEGER NOT NULL,
-      track_json TEXT NOT NULL
+      track_json TEXT NOT NULL,
+      work_id TEXT,
+      recording_id TEXT,
+      composer TEXT,
+      conductor TEXT,
+      completed INTEGER NOT NULL DEFAULT 1
     );
     CREATE INDEX IF NOT EXISTS idx_play_history_started ON play_history(started_at);
     CREATE INDEX IF NOT EXISTS idx_play_history_track ON play_history(source, track_id);
@@ -269,6 +291,7 @@ export const initDatabase = (): void => {
       track_id TEXT NOT NULL,
       position INTEGER NOT NULL,
       added_at INTEGER NOT NULL,
+      group_id TEXT,
       PRIMARY KEY (playlist_id, track_id)
     );
     CREATE INDEX IF NOT EXISTS idx_playlist_tracks_position
@@ -332,7 +355,7 @@ export const initDatabase = (): void => {
       ON remote_playlists(server_id, generation);
 
   `);
-  migrate(db);
+  const migration = migrate(db);
   db.exec(`
     CREATE INDEX IF NOT EXISTS idx_tracks_cue_path ON tracks(cue_path);
     CREATE INDEX IF NOT EXISTS idx_tracks_cue_audio_path ON tracks(cue_audio_path);
@@ -340,8 +363,17 @@ export const initDatabase = (): void => {
     CREATE INDEX IF NOT EXISTS idx_tracks_work_id ON tracks(work_id);
     CREATE INDEX IF NOT EXISTS idx_tracks_metadata_version ON tracks(metadata_version);
     CREATE INDEX IF NOT EXISTS idx_album_materials_album_id ON album_materials(album_id);
+    CREATE INDEX IF NOT EXISTS idx_library_favorites_type_at ON library_favorites(entity_type, liked_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_play_history_work_id ON play_history(work_id);
+    CREATE INDEX IF NOT EXISTS idx_play_history_composer ON play_history(composer);
+    CREATE INDEX IF NOT EXISTS idx_play_history_completed ON play_history(completed);
   `);
-  ensureClassicalIndexes();
+  // 从 v12 及以前升级到 v13 时重建索引，立即合并中文全名重复作曲家
+  if (migration.previousVersion > 0 && migration.previousVersion < 13) {
+    rebuildClassicalIndexes();
+  } else {
+    ensureClassicalIndexes();
+  }
   libraryLog.info(`数据库已初始化: ${dbPath}`);
 };
 
@@ -399,5 +431,15 @@ export {
   getFilteredAlbums,
   getFilteredTracks,
 } from "./classicalIndex";
+
+export {
+  getTrackOverride,
+  getAllTrackOverrides,
+  saveTrackOverrides,
+  deleteTrackOverride,
+  applyOverrideToTrack,
+  applyOverrideToTrackClassicalMeta,
+  getMetadataAudit,
+} from "./metadataOverrides";
 
 export type { FileRecord, TrackClassicalExtra, UpsertTrack } from "./queries";

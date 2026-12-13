@@ -42,6 +42,7 @@ const cachedViews = [
   "Composers",
   "Works",
   "Performers",
+  "MetadataAudit",
   "Folders",
   "SearchPage",
   "Stats",

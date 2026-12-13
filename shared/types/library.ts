@@ -234,6 +234,153 @@ export interface LibraryFilterParams {
   order?: "asc" | "desc";
 }
 
+export interface ClassicalMetadataPatch {
+  composer?: string | null;
+  workTitle?: string | null;
+  movementTitle?: string | null;
+  movementNumber?: number | null;
+  movementTotal?: number | null;
+  conductor?: string | null;
+  ensemble?: string | null;
+  performers?: string[] | null;
+  discSubtitle?: string | null;
+  label?: string | null;
+  catalogNumber?: string | null;
+  recordingDate?: string | null;
+  genre?: string | null;
+  mbWorkId?: string | null;
+  mbRecordingId?: string | null;
+  mbReleaseId?: string | null;
+}
+
+export interface BatchMetadataEditRequest {
+  trackIds: string[];
+  patch: ClassicalMetadataPatch;
+  writeBackToFiles?: boolean;
+}
+
+export interface BatchMetadataEditResult {
+  updatedTracks: number;
+  overrideSaved: number;
+  writtenFiles: number;
+  skippedReadOnly: number;
+  errors: Array<{ trackId: string; message: string }>;
+}
+
+export type MetadataAuditIssue =
+  | "all"
+  | "missing_composer"
+  | "missing_work"
+  | "missing_performer"
+  | "heuristic_only";
+
+export interface MetadataAuditSummary {
+  totalTracks: number;
+  missingComposer: number;
+  missingWork: number;
+  missingPerformer: number;
+  heuristicOnly: number;
+  overriddenTracks: number;
+}
+
+export interface MetadataAuditAlbumItem {
+  albumId: string;
+  albumName: string;
+  cover?: string;
+  trackCount: number;
+  affectedTrackCount: number;
+  affectedTrackIds: string[];
+  issues: Exclude<MetadataAuditIssue, "all">[];
+  sampleComposer?: string;
+  isReadOnlySource?: boolean;
+}
+
+export interface MetadataAuditResult {
+  summary: MetadataAuditSummary;
+  albums: MetadataAuditAlbumItem[];
+}
+
+export interface MusicBrainzTrackDiff {
+  trackId: string;
+  trackTitle: string;
+  disc: number;
+  trackNumber: number;
+  current: Partial<ClassicalMetadataPatch>;
+  proposed: ClassicalMetadataPatch;
+}
+
+export interface MusicBrainzReleaseCandidate {
+  mbReleaseId: string;
+  title: string;
+  artistCredit: string;
+  date?: string;
+  label?: string;
+  catalogNumber?: string;
+  country?: string;
+  trackCount: number;
+  score: number;
+  trackDiffs: MusicBrainzTrackDiff[];
+}
+
+export interface MusicBrainzIdentifyResponse {
+  albumId: string;
+  albumName: string;
+  candidates: MusicBrainzReleaseCandidate[];
+}
+
+export interface MusicBrainzApplyRequest {
+  mbReleaseId: string;
+  trackPatches: Array<{ trackId: string; patch: ClassicalMetadataPatch }>;
+  writeBackToFiles?: boolean;
+}
+
+export type LibraryFavoriteEntityType =
+  | "track"
+  | "work"
+  | "recording"
+  | "composer"
+  | "album"
+  | "performer";
+
+export interface LibraryFavoriteItem {
+  entityType: LibraryFavoriteEntityType;
+  entityId: string;
+  likedAt: number;
+}
+
+export interface LocalFavoritesSnapshot {
+  tracks: Track[];
+  works: WorkSummary[];
+  recordings: WorkRecordingItem[];
+  composers: ComposerSummary[];
+  albums: AlbumSummary[];
+  performers: PerformerSummary[];
+  items: LibraryFavoriteItem[];
+}
+
+export interface PlaylistWorkGroup {
+  id: string;
+  groupId?: string;
+  workId?: string;
+  composer?: string;
+  title: string;
+  startIndex: number;
+  trackIds: string[];
+  durationMs: number;
+}
+
+export interface AddPlaylistWorkRequest {
+  trackIds: string[];
+  groupId?: string;
+  position?: "append" | "prepend";
+}
+
+export interface ReorderPlaylistRequest {
+  fromIndex: number;
+  toIndex: number;
+  count?: number;
+}
+
 export interface AlbumSummary {
   id: string;
   name: string;
@@ -309,6 +456,25 @@ export interface LibraryApi {
   importLikedTrackIds: (trackIds: string[]) => Promise<IpcResponse<string[]>>;
   readTags: (path: string) => Promise<IpcResponse<TrackTags>>;
   writeTags: (edits: TagEditRequest[]) => Promise<IpcResponse<TagWriteOutcome[]>>;
+  batchEditMetadata?: (
+    request: BatchMetadataEditRequest,
+  ) => Promise<IpcResponse<BatchMetadataEditResult>>;
+  resetMetadataOverride?: (trackId: string) => Promise<IpcResponse>;
+  getMetadataAudit?: (issue?: MetadataAuditIssue) => Promise<IpcResponse<MetadataAuditResult>>;
+  identifyAlbumMusicBrainz?: (
+    albumId: string,
+    albumName?: string,
+  ) => Promise<IpcResponse<MusicBrainzIdentifyResponse>>;
+  applyMusicBrainzIdentification?: (
+    albumId: string,
+    request: MusicBrainzApplyRequest,
+  ) => Promise<IpcResponse<BatchMetadataEditResult>>;
+  getFavorites?: () => Promise<IpcResponse<LocalFavoritesSnapshot>>;
+  setEntityFavorite?: (
+    entityType: LibraryFavoriteEntityType,
+    entityId: string,
+    liked: boolean,
+  ) => Promise<IpcResponse<LibraryFavoriteItem[]>>;
   fetchArtistAvatar: (artistName: string) => Promise<IpcResponse<string | null>>;
   prefetchArtistAvatars: (artistNames: string[]) => Promise<IpcResponse<Record<string, string>>>;
 }

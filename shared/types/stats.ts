@@ -1,10 +1,74 @@
 
 import type { Artist, Track } from "./player";
+import type { AudioFormatBucket, ClassicalPersonRole } from "./library";
+
+export type StatsSortMode = "duration" | "plays";
 
 export interface PlayEventInput {
   track: Track;
   startedAt: number;
   listenedMs: number;
+  completed?: boolean;
+}
+
+export interface TopComposerStat {
+  composerId?: string;
+  name: string;
+  playCount: number;
+  completedCount: number;
+  listenedMs: number;
+  workCount: number;
+  cover?: string;
+}
+
+export interface TopWorkStat {
+  workId?: string;
+  title: string;
+  composer?: string;
+  catalogNumber?: string;
+  playCount: number;
+  completedCount: number;
+  listenedMs: number;
+  cover?: string;
+}
+
+export interface TopPerformerStat {
+  performerId?: string;
+  name: string;
+  role: ClassicalPersonRole;
+  playCount: number;
+  completedCount: number;
+  listenedMs: number;
+  cover?: string;
+}
+
+export interface FormatDistributionItem {
+  bucket: AudioFormatBucket;
+  trackCount: number;
+  playCount: number;
+  listenedMs: number;
+}
+
+export interface RecentWorkHistoryItem {
+  id: string;
+  workId?: string;
+  workTitle: string;
+  composer?: string;
+  albumId?: string;
+  albumName?: string;
+  cover?: string;
+  conductor?: string;
+  lastPlayedAt: number;
+  listenedMs: number;
+  trackCount: number;
+  tracks: Track[];
+}
+
+export interface RecentTrackHistoryItem {
+  track: Track;
+  playedAt: number;
+  listenedMs: number;
+  completed: boolean;
 }
 
 export interface FavoriteEventInput {
@@ -79,4 +143,14 @@ export interface StatsApi {
   getPlayHistoryHourly: () => Promise<HourlyPlayStats[]>;
   getTopAlbums: (limit: number) => Promise<TopAlbum[]>;
   getTopArtists: (limit: number) => Promise<TopArtist[]>;
+  getTopComposers?: (limit: number, sort?: StatsSortMode) => Promise<TopComposerStat[]>;
+  getTopWorks?: (limit: number, sort?: StatsSortMode) => Promise<TopWorkStat[]>;
+  getTopPerformers?: (
+    limit: number,
+    sort?: StatsSortMode,
+    role?: ClassicalPersonRole,
+  ) => Promise<TopPerformerStat[]>;
+  getFormatDistribution?: () => Promise<FormatDistributionItem[]>;
+  getRecentWorks?: (limit: number) => Promise<RecentWorkHistoryItem[]>;
+  getRecentTracksDetailed?: (limit: number) => Promise<RecentTrackHistoryItem[]>;
 }

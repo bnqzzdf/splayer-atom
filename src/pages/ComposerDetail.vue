@@ -3,6 +3,7 @@ import type { ComposerDetail, PerformerSummary, WorkSummary } from "@shared/type
 import type { CoverItem } from "@/types/artist";
 import { useLibraryStore } from "@/stores/library";
 import { useFloatingPlayerBar } from "@/composables/useFloatingPlayerBar";
+import { toast } from "@/composables/useToast";
 import { navigateToAlbum } from "@/utils/navigate";
 import CoverList from "@/components/list/CoverList.vue";
 import IconChevronRight from "~icons/lucide/chevron-right";
@@ -13,6 +14,8 @@ import IconRefreshCw from "~icons/lucide/refresh-cw";
 import IconSearch from "~icons/lucide/search";
 import IconTriangleAlert from "~icons/lucide/triangle-alert";
 import IconUsers from "~icons/lucide/users";
+import IconFavorite from "~icons/material-symbols/favorite-rounded";
+import IconFavoriteOutline from "~icons/material-symbols/favorite-outline-rounded";
 
 type DetailTab = "works" | "albums" | "performers";
 
@@ -114,6 +117,28 @@ const openPerformer = (performer: PerformerSummary): void => {
 const onTabChange = (key: string): void => {
   activeTab.value = key === "albums" || key === "performers" ? key : "works";
 };
+
+const favoriteBusy = ref(false);
+const isComposerFavorite = computed(() =>
+  detail.value ? libraryStore.isFavorite("composer", detail.value.composer.id) : false,
+);
+
+const toggleComposerFavorite = async (): Promise<void> => {
+  if (!detail.value || favoriteBusy.value) return;
+  favoriteBusy.value = true;
+  try {
+    const liked = await libraryStore.toggleFavorite("composer", detail.value.composer.id);
+    toast.success(t(liked ? "classical.favorites.added" : "classical.favorites.removed"));
+  } catch (err) {
+    toast.error(err instanceof Error && err.message ? err.message : t("liked.toast.failed"));
+  } finally {
+    favoriteBusy.value = false;
+  }
+};
+
+onMounted(() => {
+  void libraryStore.loadFavorites();
+});
 </script>
 
 <template>
@@ -133,9 +158,31 @@ const onTabChange = (key: string): void => {
             <IconFeather v-else class="size-12 opacity-75" />
           </div>
           <div class="min-w-0 flex-1">
-            <h1 class="line-clamp-2 break-words text-2xl sm:text-3xl font-bold text-on-surface">
-              {{ detail.composer.name }}
-            </h1>
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <h1 class="line-clamp-2 break-words text-2xl sm:text-3xl font-bold text-on-surface">
+                {{ detail.composer.name }}
+              </h1>
+              <SButton
+                :type="isComposerFavorite ? 'primary' : 'default'"
+                variant="secondary"
+                size="small"
+                round
+                :loading="favoriteBusy"
+                @click="toggleComposerFavorite"
+              >
+                <template #icon>
+                  <IconFavorite v-if="isComposerFavorite" />
+                  <IconFavoriteOutline v-else />
+                </template>
+                {{
+                  t(
+                    isComposerFavorite
+                      ? "classical.favorites.unfavorite"
+                      : "classical.favorites.favorite",
+                  )
+                }}
+              </SButton>
+            </div>
             <div class="mt-2 flex flex-wrap items-center gap-2 text-sm text-on-surface-variant/75">
               <span v-if="lifeYearsText" class="tabular-nums">{{ lifeYearsText }}</span>
               <STag v-if="detail.composer.period" type="primary" size="small" round>

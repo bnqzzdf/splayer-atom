@@ -16,6 +16,7 @@ import IconLucideDisc3 from "~icons/lucide/disc-3";
 import IconLucideArrowUpDown from "~icons/lucide/arrow-up-down";
 import IconLucideArrowDown from "~icons/lucide/arrow-down";
 import IconLucideArrowUp from "~icons/lucide/arrow-up";
+import IconLucideClipboardCheck from "~icons/lucide/clipboard-check";
 
 type Mode = "artist" | "album";
 type SortMode = "default" | "addedAt" | "year" | "name" | "artist" | "trackCount";
@@ -164,6 +165,11 @@ const handleClick = (item: CoverItem): void => {
   else navigateToAlbum(item.title, { albumId: item.id });
 };
 
+const openMetadataAudit = async (): Promise<void> => {
+  const { default: appRouter } = await import("@/router");
+  void appRouter.push({ name: "metadata-audit" });
+};
+
 const loadList = async (force = false): Promise<void> => {
   if (loadState.value === "loading" && !force) return;
   const seq = ++loadSeq;
@@ -259,6 +265,16 @@ onDeactivated(() => {
           <div :class="[config.selectWidth, 'shrink-0']">
             <SSelect v-model="sortMode" :options="sortOptions" />
           </div>
+          <SButton
+            v-if="mode === 'album'"
+            variant="secondary"
+            round
+            size="small"
+            @click="openMetadataAudit"
+          >
+            <template #icon><IconLucideClipboardCheck class="size-3.5" /></template>
+            {{ t("classical.audit.entryButton") }}
+          </SButton>
           <SButton
             v-if="mode === 'album'"
             variant="secondary"

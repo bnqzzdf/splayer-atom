@@ -117,7 +117,7 @@ const request = async (
   }
 };
 
-const makeListenPayload = (
+export const makeListenPayload = (
   track: ListenBrainzTrackSnapshot,
   appVersion: string,
   playingNow: boolean,
@@ -131,6 +131,11 @@ const makeListenPayload = (
   };
   if (track.trackNumber != null && Number.isFinite(track.trackNumber)) {
     additionalInfo.tracknumber = String(Math.trunc(track.trackNumber));
+  }
+  if (track.recordingMbid) additionalInfo.recording_mbid = track.recordingMbid;
+  if (track.releaseMbid) additionalInfo.release_mbid = track.releaseMbid;
+  if (track.workMbids && track.workMbids.length > 0) {
+    additionalInfo.work_mbids = track.workMbids;
   }
   const trackMetadata: Record<string, unknown> = {
     artist_name: track.artistName,

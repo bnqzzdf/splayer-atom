@@ -1,4 +1,11 @@
 import type { Track } from "./player";
+import type {
+  AddPlaylistWorkRequest,
+  PlaylistWorkGroup,
+  ReorderPlaylistRequest,
+} from "./library";
+
+export type { AddPlaylistWorkRequest, PlaylistWorkGroup, ReorderPlaylistRequest };
 
 export type PlaylistType = "local";
 
@@ -15,6 +22,7 @@ export interface PlaylistSummary {
 
 export interface PlaylistDetail extends PlaylistSummary {
   tracks: Track[];
+  workGroups?: PlaylistWorkGroup[];
 }
 
 export interface PlaylistCreateInput {
@@ -46,6 +54,8 @@ export interface PlaylistApi {
   update: (id: string, input: PlaylistUpdateInput) => Promise<PlaylistSummary | null>;
   remove: (id: string) => Promise<void>;
   addTracks: (id: string, trackIds: string[]) => Promise<number>;
+  addWork?: (id: string, request: AddPlaylistWorkRequest) => Promise<number>;
+  reorder?: (id: string, request: ReorderPlaylistRequest) => Promise<PlaylistDetail | null>;
   removeTracks: (id: string, trackIds: string[]) => Promise<number>;
   importLegacy: (records: LegacyPlaylistRecord[]) => Promise<void>;
   clear: () => Promise<void>;

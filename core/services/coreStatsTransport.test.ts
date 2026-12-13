@@ -19,7 +19,7 @@ const favoriteSource = read("../../src/composables/useFavorite.ts");
 const routesSource = read("../atom/headless/routes.ts");
 
 test("Node Core owns the play statistics lifecycle", () => {
-  assert.match(coreStatsSource, /insertPlayEvent\(\{ track, startedAt, listenedMs \}\)/);
+  assert.match(coreStatsSource, /insertPlayEvent\(\{ track, startedAt, listenedMs, completed \}\)/);
   assert.match(coreStatsSource, /export const beginCorePlayStats/);
   assert.match(coreStatsSource, /export const onCorePlayerState/);
   assert.match(coreStatsSource, /export const onCorePlayerEnded/);

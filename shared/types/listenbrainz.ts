@@ -20,4 +20,7 @@ export interface ListenBrainzTrackSnapshot {
   durationMs: number;
   trackNumber?: number;
   listenedAt: number;
+  recordingMbid?: string;
+  releaseMbid?: string;
+  workMbids?: string[];
 }

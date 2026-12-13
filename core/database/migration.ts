@@ -1,15 +1,27 @@
 import type Database from "better-sqlite3";
 
-export const DATABASE_SCHEMA_VERSION = 12;
+export const DATABASE_SCHEMA_VERSION = 13;
+
+export interface MigrationResult {
+  previousVersion: number;
+  currentVersion: number;
+}
 
 type TableInfoRow = { name: string };
+
+const hasTable = (d: Database.Database, table: string): boolean =>
+  Boolean(
+    d
+      .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1")
+      .get(table),
+  );
 
 const hasColumn = (d: Database.Database, table: string, column: string): boolean => {
   const rows = d.prepare(`PRAGMA table_info(${table})`).all() as TableInfoRow[];
   return rows.some((r) => r.name === column);
 };
 
-export const migrate = (d: Database.Database): void => {
+export const migrate = (d: Database.Database): MigrationResult => {
   const version = d.pragma("user_version", { simple: true }) as number;
   if (version > DATABASE_SCHEMA_VERSION) {
     throw new Error(
@@ -288,6 +300,50 @@ export const migrate = (d: Database.Database): void => {
       v = 12;
     }
 
+    if (v < 13) {
+      d.exec(`
+        CREATE TABLE IF NOT EXISTS metadata_overrides (
+          target_type TEXT NOT NULL CHECK(target_type IN ('track','album','disc','work')),
+          target_id TEXT NOT NULL,
+          patch_json TEXT NOT NULL,
+          updated_at INTEGER NOT NULL,
+          PRIMARY KEY (target_type, target_id)
+        );
+
+        CREATE TABLE IF NOT EXISTS library_favorites (
+          entity_type TEXT NOT NULL CHECK(entity_type IN ('track','work','recording','composer','album','performer')),
+          entity_id TEXT NOT NULL,
+          liked_at INTEGER NOT NULL,
+          PRIMARY KEY (entity_type, entity_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_library_favorites_type_at
+          ON library_favorites(entity_type, liked_at DESC);
+      `);
+      if (hasTable(d, "playlist_tracks") && !hasColumn(d, "playlist_tracks", "group_id")) {
+        d.exec("ALTER TABLE playlist_tracks ADD COLUMN group_id TEXT");
+      }
+      if (hasTable(d, "play_history")) {
+        const playHistoryColumns: ReadonlyArray<readonly [string, string]> = [
+          ["work_id", "TEXT"],
+          ["recording_id", "TEXT"],
+          ["composer", "TEXT"],
+          ["conductor", "TEXT"],
+          ["completed", "INTEGER NOT NULL DEFAULT 1"],
+        ];
+        for (const [column, definition] of playHistoryColumns) {
+          if (!hasColumn(d, "play_history", column)) {
+            d.exec(`ALTER TABLE play_history ADD COLUMN ${column} ${definition}`);
+          }
+        }
+        d.exec(`
+          CREATE INDEX IF NOT EXISTS idx_play_history_work_id ON play_history(work_id);
+          CREATE INDEX IF NOT EXISTS idx_play_history_composer ON play_history(composer);
+          CREATE INDEX IF NOT EXISTS idx_play_history_completed ON play_history(completed);
+        `);
+      }
+      v = 13;
+    }
+
     if (!hasColumn(d, "lyric_match_cache", "extra")) {
       d.exec("ALTER TABLE lyric_match_cache ADD COLUMN extra TEXT");
     }
@@ -296,4 +352,8 @@ export const migrate = (d: Database.Database): void => {
     if (v !== version) d.pragma(`user_version = ${v}`);
   });
   runMigration();
+  return {
+    previousVersion: version,
+    currentVersion: DATABASE_SCHEMA_VERSION,
+  };
 };

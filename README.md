@@ -1,22 +1,27 @@
 # SPlayer Atom
 
-> 最后更新：2026-11-30
+> 最后更新：2026-12-13
 
 **简体中文** · [English](./README.en.md)
 
-SPlayer Atom 是运行在 Linux 主机上的音乐播放器，基于 [SPlayer-Next](https://github.com/SPlayer-Dev/SPlayer-Next) 修改。Core 默认采用 Node.js，也提供共用源码与打包流程的实验性 Bun 运行时。
+SPlayer Atom 是面向**本地古典音乐管理与高保真直通播放**的 Linux 音乐播放器，基于 [SPlayer-Next](https://github.com/SPlayer-Dev/SPlayer-Next) 修改。Core 默认采用 Node.js，也提供共用源码与打包流程的实验性 Bun 运行时。
 
 它作为后台服务常驻运行，局域网内的电脑、平板、手机用浏览器打开即可控制。关掉网页不影响播放，多台设备看到的是同一份播放状态。适合装在音乐服务器或 HiFi 主机上长期使用。
 
 ## 功能
 
-- **本地曲库**：目录扫描与增量更新、专辑 / 歌手 / 文件夹浏览、标签编辑、CUE 与 SACD 立体声分轨
+- **本地古典曲库管理**：
+  - 多值标签提取（FLAC / Vorbis / ID3v2 / MP4 / APE / WAV / AIFF / DSF / DFF）、多 FILE CUE 与 SACD 立体声分轨、多碟/大套装碟片副标题与目录册页/扫描图（PDF / 扫描图 / 抓轨日志）索引
+  - **作曲家 / 作品 / 演绎者**一级浏览与跨专辑、跨大套装自动作品归并，支持**多录音版本对比**（年份、指挥、乐团、规格、各乐章计时）与 **Focus 多维分面筛选**（作曲家、演绎者、时期、厂牌、DSD/Hi-Res/CD 格式、套装/SACD/CUE 容器、年代）
+  - **非破坏性元数据覆盖层**（默认不改写只读 NAS / SACD ISO / CUE 原文件，可选写回可写文件）、缺失元数据巡检与按需 MusicBrainz 发行版/作品识别
+  - 本机实体级收藏（作品 / 录音版本 / 作曲家 / 专辑 / 演绎者）、作品分组本地歌单与拖拽排序、按聆听时长加权的古典统计与统一 Core 听歌历史
+- **作品级播放与队列**：整部作品原子播放/插队/追加、保留乐章顺序的作品级随机、单部作品循环、上一部/下一部作品跳转、播完当前作品后定时停止、队列作品分组与重排、全屏古典上下文面板与 Source Direct 信号路径透明展示
 - **歌词**：LRC、QRC、YRC、KRC、TTML、LyS、SRT、ASS，支持逐字和双语显示
 - **音频输出**
-  - ALSA：可使用均衡器、响度、变速
-  - Diretta：采样率、位深、声道原样输出，DSD 原生传输，不做任何处理；目标设备不支持的格式会直接报错
+  - ALSA：直通模式或均衡器/响度/变速处理模式
+  - Diretta：严格 Source Direct，采样率、位深、声道原样输出，DSD 原生传输，不做任何处理；目标设备不支持的格式会直接报错
   - UPnP 渲染器：SACD DST 轨默认直通 DST 压缩 DFF；Renderer 不支持时可切换 DSF 兼容转码
-- **其他**：经典 / 全屏封面播放页、无缝播放、插件（兼容 LX Music `user_api` 脚本）、ListenBrainz 听歌记录、下载、播放统计
+- **其他**：经典 / 全屏封面播放页、无缝播放、插件（兼容 LX Music `user_api` 脚本）、ListenBrainz 听歌记录（支持 MBID）、下载、播放统计
 
 ## 下载与安装
 

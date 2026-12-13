@@ -53,6 +53,7 @@ test("host media ownership: Core HTTP DELETE routes never delete user music file
   const allowedDeleteRoutes = new Set([
     "/library/scan-dirs",
     "/library/folders/pins",
+    "/library/metadata/overrides/:trackId",
     "/playlists/:id",
     "/playlists/:id/tracks",
     "/playlists",

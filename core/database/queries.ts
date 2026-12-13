@@ -28,6 +28,13 @@ import {
 } from "@main/utils/classicalGrouping";
 import { getDb } from "./index";
 import { searchTrackIdsViaFts } from "./classicalIndex";
+import {
+  applyOverrideToTrack,
+  applyOverrideToTrackClassicalMeta,
+  getAllTrackOverrides,
+  getTrackOverride,
+} from "./metadataOverrides";
+import type { ClassicalMetadataPatch } from "@shared/types/library";
 
 export const CURRENT_METADATA_VERSION = 2;
 
@@ -121,7 +128,10 @@ const parseJsonSafe = <T>(raw: string | null | undefined): T | undefined => {
   }
 };
 
-const rowToTrack = (row: TrackRow): Track => {
+const rowToTrack = (
+  row: TrackRow,
+  override?: ClassicalMetadataPatch | null,
+): Track => {
   const quality: AudioQuality | undefined =
     row.codec != null
       ? {
@@ -177,7 +187,14 @@ const rowToTrack = (row: TrackRow): Track => {
   if (row.recording_date) track.recordingDate = row.recording_date;
   if (row.genre) track.genre = row.genre;
 
-  return track;
+  return override ? applyOverrideToTrack(track, override) : track;
+};
+
+const rowsToTracks = (rows: TrackRow[]): Track[] => {
+  if (rows.length === 0) return [];
+  const overrides = getAllTrackOverrides();
+  if (overrides.size === 0) return rows.map((row) => rowToTrack(row));
+  return rows.map((row) => rowToTrack(row, overrides.get(row.id)));
 };
 
 const rowToMaterial = (row: AlbumMaterialRow): AlbumMaterialItem => ({
@@ -195,7 +212,7 @@ export const getAllTracks = (): Track[] => {
   const rows = getDb()
     .prepare(`SELECT * FROM tracks ORDER BY ${libraryOrder()}`)
     .all() as TrackRow[];
-  return rows.map(rowToTrack);
+  return rowsToTracks(rows);
 };
 
 export const hasTrackPath = (filePath: string): boolean => {
@@ -246,8 +263,7 @@ export const getTracksByPhysicalPaths = (paths: string[]): Track[] => {
          ORDER BY ${trackOrder()}`,
       )
       .all(...chunk) as TrackRow[];
-    for (const row of rows) {
-      const track = rowToTrack(row);
+    for (const track of rowsToTracks(rows)) {
       result.set(track.id, track);
     }
   }
@@ -268,7 +284,7 @@ export const getRandomTrack = (): Track | null => {
   const row = getDb()
     .prepare(`SELECT * FROM tracks WHERE ${excludeCueContainer()} ORDER BY RANDOM() LIMIT 1`)
     .get() as TrackRow | undefined;
-  return row ? rowToTrack(row) : null;
+  return row ? rowToTrack(row, getTrackOverride(row.id)) : null;
 };
 
 export const getRandomTracks = (limit: number): Track[] => {
@@ -277,7 +293,7 @@ export const getRandomTracks = (limit: number): Track[] => {
   const rows = getDb()
     .prepare(`SELECT * FROM tracks WHERE ${excludeCueContainer()} ORDER BY RANDOM() LIMIT ?`)
     .all(safe) as TrackRow[];
-  return rows.map(rowToTrack);
+  return rowsToTracks(rows);
 };
 
 export interface FileRecord {
@@ -452,7 +468,7 @@ export const getCueTracksByDirs = (dirs: string[]): Track[] => {
   const rows = getDb()
     .prepare(`SELECT * FROM tracks WHERE ${where}`)
     .all(...params) as TrackRow[];
-  return rows.map(rowToTrack);
+  return rowsToTracks(rows);
 };
 
 const deleteTracksWhere = (whereClause: string, paramSets: readonly string[][]): void => {
@@ -465,11 +481,17 @@ const deleteTracksWhere = (whereClause: string, paramSets: readonly string[][]):
   const removeLikes = database.prepare(
     `DELETE FROM library_likes WHERE track_id IN (SELECT id FROM tracks WHERE ${whereClause})`,
   );
+  const removeOverrides = database.prepare(
+    `DELETE FROM metadata_overrides
+     WHERE target_type = 'track'
+       AND target_id IN (SELECT id FROM tracks WHERE ${whereClause})`,
+  );
   const removeTracks = database.prepare(`DELETE FROM tracks WHERE ${whereClause}`);
   database.transaction(() => {
     for (const args of paramSets) {
       removeMemberships.run(...args);
       removeLikes.run(...args);
+      removeOverrides.run(...args);
       removeTracks.run(...args);
     }
   })();
@@ -602,13 +624,11 @@ export const searchTracks = (query: string): Track[] => {
   const rows = getDb()
     .prepare(`SELECT * FROM tracks WHERE ${excludeCueContainer()} ORDER BY ${libraryOrder()}`)
     .all() as TrackRow[];
-  const matched = rows
-    .map(rowToTrack)
-    .filter(
-      (track) =>
-        ftsRank.has(track.id) ||
-        trackMatchesSearch(track, normalizedQuery, catalogQuery, canonicalQueryComposer),
-    );
+  const matched = rowsToTracks(rows).filter(
+    (track) =>
+      ftsRank.has(track.id) ||
+      trackMatchesSearch(track, normalizedQuery, catalogQuery, canonicalQueryComposer),
+  );
 
   // FTS5 命中按相关性排前，并保留中文/词中子串命中避免回归
   if (ftsRank.size > 0) {
@@ -647,7 +667,7 @@ export const getAlbumList = (): AlbumSummary[] => {
   const database = getDb();
   const rows = database
     .prepare(
-      `SELECT path, cue_path, cue_audio_path, disc, album, artists, cover, scanned_at,
+      `SELECT id, path, cue_path, cue_audio_path, disc, album, artists, cover, scanned_at,
               composer, label, recording_date
        FROM tracks
        WHERE album IS NOT NULL AND json_valid(album)
@@ -656,6 +676,7 @@ export const getAlbumList = (): AlbumSummary[] => {
     )
     .all() as Pick<
     TrackRow,
+    | "id"
     | "path"
     | "cue_path"
     | "cue_audio_path"
@@ -668,6 +689,7 @@ export const getAlbumList = (): AlbumSummary[] => {
     | "label"
     | "recording_date"
   >[];
+  const overrides = getAllTrackOverrides();
 
   const bookletAlbums = new Set(
     (
@@ -731,11 +753,22 @@ export const getAlbumList = (): AlbumSummary[] => {
       existing.year = Math.max(existing.year ?? 0, album.year);
       existing.years.add(album.year);
     }
-    const recYear = extractYear(row.recording_date ?? undefined);
+    const override = overrides.get(row.id);
+    const effectiveRecDate =
+      override?.recordingDate !== undefined
+        ? (override.recordingDate ?? undefined)
+        : (row.recording_date ?? undefined);
+    const effectiveLabel =
+      override?.label !== undefined ? (override.label ?? undefined) : (row.label ?? undefined);
+    const effectiveComposer =
+      override?.composer !== undefined
+        ? (override.composer ?? undefined)
+        : (row.composer ?? undefined);
+    const recYear = extractYear(effectiveRecDate);
     if (recYear != null) existing.years.add(recYear);
-    if (!existing.label && row.label?.trim()) existing.label = row.label.trim();
-    if (row.composer?.trim()) {
-      const name = row.composer.trim();
+    if (!existing.label && effectiveLabel?.trim()) existing.label = effectiveLabel.trim();
+    if (effectiveComposer?.trim()) {
+      const name = effectiveComposer.trim();
       existing.composers.set(name.toLocaleLowerCase(), name);
     }
     const albumArtists = album.artist
@@ -810,26 +843,24 @@ export const getAlbumTracks = (albumId: string, albumName?: string): Track[] => 
       .all(name) as TrackRow[];
 
   if (requestedName) {
-    const matched = queryByName(requestedName)
-      .map(rowToTrack)
+    const matched = rowsToTracks(queryByName(requestedName))
       .filter((track) => track.album?.id === albumId)
       .sort(compareAlbumTracks);
     if (matched.length > 0) return matched;
   }
 
-  const byExactName = queryByName(albumId).map(rowToTrack).sort(compareAlbumTracks);
+  const byExactName = rowsToTracks(queryByName(albumId)).sort(compareAlbumTracks);
   if (byExactName.length > 0) return byExactName;
 
-  const byStoredId = (
+  const byStoredId = rowsToTracks(
     database
       .prepare(
         `SELECT * FROM tracks
          WHERE json_valid(album) AND json_extract(album, '$.id') = ?
            AND ${excludeCueContainer()}`,
       )
-      .all(albumId) as TrackRow[]
+      .all(albumId) as TrackRow[],
   )
-    .map(rowToTrack)
     .filter((track) => track.album?.id === albumId)
     .sort(compareAlbumTracks);
   if (byStoredId.length > 0) return byStoredId;
@@ -841,8 +872,7 @@ export const getAlbumTracks = (albumId: string, albumName?: string): Track[] => 
        WHERE album IS NOT NULL AND json_valid(album) AND ${excludeCueContainer()}`,
     )
     .all() as TrackRow[];
-  return allRows
-    .map(rowToTrack)
+  return rowsToTracks(allRows)
     .filter((track) => track.album?.id === albumId)
     .sort(compareAlbumTracks);
 };
@@ -932,7 +962,8 @@ export const getTrackClassicalMeta = (trackId: string): TrackClassicalMeta | nul
     | undefined;
   if (!row) return null;
 
-  const track = rowToTrack(row);
+  const override = getTrackOverride(row.id);
+  const track = rowToTrack(row, override);
   const performers = parseJsonSafe<string[]>(row.performers_json) ?? [];
   const extra = parseJsonSafe<TrackClassicalExtra>(row.classical_extra_json);
   const splitNonEmpty = (value: string | null | undefined): string[] =>
@@ -940,7 +971,7 @@ export const getTrackClassicalMeta = (trackId: string): TrackClassicalMeta | nul
 
   const materials = track.album?.id ? getAlbumMaterials(track.album.id) : [];
 
-  return {
+  const baseMeta: TrackClassicalMeta = {
     trackId: row.id,
     composers: extra?.composers ?? splitNonEmpty(row.composer),
     conductors: extra?.conductors ?? splitNonEmpty(row.conductor),
@@ -967,6 +998,7 @@ export const getTrackClassicalMeta = (trackId: string): TrackClassicalMeta | nul
     mbReleaseGroupId: extra?.mbReleaseGroupId,
     materials,
   };
+  return override ? applyOverrideToTrackClassicalMeta(baseMeta, override) : baseMeta;
 };
 
 export const getLocalMetadataStatus = (): LocalMetadataStatus => {
@@ -1131,7 +1163,7 @@ export const getArtistTracks = (artistName: string): Track[] => {
        ORDER BY ${libraryOrder("t.")}`,
     )
     .all(artistName) as TrackRow[];
-  return rows.map(rowToTrack);
+  return rowsToTracks(rows);
 };
 
 export const getLibraryStats = (): LibraryStats => {
@@ -1184,5 +1216,5 @@ export const getTracksByIds = (ids: string[]): Track[] => {
   const rows = getDb()
     .prepare(`SELECT * FROM tracks WHERE id IN (${placeholders})`)
     .all(...ids) as TrackRow[];
-  return rows.map(rowToTrack);
+  return rowsToTracks(rows);
 };

@@ -13,6 +13,7 @@ import {
   getFilteredTracks,
   getLibraryFacets,
   getLocalMetadataStatus,
+  getMetadataAudit,
   getPerformerDetail,
   getPerformers,
   getRandomTrack,
@@ -28,9 +29,12 @@ import {
 } from "@main/database";
 import type {
   AudioFormatBucket,
+  BatchMetadataEditRequest,
   ClassicalPersonRole,
   ContainerFilter,
   LibraryFilterParams,
+  MetadataAuditIssue,
+  MusicBrainzApplyRequest,
 } from "@shared/types/library";
 import {
   addPlaylistTracks,
@@ -66,7 +70,16 @@ import {
 import { removePinsUnderRoot } from "@main/services/folderBrowser";
 import { publishCoreControlEvent } from "@main/services/coreControlEvents";
 import { publishLibraryRevision } from "@main/services/libraryRevision";
-import { readLibraryTags, writeLibraryTags } from "@main/services/libraryFiles";
+import {
+  batchEditLibraryMetadata,
+  readLibraryTags,
+  resetLibraryMetadataOverride,
+  writeLibraryTags,
+} from "@main/services/libraryFiles";
+import {
+  applyMusicBrainzIdentification,
+  identifyAlbumWithMusicBrainz,
+} from "@main/services/musicbrainzIdentify";
 import { store } from "@main/store";
 
 const errorMessage = (error: unknown): string =>
@@ -101,6 +114,13 @@ const VALID_ROLES = new Set<ClassicalPersonRole>([
 ]);
 const VALID_FORMATS = new Set<AudioFormatBucket>(["dsd", "hires", "cd", "lossy"]);
 const VALID_CONTAINERS = new Set<ContainerFilter>(["single", "multidisc", "boxset", "sacd", "cue"]);
+const VALID_AUDIT_ISSUES = new Set<MetadataAuditIssue | "all">([
+  "all",
+  "missing_composer",
+  "missing_work",
+  "missing_performer",
+  "heuristic_only",
+]);
 
 const parseFilterParams = (c: Context): LibraryFilterParams => {
   const roleRaw = c.req.query("performerRole") ?? c.req.query("role");
@@ -289,6 +309,101 @@ export const buildAtomCompatRoutes = (): Hono => {
       return c.json({ data: getLocalMetadataStatus() });
     } catch (error) {
       return c.json({ error: errorMessage(error) }, 500);
+    }
+  });
+
+  api.get("/library/audit/missing-metadata", (c) => {
+    try {
+      const issueRaw = (c.req.query("issue") ?? "all").trim();
+      const issue = VALID_AUDIT_ISSUES.has(issueRaw as MetadataAuditIssue | "all")
+        ? (issueRaw as MetadataAuditIssue | "all")
+        : "all";
+      return c.json({ data: getMetadataAudit(issue) });
+    } catch (error) {
+      return c.json({ error: errorMessage(error) }, 500);
+    }
+  });
+
+  api.post("/library/metadata/batch-edit", async (c) => {
+    const body = (await c.req.json().catch(() => null)) as Partial<BatchMetadataEditRequest> | null;
+    if (
+      !body ||
+      !Array.isArray(body.trackIds) ||
+      body.trackIds.length === 0 ||
+      !body.trackIds.every((id) => typeof id === "string" && id.trim().length > 0) ||
+      !body.patch ||
+      typeof body.patch !== "object" ||
+      Array.isArray(body.patch)
+    ) {
+      return c.json({ success: false, error: "trackIds_and_patch_required" }, 400);
+    }
+    try {
+      const result = await batchEditLibraryMetadata({
+        trackIds: body.trackIds,
+        patch: body.patch,
+        writeBackToFiles: body.writeBackToFiles === true,
+      });
+      return c.json({ success: true, data: result });
+    } catch (error) {
+      return c.json({ success: false, error: errorMessage(error) }, 400);
+    }
+  });
+
+  api.delete("/library/metadata/overrides/:trackId", (c) => {
+    const trackId = c.req.param("trackId")?.trim();
+    if (!trackId) return c.json({ success: false, error: "trackId_required" }, 400);
+    try {
+      const removed = resetLibraryMetadataOverride(trackId);
+      return c.json({ success: true, data: { removed } });
+    } catch (error) {
+      return c.json({ success: false, error: errorMessage(error) }, 500);
+    }
+  });
+
+  api.post("/library/albums/:albumId/identify/musicbrainz", async (c) => {
+    try {
+      const body = (await c.req.json().catch(() => null)) as { name?: unknown } | null;
+      const queryName = c.req.query("name");
+      const albumName =
+        (typeof queryName === "string" && queryName.trim()) ||
+        (typeof body?.name === "string" && body.name.trim()) ||
+        undefined;
+      const data = await identifyAlbumWithMusicBrainz(c.req.param("albumId"), albumName);
+      return c.json({ success: true, data });
+    } catch (error) {
+      return c.json({ success: false, error: errorMessage(error) }, 500);
+    }
+  });
+
+  api.post("/library/albums/:albumId/identify/apply", async (c) => {
+    const body = (await c.req.json().catch(() => null)) as Partial<MusicBrainzApplyRequest> | null;
+    if (
+      !body ||
+      typeof body.mbReleaseId !== "string" ||
+      !body.mbReleaseId.trim() ||
+      !Array.isArray(body.trackPatches) ||
+      !body.trackPatches.every(
+        (entry) =>
+          !!entry &&
+          typeof entry === "object" &&
+          typeof entry.trackId === "string" &&
+          entry.trackId.trim().length > 0 &&
+          !!entry.patch &&
+          typeof entry.patch === "object" &&
+          !Array.isArray(entry.patch),
+      )
+    ) {
+      return c.json({ success: false, error: "mbReleaseId_and_trackPatches_required" }, 400);
+    }
+    try {
+      const result = await applyMusicBrainzIdentification(c.req.param("albumId"), {
+        mbReleaseId: body.mbReleaseId.trim(),
+        trackPatches: body.trackPatches,
+        writeBackToFiles: body.writeBackToFiles === true,
+      });
+      return c.json({ success: true, data: result });
+    } catch (error) {
+      return c.json({ success: false, error: errorMessage(error) }, 400);
     }
   });
 

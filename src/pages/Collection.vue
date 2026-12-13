@@ -3,6 +3,7 @@ import type {
   AlbumClassicalDetail,
   AlbumMaterialItem,
   AlbumWorkGroup,
+  PlaylistWorkGroup,
 } from "@shared/types/library";
 import type {
   Artist,
@@ -16,6 +17,7 @@ import { createControlAction, type ControlAction } from "@/actions/model";
 import { controlActionsToMenuItems } from "@/actions/menu";
 import { folderBrowserClient } from "@/core/folderBrowserClient";
 import { useLibraryStore } from "@/stores/library";
+import { usePlaylistStore } from "@/stores/playlist";
 import { loadCollection as loadCollectionService } from "@/services/collection";
 import { getCollectionShareUrl } from "@/utils/format/shareUrl";
 import { htmlToText } from "@/utils/format/html";
@@ -29,6 +31,7 @@ import { useSettingsStore } from "@/stores/settings";
 import { getQualityLabel, type QualityLevel } from "@/utils/quality";
 import SongList from "@/components/list/SongList.vue";
 import MaterialViewerDialog from "@/components/library/MaterialViewerDialog.vue";
+import ClassicalMetadataEditorDialog from "@/components/modals/ClassicalMetadataEditorDialog.vue";
 import { formatTime } from "@/utils/time";
 import * as player from "@/core/player";
 import IconLucideBookOpen from "~icons/lucide/book-open";
@@ -38,6 +41,7 @@ import IconLucideDisc3 from "~icons/lucide/disc-3";
 import IconLucideLayers from "~icons/lucide/layers";
 import IconLucideList from "~icons/lucide/list";
 import IconLucidePencil from "~icons/lucide/pencil";
+import IconLucideSparkles from "~icons/lucide/sparkles";
 import IconLucideTrash2 from "~icons/lucide/trash-2";
 import IconLucideListChecks from "~icons/lucide/list-checks";
 import IconCopy from "~icons/lucide/copy";
@@ -52,13 +56,16 @@ const { copy } = useCopyText();
 const { enqueueMany: enqueueDownloads } = useDownload();
 const settings = useSettingsStore();
 const libraryStore = useLibraryStore();
+const playlistStore = usePlaylistStore();
 
 const source = route.params.source as TrackSource;
 const type = route.params.type as CollectionType;
 const id = route.params.id as string;
+const decodedId = decodeURIComponent(id);
 
 const collection = shallowRef<Collection | null>(null);
 const classicalDetail = shallowRef<AlbumClassicalDetail | null>(null);
+const playlistWorkGroups = shallowRef<PlaylistWorkGroup[]>([]);
 const loading = ref(false);
 const error = ref("");
 let loadAbort: AbortController | null = null;
@@ -74,6 +81,10 @@ const discDrawerOpen = ref(false);
 const discSearchQuery = ref("");
 const materialViewerOpen = ref(false);
 const performersPopoverOpen = ref(false);
+const classicalEditorOpen = ref(false);
+const classicalEditorTab = ref<"edit" | "musicbrainz">("edit");
+const albumFavoriteBusy = ref(false);
+const reorderingPlaylist = ref(false);
 
 const descriptionText = computed(() => htmlToText(collection.value?.description));
 
@@ -94,13 +105,16 @@ const loadCollection = async (): Promise<void> => {
   loading.value = true;
   error.value = "";
   classicalDetail.value = null;
+  playlistWorkGroups.value = [];
 
   try {
     const fallbackName = typeof route.query.name === "string" ? route.query.name : undefined;
     const classicalPromise =
       source === "local" && type === "album"
-        ? libraryStore.getAlbumClassical(decodeURIComponent(id), fallbackName)
+        ? libraryStore.getAlbumClassical(decodedId, fallbackName)
         : null;
+    const playlistDetailPromise =
+      source === "local" && type === "playlist" ? playlistStore.getDetail(decodedId) : null;
     await loadCollectionService(source, type, id, {
       fallbackName,
       signal: myAbort.signal,
@@ -114,6 +128,13 @@ const loadCollection = async (): Promise<void> => {
       if (!myAbort.signal.aborted && classicalRes.success && classicalRes.data) {
         classicalDetail.value = classicalRes.data;
         groupByWorkEnabled.value = classicalRes.data.hasClassicalGrouping;
+      }
+    }
+    if (playlistDetailPromise) {
+      const detail = await playlistDetailPromise;
+      if (!myAbort.signal.aborted && detail) {
+        playlistWorkGroups.value = detail.workGroups ?? [];
+        groupByWorkEnabled.value = playlistAlbumWorkGroups.value.length > 0;
       }
     }
   } catch (err) {
@@ -311,8 +332,26 @@ const visibleTracks = computed(() => {
   return tracks.filter((track) => trackDiscNumber(track) === disc);
 });
 
+const playlistAlbumWorkGroups = computed<AlbumWorkGroup[]>(() => {
+  if (source !== "local" || type !== "playlist") return [];
+  return playlistWorkGroups.value
+    .filter((group) => group.trackIds.length > 1 || !!group.workId || !!group.groupId)
+    .map((group) => ({
+      id: group.id,
+      workId: group.workId ?? group.id,
+      composer: group.composer,
+      title: group.title,
+      disc: 1,
+      trackIds: group.trackIds,
+      durationMs: group.durationMs,
+      source: "tag",
+    }));
+});
+
 const hasClassicalGrouping = computed(
-  () => type === "album" && !!classicalDetail.value?.hasClassicalGrouping,
+  () =>
+    (type === "album" && !!classicalDetail.value?.hasClassicalGrouping) ||
+    (source === "local" && type === "playlist" && playlistAlbumWorkGroups.value.length > 0),
 );
 
 const groupByWorkActive = computed(
@@ -320,12 +359,131 @@ const groupByWorkActive = computed(
 );
 
 const visibleWorkGroups = computed<AlbumWorkGroup[]>(() => {
+  if (source === "local" && type === "playlist") {
+    return groupByWorkActive.value ? playlistAlbumWorkGroups.value : [];
+  }
   const works = classicalDetail.value?.works ?? [];
   if (!groupByWorkActive.value || works.length === 0) return [];
   if (selectedDisc.value === "all") return works;
   const disc = Number(selectedDisc.value);
   return works.filter((work) => work.disc === disc);
 });
+
+const isLocalAlbum = computed(() => source === "local" && type === "album");
+const isLocalPlaylist = computed(() => source === "local" && type === "playlist");
+const isLocalAlbumFavorite = computed(
+  () => isLocalAlbum.value && libraryStore.isFavorite("album", decodedId),
+);
+
+const toggleLocalAlbumFavorite = async (): Promise<void> => {
+  if (!isLocalAlbum.value || albumFavoriteBusy.value) return;
+  albumFavoriteBusy.value = true;
+  try {
+    const liked = await libraryStore.toggleFavorite("album", decodedId);
+    toast.success(t(liked ? "classical.favorites.added" : "classical.favorites.removed"));
+  } catch (err) {
+    toast.error(err instanceof Error && err.message ? err.message : t("liked.toast.failed"));
+  } finally {
+    albumFavoriteBusy.value = false;
+  }
+};
+
+const openClassicalEditor = (tab: "edit" | "musicbrainz"): void => {
+  if (!collection.value?.tracks.length) return;
+  classicalEditorTab.value = tab;
+  classicalEditorOpen.value = true;
+};
+
+const applyReorderedPlaylistDetail = async (
+  fromIndex: number,
+  toIndex: number,
+  count: number,
+): Promise<void> => {
+  if (!isLocalPlaylist.value || reorderingPlaylist.value) return;
+  reorderingPlaylist.value = true;
+  try {
+    const updated = await playlistStore.reorderPlaylist(decodedId, fromIndex, toIndex, count);
+    if (!updated) {
+      toast.error(t("classical.playlist.reorderFailed"));
+      return;
+    }
+    if (collection.value) {
+      collection.value = {
+        ...collection.value,
+        tracks: updated.tracks,
+        trackCount: updated.tracks.length,
+        updateTime: updated.updateTime,
+      };
+    }
+    playlistWorkGroups.value = updated.workGroups ?? [];
+  } catch {
+    toast.error(t("classical.playlist.reorderFailed"));
+  } finally {
+    reorderingPlaylist.value = false;
+  }
+};
+
+const buildPlaylistBlocks = (): Array<{ start: number; count: number; id?: string }> => {
+  const tracks = collection.value?.tracks ?? [];
+  const groupsByStart = new Map<number, PlaylistWorkGroup>();
+  for (const g of playlistWorkGroups.value) {
+    if (g.trackIds.length > 1 || g.workId || g.groupId) {
+      groupsByStart.set(g.startIndex, g);
+    }
+  }
+  const blocks: Array<{ start: number; count: number; id?: string }> = [];
+  let i = 0;
+  while (i < tracks.length) {
+    const g = groupsByStart.get(i);
+    if (g && g.trackIds.length > 0) {
+      blocks.push({ start: i, count: g.trackIds.length, id: g.id });
+      i += g.trackIds.length;
+    } else {
+      blocks.push({ start: i, count: 1 });
+      i += 1;
+    }
+  }
+  return blocks;
+};
+
+const handleMovePlaylistWork = async (
+  group: AlbumWorkGroup,
+  direction: "up" | "down",
+): Promise<void> => {
+  const blocks = buildPlaylistBlocks();
+  const blockIndex = blocks.findIndex((b) => b.id === group.id);
+  if (blockIndex < 0) return;
+  const block = blocks[blockIndex]!;
+  if (direction === "up") {
+    if (blockIndex === 0) return;
+    const prev = blocks[blockIndex - 1]!;
+    await applyReorderedPlaylistDetail(block.start, prev.start, block.count);
+  } else {
+    if (blockIndex >= blocks.length - 1) return;
+    const next = blocks[blockIndex + 1]!;
+    // Core 的 reorderPlaylistTracks 在 count > 1 时按移除前边界索引计算插入点，count === 1 时按移除后索引计算
+    const targetIndex = block.count > 1 ? next.start + next.count : block.start + next.count;
+    await applyReorderedPlaylistDetail(block.start, targetIndex, block.count);
+  }
+};
+
+const handleMovePlaylistTrack = async (
+  index: number,
+  direction: "up" | "down",
+): Promise<void> => {
+  const blocks = buildPlaylistBlocks();
+  const blockIndex = blocks.findIndex((b) => b.start === index && b.count === 1);
+  if (blockIndex < 0) return;
+  if (direction === "up") {
+    if (blockIndex === 0) return;
+    const prev = blocks[blockIndex - 1]!;
+    await applyReorderedPlaylistDetail(index, prev.start, 1);
+  } else {
+    if (blockIndex >= blocks.length - 1) return;
+    const next = blocks[blockIndex + 1]!;
+    await applyReorderedPlaylistDetail(index, index + next.count, 1);
+  }
+};
 
 const albumMaterials = computed<AlbumMaterialItem[]>(
   () => classicalDetail.value?.materials ?? [],
@@ -750,6 +908,7 @@ const handleCollectionAction = (key: string): void => {
 
 onMounted(() => {
   loadCollection();
+  if (isLocalAlbum.value) void libraryStore.loadFavorites();
 });
 
 onBeforeUnmount(() => {
@@ -1100,6 +1259,44 @@ onBeforeUnmount(() => {
                 }}
               </SButton>
               <SButton
+                v-if="isLocalAlbum"
+                :type="isLocalAlbumFavorite ? 'primary' : 'default'"
+                variant="secondary"
+                round
+                :loading="albumFavoriteBusy"
+                @click="toggleLocalAlbumFavorite"
+              >
+                <template #icon>
+                  <IconMaterialSymbolsFavoriteRounded v-if="isLocalAlbumFavorite" />
+                  <IconMaterialSymbolsFavoriteOutlineRounded v-else />
+                </template>
+                {{
+                  t(
+                    isLocalAlbumFavorite
+                      ? "classical.favorites.unfavorite"
+                      : "classical.favorites.favorite",
+                  )
+                }}
+              </SButton>
+              <SButton
+                v-if="isLocalAlbum && collection?.tracks.length"
+                variant="secondary"
+                round
+                @click="openClassicalEditor('edit')"
+              >
+                <template #icon><IconLucidePencil /></template>
+                {{ t("classical.editor.openAction") }}
+              </SButton>
+              <SButton
+                v-if="isLocalAlbum && collection?.tracks.length"
+                variant="secondary"
+                round
+                @click="openClassicalEditor('musicbrainz')"
+              >
+                <template #icon><IconLucideSparkles /></template>
+                {{ t("classical.editor.musicbrainzAction") }}
+              </SButton>
+              <SButton
                 v-if="albumMaterials.length > 0"
                 variant="secondary"
                 round
@@ -1181,12 +1378,17 @@ onBeforeUnmount(() => {
           :group-by-work="groupByWorkActive"
           :work-groups="visibleWorkGroups"
           :disc-subtitles="classicalDetail?.discSubtitles"
+          :allow-work-reorder="isLocalPlaylist"
+          :allow-track-reorder="isLocalPlaylist"
           enable-sort
           :sort-scope="type === 'album' ? 'album' : 'playlist'"
           @scroll="handleListScroll"
           @change="handleTracksRemoved"
           @play-work="handlePlayWork"
           @play-disc="handlePlayDisc"
+          @move-work="handleMovePlaylistWork"
+          @move-track="handleMovePlaylistTrack"
+          @metadata-saved="loadCollection"
         >
           <template #headerActions>
             <SInput
@@ -1411,6 +1613,16 @@ onBeforeUnmount(() => {
       v-model:open="materialViewerOpen"
       :materials="albumMaterials"
       :title="collection?.title"
+    />
+
+    <ClassicalMetadataEditorDialog
+      v-if="isLocalAlbum && collection"
+      v-model:open="classicalEditorOpen"
+      :tracks="classicalEditorTab === 'musicbrainz' ? collection.tracks : visibleTracks"
+      :album-id="decodedId"
+      :album-name="collection.title"
+      :initial-tab="classicalEditorTab"
+      @saved="loadCollection"
     />
   </div>
 </template>

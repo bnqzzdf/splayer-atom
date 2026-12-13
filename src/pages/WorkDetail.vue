@@ -4,6 +4,7 @@ import type { Track } from "@shared/types/player";
 import type { SSelectOption } from "@/components/ui/SSelect.vue";
 import { useLibraryStore } from "@/stores/library";
 import { useMediaStore } from "@/stores/media";
+import { usePlaylistStore } from "@/stores/playlist";
 import { useFloatingPlayerBar } from "@/composables/useFloatingPlayerBar";
 import { toast } from "@/composables/useToast";
 import { navigateToAlbum } from "@/utils/navigate";
@@ -18,9 +19,13 @@ import IconFeather from "~icons/lucide/feather";
 import IconLayers from "~icons/lucide/layers";
 import IconListEnd from "~icons/lucide/list-end";
 import IconListMusic from "~icons/lucide/list-music";
+import IconListPlus from "~icons/lucide/list-plus";
 import IconPlay from "~icons/lucide/play";
+import IconPlus from "~icons/lucide/plus";
 import IconRefreshCw from "~icons/lucide/refresh-cw";
 import IconTriangleAlert from "~icons/lucide/triangle-alert";
+import IconFavorite from "~icons/material-symbols/favorite-rounded";
+import IconFavoriteOutline from "~icons/material-symbols/favorite-outline-rounded";
 
 type RecordingSort = "year" | "conductor" | "format" | "duration";
 type SortOrder = "asc" | "desc";
@@ -30,6 +35,7 @@ const route = useRoute();
 const router = useRouter();
 const libraryStore = useLibraryStore();
 const media = useMediaStore();
+const playlistStore = usePlaylistStore();
 const { isFloatingBar } = useFloatingPlayerBar();
 
 const workId = computed(() => decodeURIComponent(String(route.params.id ?? "")));
@@ -203,6 +209,90 @@ const playRecording = async (
 
 const movementLabel = (track: Track, index: number): string =>
   track.movementTitle?.trim() || track.title || `#${index + 1}`;
+
+const favoriteBusyKey = ref<string | null>(null);
+const isWorkFavorite = computed(() =>
+  detail.value ? libraryStore.isFavorite("work", detail.value.work.id) : false,
+);
+
+const toggleWorkFavorite = async (): Promise<void> => {
+  if (!detail.value || favoriteBusyKey.value) return;
+  favoriteBusyKey.value = `work:${detail.value.work.id}`;
+  try {
+    const liked = await libraryStore.toggleFavorite("work", detail.value.work.id);
+    toast.success(t(liked ? "classical.favorites.added" : "classical.favorites.removed"));
+  } catch (err) {
+    toast.error(err instanceof Error && err.message ? err.message : t("liked.toast.failed"));
+  } finally {
+    favoriteBusyKey.value = null;
+  }
+};
+
+const toggleRecordingFavorite = async (rec: WorkRecordingItem): Promise<void> => {
+  if (favoriteBusyKey.value) return;
+  favoriteBusyKey.value = `recording:${rec.id}`;
+  try {
+    const liked = await libraryStore.toggleFavorite("recording", rec.id);
+    toast.success(t(liked ? "classical.favorites.added" : "classical.favorites.removed"));
+  } catch (err) {
+    toast.error(err instanceof Error && err.message ? err.message : t("liked.toast.failed"));
+  } finally {
+    favoriteBusyKey.value = null;
+  }
+};
+
+const workPlaylistOpen = ref(false);
+const targetRecording = shallowRef<WorkRecordingItem | null>(null);
+const addingToPlaylistId = ref<string | null>(null);
+const newPlaylistTitle = ref("");
+const creatingPlaylist = ref(false);
+
+const openAddWorkToPlaylist = async (rec: WorkRecordingItem): Promise<void> => {
+  if (!rec.tracks.length) return;
+  targetRecording.value = rec;
+  workPlaylistOpen.value = true;
+  if (!playlistStore.initialized) {
+    await playlistStore.load();
+  }
+};
+
+const addRecordingToPlaylist = async (playlistId: string): Promise<void> => {
+  const rec = targetRecording.value;
+  if (!rec || !rec.tracks.length || addingToPlaylistId.value) return;
+  addingToPlaylistId.value = playlistId;
+  try {
+    await playlistStore.addWorkToPlaylist(
+      playlistId,
+      rec.tracks.map((track) => track.id),
+      { groupId: rec.id, position: "append" },
+    );
+    toast.success(t("classical.playlist.workAdded"));
+    workPlaylistOpen.value = false;
+  } catch (err) {
+    toast.error(err instanceof Error && err.message ? err.message : t("liked.toast.failed"));
+  } finally {
+    addingToPlaylistId.value = null;
+  }
+};
+
+const createAndAddRecordingToPlaylist = async (): Promise<void> => {
+  const title = newPlaylistTitle.value.trim();
+  if (!title || creatingPlaylist.value) return;
+  creatingPlaylist.value = true;
+  try {
+    const created = await playlistStore.create(title);
+    newPlaylistTitle.value = "";
+    await addRecordingToPlaylist(created.id);
+  } catch (err) {
+    toast.error(err instanceof Error && err.message ? err.message : t("liked.toast.failed"));
+  } finally {
+    creatingPlaylist.value = false;
+  }
+};
+
+onMounted(() => {
+  void libraryStore.loadFavorites();
+});
 </script>
 
 <template>
@@ -236,9 +326,31 @@ const movementLabel = (track: Track, index: number): string =>
               </STag>
             </div>
 
-            <h1 class="line-clamp-2 break-words text-2xl sm:text-3xl font-bold leading-snug text-on-surface">
-              {{ detail.work.title }}
-            </h1>
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <h1 class="line-clamp-2 break-words text-2xl sm:text-3xl font-bold leading-snug text-on-surface">
+                {{ detail.work.title }}
+              </h1>
+              <SButton
+                :type="isWorkFavorite ? 'primary' : 'default'"
+                variant="secondary"
+                size="small"
+                round
+                :loading="favoriteBusyKey === `work:${detail.work.id}`"
+                @click="toggleWorkFavorite"
+              >
+                <template #icon>
+                  <IconFavorite v-if="isWorkFavorite" />
+                  <IconFavoriteOutline v-else />
+                </template>
+                {{
+                  t(
+                    isWorkFavorite
+                      ? "classical.favorites.unfavorite"
+                      : "classical.favorites.favorite",
+                  )
+                }}
+              </SButton>
+            </div>
 
             <div class="flex flex-wrap items-center justify-between gap-3">
               <div class="flex flex-wrap items-center gap-2 text-sm text-on-surface-variant/70">
@@ -403,6 +515,37 @@ const movementLabel = (track: Track, index: number): string =>
                     >
                       <template #icon><IconListMusic class="size-4" /></template>
                     </SButton>
+                    <SButton
+                      variant="ghost"
+                      size="small"
+                      circle
+                      :title="t('classical.playlist.addWorkToPlaylist')"
+                      @click="openAddWorkToPlaylist(rec)"
+                    >
+                      <template #icon><IconListPlus class="size-4" /></template>
+                    </SButton>
+                    <SButton
+                      variant="ghost"
+                      size="small"
+                      circle
+                      :loading="favoriteBusyKey === `recording:${rec.id}`"
+                      :title="
+                        t(
+                          libraryStore.isFavorite('recording', rec.id)
+                            ? 'classical.favorites.unfavorite'
+                            : 'classical.favorites.favorite',
+                        )
+                      "
+                      @click="toggleRecordingFavorite(rec)"
+                    >
+                      <template #icon>
+                        <IconFavorite
+                          v-if="libraryStore.isFavorite('recording', rec.id)"
+                          class="size-4 text-primary"
+                        />
+                        <IconFavoriteOutline v-else class="size-4" />
+                      </template>
+                    </SButton>
                   </div>
                   <SButton
                     variant="text"
@@ -478,5 +621,59 @@ const movementLabel = (track: Track, index: number): string =>
       <IconLayers class="mr-2 size-5 opacity-40" />
       {{ t("classical.works.notFound") }}
     </div>
+
+    <SDialog
+      v-model:open="workPlaylistOpen"
+      :title="t('classical.playlist.addWorkToPlaylist')"
+      width="min(440px, calc(100vw - 32px))"
+    >
+      <div class="flex flex-col gap-3">
+        <div class="flex items-center gap-2">
+          <SInput
+            v-model="newPlaylistTitle"
+            :placeholder="t('collection.name', { type: t('collection.playlist') })"
+            clearable
+            class="flex-1"
+            @keydown.enter="createAndAddRecordingToPlaylist"
+          />
+          <SButton
+            type="primary"
+            variant="secondary"
+            size="small"
+            :disabled="!newPlaylistTitle.trim() || creatingPlaylist"
+            :loading="creatingPlaylist"
+            @click="createAndAddRecordingToPlaylist"
+          >
+            <template #icon><IconPlus class="size-3.5" /></template>
+            {{ t("common.confirm") }}
+          </SButton>
+        </div>
+
+        <div
+          v-if="playlistStore.localPlaylists.length > 0"
+          class="flex max-h-72 flex-col gap-1.5 overflow-y-auto pr-0.5"
+        >
+          <button
+            v-for="pl in playlistStore.localPlaylists"
+            :key="pl.id"
+            type="button"
+            class="flex items-center justify-between gap-3 rounded-xl border border-solid border-on-surface/10 px-3 py-2.5 text-left transition-colors hover:border-primary/35 hover:bg-primary/6"
+            :disabled="addingToPlaylistId !== null"
+            @click="addRecordingToPlaylist(pl.id)"
+          >
+            <div class="min-w-0 flex-1">
+              <div class="truncate text-sm font-medium text-on-surface">{{ pl.title }}</div>
+              <div class="text-xs text-on-surface-variant/60">
+                {{ t("common.totalSongs", { count: pl.trackCount }) }}
+              </div>
+            </div>
+            <SLoading v-if="addingToPlaylistId === pl.id" class="size-4 shrink-0 text-primary" />
+          </button>
+        </div>
+        <div v-else class="py-6 text-center text-xs text-on-surface-variant/60">
+          {{ t("settings.sidebarCustomize.noPlaylists") }}
+        </div>
+      </div>
+    </SDialog>
   </div>
 </template>

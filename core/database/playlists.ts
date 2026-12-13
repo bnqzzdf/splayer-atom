@@ -5,8 +5,10 @@ import type {
   PlaylistType,
   PlaylistSummary,
   PlaylistUpdateInput,
+  PlaylistWorkGroup,
 } from "@shared/types/playlist";
-import { getDb } from "@main/database";
+import type { Track } from "@shared/types/player";
+import { getDb, isDbOpen } from "@main/database";
 import { getTracksByIds } from "@main/database/queries";
 
 interface PlaylistRow {
@@ -19,6 +21,19 @@ interface PlaylistRow {
   created_at: number;
   updated_at: number;
 }
+
+export interface AddPlaylistTracksOptions {
+  position?: "append" | "prepend";
+  groupId?: string;
+}
+
+const ensurePlaylistGroupColumn = (): void => {
+  if (!isDbOpen()) return;
+  const cols = getDb().prepare("PRAGMA table_info(playlist_tracks)").all() as { name: string }[];
+  if (cols.length > 0 && !cols.some((col) => col.name === "group_id")) {
+    getDb().exec("ALTER TABLE playlist_tracks ADD COLUMN group_id TEXT");
+  }
+};
 
 const toSummary = (row: PlaylistRow): PlaylistSummary => ({
   id: row.id,
@@ -61,26 +76,83 @@ export const getPlaylists = (): PlaylistSummary[] => {
   return rows.map(toSummary);
 };
 
+interface PlaylistTrackEntry {
+  track: Track;
+  groupId?: string;
+}
+
+const playlistEntryBlockKey = (entry: PlaylistTrackEntry): string | null => {
+  const explicit = entry.groupId?.trim();
+  if (explicit) return `group:${explicit}`;
+  const workId = entry.track.workId?.trim();
+  if (!workId) return null;
+  const albumKey = (entry.track.album?.id ?? entry.track.album?.name ?? "").trim().toLowerCase();
+  const disc = entry.track.disc ?? 1;
+  return `work:${albumKey}:${disc}:${workId}`;
+};
+
+const buildPlaylistWorkGroups = (entries: readonly PlaylistTrackEntry[]): PlaylistWorkGroup[] => {
+  const groups: PlaylistWorkGroup[] = [];
+  let cursor = 0;
+  while (cursor < entries.length) {
+    const startEntry = entries[cursor];
+    const key = playlistEntryBlockKey(startEntry);
+    if (!key) {
+      cursor++;
+      continue;
+    }
+    let end = cursor;
+    while (end + 1 < entries.length && playlistEntryBlockKey(entries[end + 1]) === key) {
+      end++;
+    }
+    const slice = entries.slice(cursor, end + 1);
+    const groupId = startEntry.groupId?.trim() || undefined;
+    const workId = slice.find((item) => item.track.workId)?.track.workId;
+    const composer = slice.find((item) => item.track.composer)?.track.composer;
+    const title =
+      slice.find((item) => item.track.workTitle)?.track.workTitle ?? startEntry.track.title;
+    const durationMs = slice.reduce((sum, item) => sum + Math.max(0, item.track.duration || 0), 0);
+    groups.push({
+      id: groupId ?? `plg:${key}:${cursor}`,
+      ...(groupId ? { groupId } : {}),
+      ...(workId ? { workId } : {}),
+      ...(composer ? { composer } : {}),
+      title,
+      startIndex: cursor,
+      trackIds: slice.map((item) => item.track.id),
+      durationMs,
+    });
+    cursor = end + 1;
+  }
+  return groups;
+};
+
 export const getPlaylist = (id: string): PlaylistDetail | null => {
+  ensurePlaylistGroupColumn();
   const summary = getPlaylistSummary(id);
   if (!summary) return null;
-  const trackIds = getDb()
+  const rows = getDb()
     .prepare(
-      `SELECT pt.track_id
+      `SELECT pt.track_id, pt.group_id
        FROM playlist_tracks pt
        INNER JOIN tracks t ON t.id = pt.track_id
        WHERE pt.playlist_id = ?
        ORDER BY pt.position, pt.added_at, pt.track_id`,
     )
-    .all(id) as { track_id: string }[];
-  const fetched = getTracksByIds(trackIds.map((item) => item.track_id));
+    .all(id) as { track_id: string; group_id: string | null }[];
+  const fetched = getTracksByIds(rows.map((item) => item.track_id));
   const byId = new Map(fetched.map((track) => [track.id, track]));
+  const entries: PlaylistTrackEntry[] = [];
+  for (const row of rows) {
+    const track = byId.get(row.track_id);
+    if (!track) continue;
+    entries.push({ track, groupId: row.group_id ?? undefined });
+  }
+  const workGroups = buildPlaylistWorkGroups(entries);
   return {
     ...summary,
-    tracks: trackIds.flatMap((item) => {
-      const track = byId.get(item.track_id);
-      return track ? [track] : [];
-    }),
+    tracks: entries.map((entry) => entry.track),
+    ...(workGroups.length > 0 ? { workGroups } : {}),
   };
 };
 
@@ -128,11 +200,18 @@ export const deletePlaylist = (id: string): void => {
   })();
 };
 
-export const addPlaylistTracks = (id: string, trackIds: string[]): number => {
+export const addPlaylistTracks = (
+  id: string,
+  trackIds: string[],
+  options: AddPlaylistTracksOptions = {},
+): number => {
+  ensurePlaylistGroupColumn();
   const playlist = getPlaylistSummary(id);
   if (!playlist || playlist.type !== "local") return 0;
   const uniqueIds = [...new Set(trackIds)];
   if (uniqueIds.length === 0) return 0;
+  const positionMode = options.position ?? "prepend";
+  const groupId = options.groupId?.trim() || null;
   const database = getDb();
   return database.transaction(() => {
     const existing = database
@@ -144,15 +223,27 @@ export const addPlaylistTracks = (id: string, trackIds: string[]): number => {
       return Boolean(database.prepare("SELECT 1 FROM tracks WHERE id = ?").get(trackId));
     });
     if (validIds.length === 0) return 0;
-    database
-      .prepare("UPDATE playlist_tracks SET position = position + ? WHERE playlist_id = ?")
-      .run(validIds.length, id);
+
+    let basePosition = 0;
+    if (positionMode === "append") {
+      const maxRow = database
+        .prepare("SELECT COALESCE(MAX(position), -1) AS maxPos FROM playlist_tracks WHERE playlist_id = ?")
+        .get(id) as { maxPos: number };
+      basePosition = maxRow.maxPos + 1;
+    } else {
+      database
+        .prepare("UPDATE playlist_tracks SET position = position + ? WHERE playlist_id = ?")
+        .run(validIds.length, id);
+    }
+
     const insert = database.prepare(
-      `INSERT INTO playlist_tracks (playlist_id, track_id, position, added_at)
-       VALUES (?, ?, ?, ?)`,
+      `INSERT INTO playlist_tracks (playlist_id, track_id, position, added_at, group_id)
+       VALUES (?, ?, ?, ?, ?)`,
     );
     const now = Date.now();
-    validIds.forEach((trackId, position) => insert.run(id, trackId, position, now));
+    validIds.forEach((trackId, offset) =>
+      insert.run(id, trackId, basePosition + offset, now, groupId),
+    );
     const coverRow = database
       .prepare(
         `SELECT cover FROM tracks WHERE id IN (${validIds.map(() => "?").join(",")}) AND cover IS NOT NULL LIMIT 1`,
@@ -163,6 +254,76 @@ export const addPlaylistTracks = (id: string, trackIds: string[]): number => {
       .run(coverRow?.cover ?? null, now, id);
     return validIds.length;
   })();
+};
+
+export const addPlaylistWork = (
+  id: string,
+  trackIds: string[],
+  options: { groupId?: string; position?: "append" | "prepend" } = {},
+): PlaylistDetail | null => {
+  const playlist = getPlaylistSummary(id);
+  if (!playlist || playlist.type !== "local") return null;
+  const groupId = options.groupId?.trim() || `plw_${crypto.randomUUID()}`;
+  addPlaylistTracks(id, trackIds, {
+    position: options.position ?? "append",
+    groupId,
+  });
+  return getPlaylist(id);
+};
+
+export const reorderPlaylistTracks = (
+  id: string,
+  fromIndex: number,
+  toIndex: number,
+  count = 1,
+): PlaylistDetail | null => {
+  ensurePlaylistGroupColumn();
+  const playlist = getPlaylistSummary(id);
+  if (!playlist || playlist.type !== "local") return null;
+  const safeCount = Math.trunc(count);
+  const safeFrom = Math.trunc(fromIndex);
+  if (!Number.isInteger(safeCount) || safeCount < 1) {
+    throw new Error("invalid_reorder_count");
+  }
+
+  const database = getDb();
+  database.transaction(() => {
+    const rows = database
+      .prepare(
+        `SELECT pt.track_id
+         FROM playlist_tracks pt
+         INNER JOIN tracks t ON t.id = pt.track_id
+         WHERE pt.playlist_id = ?
+         ORDER BY pt.position, pt.added_at, pt.track_id`,
+      )
+      .all(id) as { track_id: string }[];
+
+    if (safeFrom < 0 || safeFrom + safeCount > rows.length) {
+      throw new Error("reorder_index_out_of_range");
+    }
+
+    const total = rows.length;
+    const moved = rows.splice(safeFrom, safeCount);
+    let insertAt: number;
+    if (safeCount === 1) {
+      insertAt = Math.max(0, Math.min(Math.trunc(toIndex), rows.length));
+    } else {
+      const clampedTo = Math.max(0, Math.min(Math.trunc(toIndex), total));
+      const movingDown = clampedTo > safeFrom + safeCount - 1;
+      insertAt = movingDown
+        ? Math.max(0, Math.min(clampedTo - safeCount, rows.length))
+        : Math.max(0, Math.min(clampedTo, rows.length));
+    }
+    rows.splice(insertAt, 0, ...moved);
+
+    const updatePosition = database.prepare(
+      "UPDATE playlist_tracks SET position = ? WHERE playlist_id = ? AND track_id = ?",
+    );
+    rows.forEach((row, position) => updatePosition.run(position, id, row.track_id));
+    database.prepare("UPDATE playlists SET updated_at = ? WHERE id = ?").run(Date.now(), id);
+  })();
+
+  return getPlaylist(id);
 };
 
 export const removePlaylistTracks = (id: string, trackIds: string[]): number => {

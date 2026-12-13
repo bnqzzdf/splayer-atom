@@ -35,6 +35,12 @@ export const normalizeSearchText = (value: string): string =>
     .replace(/[^a-z0-9\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]+/g, " ")
     .trim();
 
+export const normalizeComposerLookupKey = (value: string): string =>
+  foldDiacritics(value)
+    .toLowerCase()
+    .replace(/['’`・·•．‧.\-–—_,，、\s]+/g, "")
+    .trim();
+
 const CATALOG_PATTERN =
   /\b(Op\.?\s*\d+(?:\s*(?:No\.?|Nr\.?)\s*\d+)?[a-z]?|Op\.?\s*posth\.?(?:\s*\d+)?|BWV\s*\d+[a-z]?|KV?\.?\s*\d+[a-z]?|Hob\.?\s*[IVXLCDM]+[:.]\s*\d+[a-z]?|RV\s*\d+[a-z]?|D\.?\s*\d+[a-z]?|S\.?\s*\d+[a-z]?|WoO\s*\d+[a-z]?|HWV\s*\d+[a-z]?|TWV\s*\d+:\s*[A-Za-z0-9]+|Sz\.?\s*\d+[a-z]?|L\.?\s*\d+[a-z]?|Wq\.?\s*\d+[a-z]?|H\.?\s*\d+[a-z]?|TrV\s*\d+[a-z]?|WWV\s*\d+[a-z]?|BB\s*\d+[a-z]?|FP\s*\d+[a-z]?|JW\s*[IVXLCDM]+\/\d+|Anh\.?\s*\d+[a-z]?)\b/i;
 
@@ -149,48 +155,48 @@ type RawComposerSeed = readonly [
 ];
 
 const RAW_COMPOSERS: readonly RawComposerSeed[] = [
-  ["Johann Sebastian Bach", "Bach, Johann Sebastian", "Baroque", 1685, 1750, "J. S. Bach", "J.S. Bach", "Bach", "巴赫", "约翰·塞巴斯蒂安·巴赫", "バッハ", "Jean-Sébastien Bach"],
-  ["Ludwig van Beethoven", "Beethoven, Ludwig van", "Classical", 1770, 1827, "Beethoven", "贝多芬", "路德维希·凡·贝多芬", "ベートーヴェン", "ベートーベン"],
-  ["Wolfgang Amadeus Mozart", "Mozart, Wolfgang Amadeus", "Classical", 1756, 1791, "W. A. Mozart", "W.A. Mozart", "Mozart", "莫扎特", "モーツァルト"],
-  ["Joseph Haydn", "Haydn, Joseph", "Classical", 1732, 1809, "Franz Joseph Haydn", "Haydn", "海顿", "ハイドン"],
-  ["Franz Schubert", "Schubert, Franz", "Romantic", 1797, 1828, "Schubert", "舒伯特", "シューベルト"],
-  ["Johannes Brahms", "Brahms, Johannes", "Romantic", 1833, 1897, "Brahms", "勃拉姆斯", "布拉姆斯", "ブラームス"],
-  ["Frédéric Chopin", "Chopin, Frédéric", "Romantic", 1810, 1849, "Frederic Chopin", "Chopin", "肖邦", "萧邦", "ショパン", "Fryderyk Chopin"],
-  ["Robert Schumann", "Schumann, Robert", "Romantic", 1810, 1856, "Schumann", "舒曼", "シューマン"],
-  ["Franz Liszt", "Liszt, Franz", "Romantic", 1811, 1886, "Liszt", "李斯特", "リスト"],
-  ["Pyotr Ilyich Tchaikovsky", "Tchaikovsky, Pyotr Ilyich", "Romantic", 1840, 1893, "Peter Ilyich Tchaikovsky", "Piotr Ilitch Tchaïkovski", "Pjotr Iljitsch Tschaikowski", "Tschaikowsky", "Tchaikovsky", "柴可夫斯基", "柴科夫斯基", "チャイコフスキー"],
-  ["Gustav Mahler", "Mahler, Gustav", "Romantic", 1860, 1911, "Mahler", "马勒", "マーラー"],
-  ["Anton Bruckner", "Bruckner, Anton", "Romantic", 1824, 1896, "Bruckner", "布鲁克纳", "ブルックナー"],
-  ["Richard Wagner", "Wagner, Richard", "Romantic", 1813, 1883, "Wagner", "瓦格纳", "ワーグナー"],
-  ["Richard Strauss", "Strauss, Richard", "Romantic", 1864, 1949, "R. Strauss", "理查·施特劳斯", "理查德·施特劳斯", "R.シュトラウス", "リヒャルト・シュトラウス"],
-  ["Johann Strauss II", "Strauss, Johann II", "Romantic", 1825, 1899, "Johann Strauss", "约翰·施特劳斯", "ヨハン・シュトラウス"],
-  ["Antonio Vivaldi", "Vivaldi, Antonio", "Baroque", 1678, 1741, "Vivaldi", "维瓦尔第", "ヴィヴァルディ"],
-  ["George Frideric Handel", "Handel, George Frideric", "Baroque", 1685, 1759, "Georg Friedrich Händel", "Haendel", "Handel", "Händel", "亨德尔", "韩德尔", "ヘンデル"],
-  ["Claude Debussy", "Debussy, Claude", "20th Century", 1862, 1918, "Debussy", "德彪西", "ドビュッシー"],
-  ["Maurice Ravel", "Ravel, Maurice", "20th Century", 1875, 1937, "Ravel", "拉威尔", "ラヴェル"],
-  ["Sergei Rachmaninoff", "Rachmaninoff, Sergei", "Romantic", 1873, 1943, "Sergei Rachmaninov", "Sergej Rachmaninow", "Rachmaninoff", "Rachmaninov", "拉赫玛尼诺夫", "ラフマニノフ"],
-  ["Sergei Prokofiev", "Prokofiev, Sergei", "20th Century", 1891, 1953, "Serge Prokofiev", "Sergej Prokofjew", "Prokofieff", "Prokofiev", "普罗科菲耶夫", "プロコフィエフ"],
-  ["Dmitri Shostakovich", "Shostakovich, Dmitri", "20th Century", 1906, 1975, "Dmitri Schostakowitsch", "Dimitri Chostakovitch", "Shostakovich", "肖斯塔科维奇", "ショスタコーヴィチ"],
-  ["Igor Stravinsky", "Stravinsky, Igor", "20th Century", 1882, 1971, "Igor Strawinsky", "Stravinsky", "斯特拉文斯基", "ストラヴィンスキー"],
-  ["Antonín Dvořák", "Dvořák, Antonín", "Romantic", 1841, 1904, "Antonin Dvorak", "Dvorak", "Dvořák", "德沃夏克", "ドヴォルザーク"],
-  ["Felix Mendelssohn", "Mendelssohn, Felix", "Romantic", 1809, 1847, "Felix Mendelssohn Bartholdy", "Mendelssohn", "门德尔松", "メンデルスゾーン"],
-  ["Hector Berlioz", "Berlioz, Hector", "Romantic", 1803, 1869, "Berlioz", "柏辽兹", "ベルリオーズ"],
-  ["Giuseppe Verdi", "Verdi, Giuseppe", "Romantic", 1813, 1901, "Verdi", "威尔第", "ヴェルディ"],
-  ["Giacomo Puccini", "Puccini, Giacomo", "Romantic", 1858, 1924, "Puccini", "普契尼", "プッチーニ"],
-  ["Gioachino Rossini", "Rossini, Gioachino", "Romantic", 1792, 1868, "Rossini", "罗西尼", "ロッシーニ"],
-  ["Gaetano Donizetti", "Donizetti, Gaetano", "Romantic", 1797, 1848, "Donizetti", "多尼采蒂", "ドニゼッティ"],
-  ["Vincenzo Bellini", "Bellini, Vincenzo", "Romantic", 1801, 1835, "Bellini", "贝利尼", "ベッリーニ"],
-  ["Georges Bizet", "Bizet, Georges", "Romantic", 1838, 1875, "Bizet", "比才", "ビゼー"],
-  ["Camille Saint-Saëns", "Saint-Saëns, Camille", "Romantic", 1835, 1921, "Camille Saint-Saens", "Saint-Saens", "圣桑", "サン＝サーンス"],
-  ["Gabriel Fauré", "Fauré, Gabriel", "Romantic", 1845, 1924, "Gabriel Faure", "Faure", "福雷", "フォーレ"],
-  ["César Franck", "Franck, César", "Romantic", 1822, 1890, "Cesar Franck", "Franck", "弗兰克", "フランク"],
-  ["Jean Sibelius", "Sibelius, Jean", "Romantic", 1865, 1957, "Sibelius", "西贝柳斯", "シベリウス"],
-  ["Edvard Grieg", "Grieg, Edvard", "Romantic", 1843, 1907, "Grieg", "格里格", "グリーグ"],
-  ["Béla Bartók", "Bartók, Béla", "20th Century", 1881, 1945, "Bela Bartok", "Bartok", "巴托克", "バルトーク"],
-  ["Zoltán Kodály", "Kodály, Zoltán", "20th Century", 1882, 1967, "Zoltan Kodaly", "Kodaly", "柯达伊", "コダーイ"],
-  ["Leoš Janáček", "Janáček, Leoš", "20th Century", 1854, 1928, "Leos Janacek", "Janacek", "雅纳切克", "ヤナーチェク"],
-  ["Bedřich Smetana", "Smetana, Bedřich", "Romantic", 1824, 1884, "Bedrich Smetana", "Smetana", "斯美塔那", "スメタナ"],
-  ["Edward Elgar", "Elgar, Edward", "Romantic", 1857, 1934, "Elgar", "埃尔加", "エルガー"],
+  ["Johann Sebastian Bach", "Bach, Johann Sebastian", "Baroque", 1685, 1750, "J. S. Bach", "J.S. Bach", "Bach", "巴赫", "约翰·塞巴斯蒂安·巴赫", "约翰塞巴斯蒂安巴赫", "バッハ", "Jean-Sébastien Bach"],
+  ["Ludwig van Beethoven", "Beethoven, Ludwig van", "Classical", 1770, 1827, "Beethoven", "贝多芬", "路德维希·凡·贝多芬", "路德维希・凡・贝多芬", "路德维希凡贝多芬", "ベートーヴェン", "ベートーベン"],
+  ["Wolfgang Amadeus Mozart", "Mozart, Wolfgang Amadeus", "Classical", 1756, 1791, "W. A. Mozart", "W.A. Mozart", "Mozart", "莫扎特", "沃尔夫冈·阿马德乌斯·莫扎特", "沃尔夫冈阿马德乌斯莫扎特", "モーツァルト"],
+  ["Joseph Haydn", "Haydn, Joseph", "Classical", 1732, 1809, "Franz Joseph Haydn", "Haydn", "海顿", "约瑟夫·海顿", "约瑟夫海顿", "弗朗茨·约瑟夫·海顿", "ハイドン"],
+  ["Franz Schubert", "Schubert, Franz", "Romantic", 1797, 1828, "Schubert", "舒伯特", "弗朗茨·舒伯特", "弗朗茨舒伯特", "シューベルト"],
+  ["Johannes Brahms", "Brahms, Johannes", "Romantic", 1833, 1897, "Brahms", "勃拉姆斯", "布拉姆斯", "约翰内斯·勃拉姆斯", "约翰内斯勃拉姆斯", "ブラームス"],
+  ["Frédéric Chopin", "Chopin, Frédéric", "Romantic", 1810, 1849, "Frederic Chopin", "Chopin", "肖邦", "萧邦", "弗雷德里克·肖邦", "弗雷德里克肖邦", "弗里德里克·肖邦", "ショパン", "Fryderyk Chopin"],
+  ["Robert Schumann", "Schumann, Robert", "Romantic", 1810, 1856, "Schumann", "舒曼", "罗伯特·舒曼", "罗伯特舒曼", "シューマン"],
+  ["Franz Liszt", "Liszt, Franz", "Romantic", 1811, 1886, "Liszt", "李斯特", "弗朗茨·李斯特", "弗朗茨李斯特", "リスト"],
+  ["Pyotr Ilyich Tchaikovsky", "Tchaikovsky, Pyotr Ilyich", "Romantic", 1840, 1893, "Peter Ilyich Tchaikovsky", "Piotr Ilitch Tchaïkovski", "Pjotr Iljitsch Tschaikowski", "Tschaikowsky", "Tchaikovsky", "柴可夫斯基", "柴科夫斯基", "彼得·伊里奇·柴可夫斯基", "彼得伊里奇柴可夫斯基", "彼得·伊里奇·柴科夫斯基", "チャイコフスキー"],
+  ["Gustav Mahler", "Mahler, Gustav", "Romantic", 1860, 1911, "Mahler", "马勒", "古斯塔夫·马勒", "古斯塔夫马勒", "マーラー"],
+  ["Anton Bruckner", "Bruckner, Anton", "Romantic", 1824, 1896, "Bruckner", "布鲁克纳", "安东·布鲁克纳", "安东布鲁克纳", "ブルックナー"],
+  ["Richard Wagner", "Wagner, Richard", "Romantic", 1813, 1883, "Wagner", "瓦格纳", "理查德·瓦格纳", "理查德瓦格纳", "理查·瓦格纳", "ワーグナー"],
+  ["Richard Strauss", "Strauss, Richard", "Romantic", 1864, 1949, "R. Strauss", "理查·施特劳斯", "理查德·施特劳斯", "理查德施特劳斯", "理查施特劳斯", "R.シュトラウス", "リヒャルト・シュトラウス"],
+  ["Johann Strauss II", "Strauss, Johann II", "Romantic", 1825, 1899, "Johann Strauss", "约翰·施特劳斯", "小约翰·施特劳斯", "约翰施特劳斯", "ヨハン・シュトラウス"],
+  ["Antonio Vivaldi", "Vivaldi, Antonio", "Baroque", 1678, 1741, "Vivaldi", "维瓦尔第", "安东尼奥·维瓦尔第", "安东尼奥维瓦尔第", "ヴィヴァルディ"],
+  ["George Frideric Handel", "Handel, George Frideric", "Baroque", 1685, 1759, "Georg Friedrich Händel", "Haendel", "Handel", "Händel", "亨德尔", "韩德尔", "格奥尔格·弗里德里希·亨德尔", "格奥尔格弗里德里希亨德尔", "乔治·弗里德里希·亨德尔", "ヘンデル"],
+  ["Claude Debussy", "Debussy, Claude", "20th Century", 1862, 1918, "Debussy", "德彪西", "克劳德·德彪西", "克劳德德彪西", "ドビュッシー"],
+  ["Maurice Ravel", "Ravel, Maurice", "20th Century", 1875, 1937, "Ravel", "拉威尔", "莫里斯·拉威尔", "莫里斯拉威尔", "ラヴェル"],
+  ["Sergei Rachmaninoff", "Rachmaninoff, Sergei", "Romantic", 1873, 1943, "Sergei Rachmaninov", "Sergej Rachmaninow", "Rachmaninoff", "Rachmaninov", "拉赫玛尼诺夫", "谢尔盖·拉赫玛尼诺夫", "谢尔盖拉赫玛尼诺夫", "ラフマニノフ"],
+  ["Sergei Prokofiev", "Prokofiev, Sergei", "20th Century", 1891, 1953, "Serge Prokofiev", "Sergej Prokofjew", "Prokofieff", "Prokofiev", "普罗科菲耶夫", "谢尔盖·普罗科菲耶夫", "谢尔盖普罗科菲耶夫", "プロコフィエフ"],
+  ["Dmitri Shostakovich", "Shostakovich, Dmitri", "20th Century", 1906, 1975, "Dmitri Schostakowitsch", "Dimitri Chostakovitch", "Shostakovich", "肖斯塔科维奇", "德米特里·肖斯塔科维奇", "德米特里肖斯塔科维奇", "ショスタコーヴィチ"],
+  ["Igor Stravinsky", "Stravinsky, Igor", "20th Century", 1882, 1971, "Igor Strawinsky", "Stravinsky", "斯特拉文斯基", "伊戈尔·斯特拉文斯基", "伊戈尔斯特拉文斯基", "ストラヴィンスキー"],
+  ["Antonín Dvořák", "Dvořák, Antonín", "Romantic", 1841, 1904, "Antonin Dvorak", "Dvorak", "Dvořák", "德沃夏克", "安东宁·德沃夏克", "安东宁德沃夏克", "ドヴォルザーク"],
+  ["Felix Mendelssohn", "Mendelssohn, Felix", "Romantic", 1809, 1847, "Felix Mendelssohn Bartholdy", "Mendelssohn", "门德尔松", "费利克斯·门德尔松", "费利克斯门德尔松", "メンデルスゾーン"],
+  ["Hector Berlioz", "Berlioz, Hector", "Romantic", 1803, 1869, "Berlioz", "柏辽兹", "埃克托·柏辽兹", "埃克托柏辽兹", "ベルリオーズ"],
+  ["Giuseppe Verdi", "Verdi, Giuseppe", "Romantic", 1813, 1901, "Verdi", "威尔第", "朱塞佩·威尔第", "朱塞佩威尔第", "ヴェルディ"],
+  ["Giacomo Puccini", "Puccini, Giacomo", "Romantic", 1858, 1924, "Puccini", "普契尼", "贾科莫·普契尼", "贾科莫普契尼", "プッチーニ"],
+  ["Gioachino Rossini", "Rossini, Gioachino", "Romantic", 1792, 1868, "Rossini", "罗西尼", "焦阿基诺·罗西尼", "ロッシーニ"],
+  ["Gaetano Donizetti", "Donizetti, Gaetano", "Romantic", 1797, 1848, "Donizetti", "多尼采蒂", "加埃塔诺·多尼采蒂", "ドニゼッティ"],
+  ["Vincenzo Bellini", "Bellini, Vincenzo", "Romantic", 1801, 1835, "Bellini", "贝利尼", "文森佐·贝利尼", "ベッリーニ"],
+  ["Georges Bizet", "Bizet, Georges", "Romantic", 1838, 1875, "Bizet", "比才", "乔治·比才", "ビゼー"],
+  ["Camille Saint-Saëns", "Saint-Saëns, Camille", "Romantic", 1835, 1921, "Camille Saint-Saens", "Saint-Saens", "圣桑", "卡米尔·圣桑", "卡米尔圣桑", "サン＝サーンス"],
+  ["Gabriel Fauré", "Fauré, Gabriel", "Romantic", 1845, 1924, "Gabriel Faure", "Faure", "福雷", "加布里埃尔·福雷", "加布里埃尔福雷", "フォーレ"],
+  ["César Franck", "Franck, César", "Romantic", 1822, 1890, "Cesar Franck", "Franck", "弗兰克", "塞萨尔·弗兰克", "フランク"],
+  ["Jean Sibelius", "Sibelius, Jean", "Romantic", 1865, 1957, "Sibelius", "西贝柳斯", "让·西贝柳斯", "让西贝柳斯", "シベリウス"],
+  ["Edvard Grieg", "Grieg, Edvard", "Romantic", 1843, 1907, "Grieg", "格里格", "爱德华·格里格", "爱德华格里格", "グリーグ"],
+  ["Béla Bartók", "Bartók, Béla", "20th Century", 1881, 1945, "Bela Bartok", "Bartok", "巴托克", "贝拉·巴托克", "バルトーク"],
+  ["Zoltán Kodály", "Kodály, Zoltán", "20th Century", 1882, 1967, "Zoltan Kodaly", "Kodaly", "柯达伊", "佐尔坦·柯达伊", "コダーイ"],
+  ["Leoš Janáček", "Janáček, Leoš", "20th Century", 1854, 1928, "Leos Janacek", "Janacek", "雅纳切克", "莱奥什·雅纳切克", "ヤナーチェク"],
+  ["Bedřich Smetana", "Smetana, Bedřich", "Romantic", 1824, 1884, "Bedrich Smetana", "Smetana", "斯美塔那", "贝德里赫·斯美塔那", "スメタナ"],
+  ["Edward Elgar", "Elgar, Edward", "Romantic", 1857, 1934, "Elgar", "埃尔加", "爱德华·埃尔加", "爱德华埃尔加", "エルガー"],
   ["Ralph Vaughan Williams", "Vaughan Williams, Ralph", "20th Century", 1872, 1958, "Vaughan Williams", "沃恩·威廉姆斯", "ヴォーン・ウィリアムズ"],
   ["Benjamin Britten", "Britten, Benjamin", "20th Century", 1913, 1976, "Britten", "布里顿", "ブリテン"],
   ["Gustav Holst", "Holst, Gustav", "20th Century", 1874, 1934, "Holst", "霍尔斯特", "ホルスト"],
@@ -218,7 +224,7 @@ const RAW_COMPOSERS: readonly RawComposerSeed[] = [
   ["Paul Hindemith", "Hindemith, Paul", "20th Century", 1895, 1963, "Hindemith", "欣德米特", "ヒンデミット"],
   ["Olivier Messiaen", "Messiaen, Olivier", "20th Century", 1908, 1992, "Messiaen", "梅西安", "メシアン"],
   ["Francis Poulenc", "Poulenc, Francis", "20th Century", 1899, 1963, "Poulenc", "普朗克", "プーランク"],
-  ["Erik Satie", "Satie, Erik", "20th Century", 1866, 1925, "Satie", "萨蒂", "サティ"],
+  ["Erik Satie", "Satie, Erik", "20th Century", 1866, 1925, "Satie", "萨蒂", "埃里克·萨蒂", "埃里克萨蒂", "サティ"],
   ["Jules Massenet", "Massenet, Jules", "Romantic", 1842, 1912, "Massenet", "马斯涅", "マスネ"],
   ["Charles Gounod", "Gounod, Charles", "Romantic", 1818, 1893, "Gounod", "古诺", "グノー"],
   ["Jacques Offenbach", "Offenbach, Jacques", "Romantic", 1819, 1880, "Offenbach", "奥芬巴赫", "オッフェンバック"],
@@ -245,7 +251,7 @@ const RAW_COMPOSERS: readonly RawComposerSeed[] = [
   ["Johann Pachelbel", "Pachelbel, Johann", "Baroque", 1653, 1706, "Pachelbel", "帕赫贝尔", "パッヘルベル"],
   ["Isaac Albéniz", "Albéniz, Isaac", "Romantic", 1860, 1909, "Isaac Albeniz", "Albeniz", "阿尔贝尼茨", "アルベニス"],
   ["Enrique Granados", "Granados, Enrique", "Romantic", 1867, 1916, "Granados", "格拉纳多斯", "グラナドス"],
-  ["Manuel de Falla", "Falla, Manuel de", "20th Century", 1876, 1946, "Falla", "法雅", "ファリャ"],
+  ["Manuel de Falla", "Falla, Manuel de", "20th Century", 1876, 1946, "Falla", "法雅", "曼努埃尔·德·法雅", "曼努埃尔德法雅", "ファリャ"],
   ["Joaquín Rodrigo", "Rodrigo, Joaquín", "20th Century", 1901, 1999, "Joaquin Rodrigo", "Rodrigo", "罗德里戈", "ロドリーゴ"],
   ["Pablo de Sarasate", "Sarasate, Pablo de", "Romantic", 1844, 1908, "Sarasate", "萨拉萨蒂", "サラサーテ"],
   ["Aaron Copland", "Copland, Aaron", "20th Century", 1900, 1990, "Copland", "科普兰", "コープランド"],
@@ -279,13 +285,14 @@ const RAW_COMPOSERS: readonly RawComposerSeed[] = [
   ["Giovanni Battista Pergolesi", "Pergolesi, Giovanni Battista", "Baroque", 1710, 1736, "Pergolesi", "佩尔戈莱西", "ペルゴレージ"],
   ["Muzio Clementi", "Clementi, Muzio", "Classical", 1752, 1832, "Clementi", "克莱门蒂", "クレメンティ"],
   ["Johann Nepomuk Hummel", "Hummel, Johann Nepomuk", "Classical", 1778, 1837, "Hummel", "胡梅尔", "フンメル"],
-  ["Carl Czerny", "Czerny, Carl", "Romantic", 1791, 1857, "Czerny", "车尔尼", "ツェルニー"],
+  ["Carl Czerny", "Czerny, Carl", "Romantic", 1791, 1857, "Czerny", "车尔尼", "卡尔·车尔尼", "卡尔车尔尼", "ツェルニー"],
   ["Ferruccio Busoni", "Busoni, Ferruccio", "20th Century", 1866, 1924, "Busoni", "布索尼", "ブゾーニ"],
   ["Erich Wolfgang Korngold", "Korngold, Erich Wolfgang", "20th Century", 1897, 1957, "Korngold", "科恩戈尔德", "コルンゴルト"],
   ["Alexander Zemlinsky", "Zemlinsky, Alexander", "20th Century", 1871, 1942, "Zemlinsky", "策姆林斯基", "ツェムリンスキー"],
   ["Franz Schreker", "Schreker, Franz", "20th Century", 1878, 1934, "Schreker", "施雷克尔", "シュレーカー"],
   ["Mieczysław Weinberg", "Weinberg, Mieczysław", "20th Century", 1919, 1996, "Mieczyslaw Weinberg", "Weinberg", "温伯格", "ヴァインベルク"],
   ["George Enescu", "Enescu, George", "20th Century", 1881, 1955, "Enescu", "埃内斯库", "エネスク"],
+  ["Tan Dun", "Tan, Dun", "Contemporary", 1957, undefined, "谭盾", "譚盾", "タン・ドゥン"],
 ];
 
 export const COMPOSER_DICTIONARY: readonly ComposerDictEntry[] = RAW_COMPOSERS.map(
@@ -300,19 +307,43 @@ export const COMPOSER_DICTIONARY: readonly ComposerDictEntry[] = RAW_COMPOSERS.m
 );
 
 const COMPOSER_INFO_LOOKUP = new Map<string, ComposerDictEntry>();
+const CHINESE_SURNAME_CANDIDATES = new Map<string, ComposerDictEntry | null>();
+const AMBIGUOUS_CJK_SURNAMES = new Set(["巴赫", "施特劳斯", "舒曼", "门德尔松", "斯卡拉蒂"]);
+
+const registerComposerKey = (raw: string, entry: ComposerDictEntry): void => {
+  const spaced = normalizeSearchText(raw);
+  if (spaced) COMPOSER_INFO_LOOKUP.set(spaced, entry);
+  const compact = normalizeComposerLookupKey(raw);
+  if (compact) COMPOSER_INFO_LOOKUP.set(compact, entry);
+};
+
 for (const entry of COMPOSER_DICTIONARY) {
   for (const alias of entry.aliases) {
-    const key = normalizeSearchText(alias);
-    if (key) COMPOSER_INFO_LOOKUP.set(key, entry);
+    registerComposerKey(alias, entry);
     if (!alias.includes(",")) {
       const words = alias.split(/\s+/);
       if (words.length >= 2) {
-        const lastFirst = normalizeSearchText(
-          `${words[words.length - 1]}, ${words.slice(0, -1).join(" ")}`,
-        );
-        if (lastFirst && !COMPOSER_INFO_LOOKUP.has(lastFirst)) {
-          COMPOSER_INFO_LOOKUP.set(lastFirst, entry);
+        const lastFirst = `${words[words.length - 1]}, ${words.slice(0, -1).join(" ")}`;
+        const spaced = normalizeSearchText(lastFirst);
+        if (spaced && !COMPOSER_INFO_LOOKUP.has(spaced)) {
+          COMPOSER_INFO_LOOKUP.set(spaced, entry);
         }
+        const compact = normalizeComposerLookupKey(lastFirst);
+        if (compact && !COMPOSER_INFO_LOOKUP.has(compact)) {
+          COMPOSER_INFO_LOOKUP.set(compact, entry);
+        }
+      }
+    }
+    const trimmedAlias = alias.trim();
+    if (
+      /^[\u4e00-\u9fff]{2,6}$/.test(trimmedAlias) &&
+      !AMBIGUOUS_CJK_SURNAMES.has(trimmedAlias)
+    ) {
+      const existing = CHINESE_SURNAME_CANDIDATES.get(trimmedAlias);
+      if (existing === undefined) {
+        CHINESE_SURNAME_CANDIDATES.set(trimmedAlias, entry);
+      } else if (existing !== entry) {
+        CHINESE_SURNAME_CANDIDATES.set(trimmedAlias, null);
       }
     }
   }
@@ -322,16 +353,37 @@ export const lookupComposerInfo = (raw: string | undefined): ComposerDictEntry |
   if (!raw) return undefined;
   const trimmed = raw.trim();
   if (!trimmed) return undefined;
-  const direct = COMPOSER_INFO_LOOKUP.get(normalizeSearchText(trimmed));
-  if (direct) return direct;
+
+  const directSpaced = COMPOSER_INFO_LOOKUP.get(normalizeSearchText(trimmed));
+  if (directSpaced) return directSpaced;
+  const directCompact = COMPOSER_INFO_LOOKUP.get(normalizeComposerLookupKey(trimmed));
+  if (directCompact) return directCompact;
+
   if (trimmed.includes(",")) {
     const [last, ...rest] = trimmed.split(",").map((part) => part.trim());
     if (last && rest.length > 0) {
-      const flipped = normalizeSearchText(`${rest.join(" ")} ${last}`);
-      const match = COMPOSER_INFO_LOOKUP.get(flipped);
+      const flipped = `${rest.join(" ")} ${last}`;
+      const match =
+        COMPOSER_INFO_LOOKUP.get(normalizeSearchText(flipped)) ??
+        COMPOSER_INFO_LOOKUP.get(normalizeComposerLookupKey(flipped));
       if (match) return match;
     }
   }
+
+  // 多段中文音译（如 "路德维希・凡・贝多芬"）在全名未命中时按无歧义末段姓氏回退
+  const cjkSegments = trimmed
+    .split(/[・·•．‧.\s]+/)
+    .map((segment) => segment.trim())
+    .filter(Boolean);
+  if (
+    cjkSegments.length >= 2 &&
+    cjkSegments.every((segment) => /^[\u4e00-\u9fff]+$/.test(segment))
+  ) {
+    const surname = cjkSegments[cjkSegments.length - 1]!;
+    const unique = CHINESE_SURNAME_CANDIDATES.get(surname);
+    if (unique) return unique;
+  }
+
   return undefined;
 };
 

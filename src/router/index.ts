@@ -37,6 +37,11 @@ const router = createRouter({
           redirect: "/songs",
         },
         {
+          path: "library/audit",
+          name: "metadata-audit",
+          component: () => import("@/pages/MetadataAudit.vue"),
+        },
+        {
           path: "liked",
           name: "liked",
           component: () => import("@/pages/Liked.vue"),

@@ -15,6 +15,7 @@ import {
 } from "@main/atom/runtime/listenbrainzProcess";
 import { runtimeEnvironment } from "@main/atom/runtime/environment";
 import { createPlayProgress } from "@main/services/playProgress";
+import { getTrackClassicalMeta, isDbOpen } from "@main/database";
 import { store } from "@main/store";
 import { configDir } from "@main/utils/paths";
 import { coreLog } from "@main/utils/logger";
@@ -41,6 +42,9 @@ interface ListenSession {
   trackNumber?: number;
   listenedAt: number | null;
   nowPlayingSent: boolean;
+  recordingMbid?: string;
+  releaseMbid?: string;
+  workMbids?: string[];
 }
 
 type ChildMessage =
@@ -162,7 +166,27 @@ const toSnapshot = (session: ListenSession): ListenBrainzTrackSnapshot | null =>
     durationMs: session.durationMs,
     trackNumber: session.trackNumber,
     listenedAt: session.listenedAt,
+    ...(session.recordingMbid ? { recordingMbid: session.recordingMbid } : {}),
+    ...(session.releaseMbid ? { releaseMbid: session.releaseMbid } : {}),
+    ...(session.workMbids && session.workMbids.length > 0 ? { workMbids: session.workMbids } : {}),
   };
+};
+
+export const buildLocalTrackMbids = (
+  track: Track | null,
+): Pick<ListenSession, "recordingMbid" | "releaseMbid" | "workMbids"> => {
+  if (!track || track.source !== "local" || !isDbOpen()) return {};
+  try {
+    const meta = getTrackClassicalMeta(track.id);
+    if (!meta) return {};
+    return {
+      recordingMbid: meta.mbRecordingId,
+      releaseMbid: meta.mbReleaseId,
+      workMbids: meta.mbWorkId ? [meta.mbWorkId] : undefined,
+    };
+  } catch {
+    return {};
+  }
 };
 
 const progress = createPlayProgress<ListenSession>({
@@ -413,6 +437,7 @@ export const onTrackLoaded = (track: Track | null, durationMs: number, autoPlay:
       .join(", ") ?? "";
   const trackName = track?.title?.trim() ?? "";
   const valid = Boolean(track && artistName && trackName && durationMs > 0);
+  const mbids = valid ? buildLocalTrackMbids(track) : {};
   current = valid
     ? {
         artistName,
@@ -422,6 +447,7 @@ export const onTrackLoaded = (track: Track | null, durationMs: number, autoPlay:
         trackNumber: track?.track,
         listenedAt: autoPlay ? Math.floor(Date.now() / 1000) : null,
         nowPlayingSent: false,
+        ...mbids,
       }
     : null;
   playing = autoPlay;

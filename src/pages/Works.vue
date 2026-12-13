@@ -12,6 +12,7 @@ import IconArrowDown from "~icons/lucide/arrow-down";
 import IconArrowUp from "~icons/lucide/arrow-up";
 import IconArrowUpDown from "~icons/lucide/arrow-up-down";
 import IconChevronRight from "~icons/lucide/chevron-right";
+import IconClipboardCheck from "~icons/lucide/clipboard-check";
 import IconLayers from "~icons/lucide/layers";
 import IconSearch from "~icons/lucide/search";
 import IconSettings2 from "~icons/lucide/settings-2";
@@ -174,6 +175,15 @@ onDeactivated(() => {
           <div class="w-40 shrink-0">
             <SSelect v-model="sortMode" :options="sortOptions" />
           </div>
+          <SButton
+            variant="secondary"
+            round
+            size="small"
+            @click="router.push({ name: 'metadata-audit' })"
+          >
+            <template #icon><IconClipboardCheck class="size-3.5" /></template>
+            {{ t("classical.audit.entryButton") }}
+          </SButton>
           <SButton
             variant="secondary"
             circle

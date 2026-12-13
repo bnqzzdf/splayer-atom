@@ -19,7 +19,10 @@ import { formatFileSize } from "@/utils/format";
 import { isLosslessQuality, getQualityLabel } from "@/utils/quality";
 import { navigateToAlbum, navigateToArtist } from "@/utils/navigate";
 import type { SVirtualListExposed } from "@/components/ui/SVirtualList.vue";
+import ClassicalMetadataEditorDialog from "@/components/modals/ClassicalMetadataEditorDialog.vue";
 import * as player from "@/core/player";
+import IconArrowDown from "~icons/lucide/arrow-down";
+import IconArrowUp from "~icons/lucide/arrow-up";
 import IconArrowUpDown from "~icons/lucide/arrow-up-down";
 import IconArrowUpAz from "~icons/lucide/arrow-up-az";
 import IconLucideListEnd from "~icons/lucide/list-end";
@@ -28,6 +31,7 @@ import IconLucideListPlus from "~icons/lucide/list-plus";
 import IconLucideListMinus from "~icons/lucide/list-minus";
 import IconLucideDownload from "~icons/lucide/download";
 import IconLucideArrowLeftRight from "~icons/lucide/arrow-left-right";
+import IconLucidePencil from "~icons/lucide/pencil";
 import IconLucideX from "~icons/lucide/x";
 import IconLucideCloud from "~icons/lucide/cloud";
 import IconLucideCloudOff from "~icons/lucide/cloud-off";
@@ -49,6 +53,8 @@ const props = withDefaults(
     groupByWork?: boolean;
     workGroups?: AlbumWorkGroup[];
     discSubtitles?: Record<number, string>;
+    allowWorkReorder?: boolean;
+    allowTrackReorder?: boolean;
     source?: TrackSource;
     collectionType?: CollectionType;
     collectionId?: string;
@@ -69,6 +75,8 @@ const props = withDefaults(
     groupByWork: false,
     workGroups: undefined,
     discSubtitles: undefined,
+    allowWorkReorder: false,
+    allowTrackReorder: false,
     source: "local",
     collectionType: undefined,
     collectionId: undefined,
@@ -288,6 +296,26 @@ const workStartAt = (index: number): AlbumWorkGroup | null => {
   return trackWorkMap.value.get(previous.id)?.id === group.id ? null : group;
 };
 
+const canReorderNow = computed(
+  () =>
+    !batch.active.value &&
+    !props.searchQuery.trim() &&
+    (!props.enableSort || sortField.value === "none"),
+);
+
+const canMoveWork = (group: AlbumWorkGroup, direction: "up" | "down"): boolean => {
+  if (!props.allowWorkReorder || !canReorderNow.value) return false;
+  const firstIdx = sortedItems.value.findIndex((t) => t.id === group.trackIds[0]);
+  if (firstIdx < 0) return false;
+  if (direction === "up") return firstIdx > 0;
+  return firstIdx + group.trackIds.length < sortedItems.value.length;
+};
+
+const canMoveTrack = (index: number, direction: "up" | "down"): boolean => {
+  if (!props.allowTrackReorder || !canReorderNow.value) return false;
+  return direction === "up" ? index > 0 : index < sortedItems.value.length - 1;
+};
+
 const formatMovementDisplayTitle = (track: Track, inWork: boolean): string => {
   if (!inWork) return track.title;
   const movement = track.movementTitle?.trim();
@@ -349,6 +377,19 @@ const {
 
 const tagEditorOpen = ref(false);
 const tagEditorTrack = shallowRef<Track | null>(null);
+const classicalEditorOpen = ref(false);
+const classicalEditorTracks = shallowRef<Track[]>([]);
+
+const openBatchClassicalEditor = (): void => {
+  if (batch.selectedItems.value.length === 0) return;
+  classicalEditorTracks.value = [...batch.selectedItems.value];
+  classicalEditorOpen.value = true;
+};
+
+const handleBatchMetadataSaved = (): void => {
+  batch.exit();
+  emit("metadataSaved");
+};
 
 const { enqueue: enqueueDownload } = useDownload();
 
@@ -381,6 +422,9 @@ const emit = defineEmits<{
   change: [removedIds: string[]];
   playWork: [group: AlbumWorkGroup, action: "replace" | "play-next" | "append"];
   playDisc: [disc: number];
+  moveWork: [group: AlbumWorkGroup, direction: "up" | "down"];
+  moveTrack: [index: number, direction: "up" | "down"];
+  metadataSaved: [];
 }>();
 
 onActivated(batch.exit);
@@ -481,6 +525,16 @@ defineExpose({
               >
                 <template #icon><IconLucideDownload class="size-3.5" /></template>
                 <span>{{ t("songList.batch.download") }}</span>
+              </SButton>
+              <SButton
+                v-if="source === 'local'"
+                variant="ghost"
+                size="small"
+                :disabled="batch.selectedCount.value === 0"
+                @click="openBatchClassicalEditor"
+              >
+                <template #icon><IconLucidePencil class="size-3.5" /></template>
+                <span>{{ t("classical.editor.batchAction") }}</span>
               </SButton>
               <SButton
                 v-if="source === 'local' || source === 'netease'"
@@ -709,6 +763,28 @@ defineExpose({
                 >
                   <template #icon><IconLucideListMusic class="size-4" /></template>
                 </SButton>
+                <template v-if="allowWorkReorder && canReorderNow">
+                  <SButton
+                    variant="ghost"
+                    size="small"
+                    circle
+                    :disabled="!canMoveWork(workStartAt(index)!, 'up')"
+                    :title="t('classical.playlist.moveUp')"
+                    @click.stop="emit('moveWork', workStartAt(index)!, 'up')"
+                  >
+                    <template #icon><IconArrowUp class="size-3.5" /></template>
+                  </SButton>
+                  <SButton
+                    variant="ghost"
+                    size="small"
+                    circle
+                    :disabled="!canMoveWork(workStartAt(index)!, 'down')"
+                    :title="t('classical.playlist.moveDown')"
+                    @click.stop="emit('moveWork', workStartAt(index)!, 'down')"
+                  >
+                    <template #icon><IconArrowDown class="size-3.5" /></template>
+                  </SButton>
+                </template>
               </div>
             </div>
 
@@ -919,6 +995,33 @@ defineExpose({
               </div>
 
               <div
+                v-if="allowTrackReorder && canReorderNow && !workForTrack(item)"
+                class="hidden sm:flex shrink-0 items-center gap-0.5"
+                @click.stop
+              >
+                <SButton
+                  variant="text"
+                  circle
+                  size="tiny"
+                  :disabled="!canMoveTrack(index, 'up')"
+                  :title="t('classical.playlist.moveUp')"
+                  @click="emit('moveTrack', index, 'up')"
+                >
+                  <template #icon><IconArrowUp class="size-3.5" /></template>
+                </SButton>
+                <SButton
+                  variant="text"
+                  circle
+                  size="tiny"
+                  :disabled="!canMoveTrack(index, 'down')"
+                  :title="t('classical.playlist.moveDown')"
+                  @click="emit('moveTrack', index, 'down')"
+                >
+                  <template #icon><IconArrowDown class="size-3.5" /></template>
+                </SButton>
+              </div>
+
+              <div
                 v-if="!batch.active.value"
                 class="shrink-0 flex items-center justify-center"
                 :class="compact ? 'w-11 sm:w-8' : 'w-7'"
@@ -1051,5 +1154,12 @@ defineExpose({
     <PlaylistPickerDialog v-model:open="pickerOpen" :mode="pickerMode" :tracks="pickerTracks" />
 
     <TagEditorDialog v-model:open="tagEditorOpen" :track="tagEditorTrack" />
+
+    <ClassicalMetadataEditorDialog
+      v-model:open="classicalEditorOpen"
+      :tracks="classicalEditorTracks"
+      :album-id="collectionType === 'album' && collectionId ? decodeURIComponent(collectionId) : undefined"
+      @saved="handleBatchMetadataSaved"
+    />
   </div>
 </template>

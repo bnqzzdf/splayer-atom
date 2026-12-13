@@ -66,7 +66,9 @@ test("physical-path lookups use indexes across ordinary, CUE and SACD tracks", a
     let lookupSql = "";
     db.prepare = new Proxy(prepare, {
       apply(target, thisArg, args) {
-        lookupSql = args[0];
+        if (typeof args[0] === "string" && args[0].includes("WITH requested(path)")) {
+          lookupSql = args[0];
+        }
         return Reflect.apply(target, thisArg, args);
       },
     });

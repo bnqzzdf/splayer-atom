@@ -121,17 +121,32 @@ import {
 } from "@main/services/playbackSession";
 import { getLibraryStats } from "@main/database";
 import {
+  getLibraryLikedTrackIds,
+  getLocalFavoritesSnapshot,
+  isLibraryFavoriteEntityType,
+  setEntityFavorite,
+} from "@main/database/libraryLikes";
+import { addPlaylistWork, reorderPlaylistTracks } from "@main/database/playlists";
+import {
+  getFormatDistribution,
   getPlayHistoryDaily,
   getPlayHistoryHourly,
   getRecentAlbums,
   getRecentTracks,
+  getRecentWorks,
   getStatsSummary,
   getTopAlbums,
   getTopArtists,
+  getTopComposers,
+  getTopPerformers,
+  getTopWorks,
   getTopTracks,
   insertFavoriteEvent,
 } from "@main/database/playStats";
-import type { FavoriteEventInput } from "@shared/types/stats";
+import { publishCoreControlEvent } from "@main/services/coreControlEvents";
+import type { ClassicalPersonRole } from "@shared/types/library";
+import type { AddPlaylistWorkRequest, ReorderPlaylistRequest } from "@shared/types/playlist";
+import type { FavoriteEventInput, StatsSortMode } from "@shared/types/stats";
 import { getAlsaPlaybackMode } from "@main/services/alsaPlaybackMode";
 import { testNetworkProxy } from "@main/utils/proxy";
 import { getDownloadDir } from "@main/utils/config";
@@ -498,13 +513,125 @@ export const buildHeadlessRoutes = (): Hono => {
     return c.json(setProviderCookie(body.platform, body.cookie));
   });
 
+  const parseStatsSort = (
+    raw: string | undefined,
+    fallback: StatsSortMode,
+  ): StatsSortMode => (raw === "duration" || raw === "plays" ? raw : fallback);
+
+  const PERFORMER_ROLES = new Set<string>([
+    "all",
+    "composer",
+    "conductor",
+    "orchestra",
+    "ensemble",
+    "soloist",
+    "performer",
+    "album_artist",
+  ]);
+  const parsePerformerRole = (raw: string | undefined): ClassicalPersonRole | "all" | undefined =>
+    raw && PERFORMER_ROLES.has(raw) ? (raw as ClassicalPersonRole | "all") : undefined;
+
+  api.get("/library/favorites", (c) => {
+    const rawType = c.req.query("type");
+    if (rawType !== undefined && !isLibraryFavoriteEntityType(rawType)) {
+      return c.json({ error: "invalid_favorite_entity_type" }, 400);
+    }
+    try {
+      return c.json({ data: getLocalFavoritesSnapshot(rawType) });
+    } catch (error) {
+      return c.json({ error: errorText(error) }, 500);
+    }
+  });
+  api.post("/library/favorites", async (c) => {
+    const body = (await c.req.json().catch(() => null)) as {
+      entityType?: unknown;
+      entityId?: unknown;
+      liked?: unknown;
+    } | null;
+    if (
+      !isLibraryFavoriteEntityType(body?.entityType) ||
+      typeof body?.entityId !== "string" ||
+      !body.entityId.trim() ||
+      typeof body?.liked !== "boolean"
+    ) {
+      return c.json({ error: "entityType_entityId_and_liked_required" }, 400);
+    }
+    try {
+      const items = setEntityFavorite(body.entityType, body.entityId, body.liked);
+      if (body.entityType === "track") {
+        publishCoreControlEvent({
+          type: "libraryLikesChanged",
+          data: { ids: getLibraryLikedTrackIds() },
+        });
+      }
+      return c.json({
+        data: {
+          entityType: body.entityType,
+          entityId: body.entityId.trim(),
+          liked: body.liked,
+          items,
+        },
+      });
+    } catch (error) {
+      return commandError(c, error);
+    }
+  });
+
+  api.post("/playlists/:id/works", async (c) => {
+    const body = (await c.req.json().catch(() => null)) as Partial<AddPlaylistWorkRequest> | null;
+    if (
+      !Array.isArray(body?.trackIds) ||
+      body.trackIds.length === 0 ||
+      !body.trackIds.every((id) => typeof id === "string" && id.trim().length > 0)
+    ) {
+      return c.json({ error: "trackIds_non_empty_string_array_required" }, 400);
+    }
+    if (
+      body.position !== undefined &&
+      body.position !== "append" &&
+      body.position !== "prepend"
+    ) {
+      return c.json({ error: "position_must_be_append_or_prepend" }, 400);
+    }
+    const detail = addPlaylistWork(c.req.param("id"), body.trackIds, {
+      groupId: typeof body.groupId === "string" ? body.groupId : undefined,
+      position: body.position,
+    });
+    if (!detail) return c.json({ error: "playlist_not_found" }, 404);
+    return c.json({ data: detail });
+  });
+  api.post("/playlists/:id/reorder", async (c) => {
+    const body = (await c.req.json().catch(() => null)) as Partial<ReorderPlaylistRequest> | null;
+    const fromIndex = Number(body?.fromIndex);
+    const toIndex = Number(body?.toIndex);
+    const count = body?.count === undefined ? 1 : Number(body.count);
+    if (!Number.isInteger(fromIndex) || !Number.isInteger(toIndex) || !Number.isInteger(count) || count < 1) {
+      return c.json({ error: "valid_fromIndex_toIndex_and_count_required" }, 400);
+    }
+    try {
+      const detail = reorderPlaylistTracks(c.req.param("id"), fromIndex, toIndex, count);
+      if (!detail) return c.json({ error: "playlist_not_found" }, 404);
+      return c.json({ data: detail });
+    } catch (error) {
+      return commandError(c, error);
+    }
+  });
+
   api.get("/stats/summary", (c) => c.json(getStatsSummary()));
   api.get("/stats/library", (c) => c.json(getLibraryStats()));
   api.get("/stats/top-tracks", (c) =>
-    c.json(getTopTracks(boundedInt(c.req.query("limit"), 10, 1, 100))),
+    c.json(
+      getTopTracks(
+        boundedInt(c.req.query("limit"), 10, 1, 100),
+        parseStatsSort(c.req.query("sort"), "plays"),
+      ),
+    ),
   );
   api.get("/stats/recent-tracks", (c) =>
-    c.json(getRecentTracks(boundedInt(c.req.query("limit"), 12, 1, 100))),
+    c.json(getRecentTracks(boundedInt(c.req.query("limit"), 12, 1, 500))),
+  );
+  api.get("/stats/recent-works", (c) =>
+    c.json(getRecentWorks(boundedInt(c.req.query("limit"), 50, 1, 200))),
   );
   api.get("/stats/recent-albums", (c) =>
     c.json(getRecentAlbums(boundedInt(c.req.query("limit"), 12, 1, 100))),
@@ -514,11 +641,42 @@ export const buildHeadlessRoutes = (): Hono => {
   );
   api.get("/stats/hourly", (c) => c.json(getPlayHistoryHourly()));
   api.get("/stats/top-albums", (c) =>
-    c.json(getTopAlbums(boundedInt(c.req.query("limit"), 10, 1, 100))),
+    c.json(
+      getTopAlbums(
+        boundedInt(c.req.query("limit"), 10, 1, 100),
+        parseStatsSort(c.req.query("sort"), "plays"),
+      ),
+    ),
   );
   api.get("/stats/top-artists", (c) =>
     c.json(getTopArtists(boundedInt(c.req.query("limit"), 10, 1, 100))),
   );
+  api.get("/stats/top-composers", (c) =>
+    c.json(
+      getTopComposers(
+        boundedInt(c.req.query("limit"), 10, 1, 100),
+        parseStatsSort(c.req.query("sort"), "duration"),
+      ),
+    ),
+  );
+  api.get("/stats/top-works", (c) =>
+    c.json(
+      getTopWorks(
+        boundedInt(c.req.query("limit"), 10, 1, 100),
+        parseStatsSort(c.req.query("sort"), "duration"),
+      ),
+    ),
+  );
+  api.get("/stats/top-performers", (c) =>
+    c.json(
+      getTopPerformers(
+        boundedInt(c.req.query("limit"), 10, 1, 100),
+        parseStatsSort(c.req.query("sort"), "duration"),
+        parsePerformerRole(c.req.query("role")),
+      ),
+    ),
+  );
+  api.get("/stats/format-distribution", (c) => c.json(getFormatDistribution()));
   api.post("/stats/favorite", async (c) => {
     const body = (await c.req.json().catch(() => null)) as FavoriteEventInput | null;
     if (!body?.track?.id || (body.action !== "add" && body.action !== "remove")) {

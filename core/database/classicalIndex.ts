@@ -43,6 +43,7 @@ import {
   getTracksByIds,
   type TrackClassicalExtra,
 } from "./queries";
+import { applyOverrideToTrack, getAllTrackOverrides } from "./metadataOverrides";
 
 interface RawTrackIndexRow {
   id: string;
@@ -388,12 +389,16 @@ export const rebuildClassicalIndexes = (): void => {
     return person;
   };
 
-  const parsedTracks = rows.map((row) => ({
-    row,
-    track: rawRowToTrack(row),
-    performers: parseJsonSafe<string[]>(row.performers_json) ?? [],
-    extra: parseJsonSafe<TrackClassicalExtra>(row.classical_extra_json),
-  }));
+  const overrides = getAllTrackOverrides();
+  const parsedTracks = rows.map((row) => {
+    const override = overrides.get(row.id);
+    const track = applyOverrideToTrack(rawRowToTrack(row), override);
+    const basePerformers = parseJsonSafe<string[]>(row.performers_json) ?? [];
+    const performers =
+      override?.performers !== undefined ? (override.performers ?? []) : basePerformers;
+    const extra = parseJsonSafe<TrackClassicalExtra>(row.classical_extra_json);
+    return { row, override, track, performers, extra };
+  });
 
   const byAlbum = new Map<
     string,
@@ -414,27 +419,33 @@ export const rebuildClassicalIndexes = (): void => {
     let position = 0;
 
     const composerNames =
-      item.extra?.composers && item.extra.composers.length > 0
-        ? item.extra.composers
-        : splitDisplayNames(item.row.composer);
+      item.override?.composer !== undefined
+        ? splitDisplayNames(item.override.composer)
+        : item.extra?.composers && item.extra.composers.length > 0
+          ? item.extra.composers
+          : splitDisplayNames(item.row.composer);
     for (const name of composerNames) {
       const person = addCredit(item.track.id, name, "composer", "", position++);
       if (person) assignedPeopleOnTrack.add(person.id);
     }
 
     const conductorNames =
-      item.extra?.conductors && item.extra.conductors.length > 0
-        ? item.extra.conductors
-        : splitDisplayNames(item.row.conductor);
+      item.override?.conductor !== undefined
+        ? splitDisplayNames(item.override.conductor)
+        : item.extra?.conductors && item.extra.conductors.length > 0
+          ? item.extra.conductors
+          : splitDisplayNames(item.row.conductor);
     for (const name of conductorNames) {
       const person = addCredit(item.track.id, name, "conductor", "", position++);
       if (person) assignedPeopleOnTrack.add(person.id);
     }
 
     const ensembleNames =
-      item.extra?.ensembles && item.extra.ensembles.length > 0
-        ? item.extra.ensembles
-        : splitDisplayNames(item.row.ensemble);
+      item.override?.ensemble !== undefined
+        ? splitDisplayNames(item.override.ensemble)
+        : item.extra?.ensembles && item.extra.ensembles.length > 0
+          ? item.extra.ensembles
+          : splitDisplayNames(item.row.ensemble);
     for (const name of ensembleNames) {
       const role = classifyEnsembleHeuristic(name) ?? "ensemble";
       const person = addCredit(item.track.id, name, role, "", position++);

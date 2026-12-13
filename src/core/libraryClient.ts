@@ -2,14 +2,23 @@ import type {
   AlbumClassicalDetail,
   AlbumSummary,
   ArtistSummary,
+  BatchMetadataEditRequest,
+  BatchMetadataEditResult,
   ClassicalPersonRole,
   ComposerDetail,
   ComposerSummary,
   LibraryApi,
   LibraryFacets,
+  LibraryFavoriteEntityType,
+  LibraryFavoriteItem,
   LibraryFilterParams,
+  LocalFavoritesSnapshot,
   LocalMetadataStatus,
   LocalQuickSearchResult,
+  MetadataAuditIssue,
+  MetadataAuditResult,
+  MusicBrainzApplyRequest,
+  MusicBrainzIdentifyResponse,
   PerformerDetail,
   PerformerSummary,
   ScanProgress,
@@ -310,6 +319,87 @@ export const libraryClient: LibraryApi = {
         error: errorText(error),
       }),
     ),
+
+  batchEditMetadata: (payload: BatchMetadataEditRequest) =>
+    asIpc(
+      async () =>
+        (
+          await request<{ data: BatchMetadataEditResult }>(
+            "/library/metadata/batch-edit",
+            json(payload),
+          )
+        ).data,
+    ),
+
+  resetMetadataOverride: (trackId: string) =>
+    request<IpcResponse>(`/library/metadata/overrides/${encodeURIComponent(trackId)}`, {
+      method: "DELETE",
+    }).catch((error) => ({
+      success: false,
+      error: errorText(error),
+    })),
+
+  getMetadataAudit: (issue?: MetadataAuditIssue) =>
+    asIpc(async () => {
+      const qs = issue ? `?issue=${encodeURIComponent(issue)}` : "";
+      const data = (await request<{ data: MetadataAuditResult }>(`/library/audit/missing-metadata${qs}`))
+        .data;
+      return {
+        ...data,
+        albums: data.albums.map((album) => ({
+          ...album,
+          cover: controlAssetUrl(album.cover),
+        })),
+      };
+    }),
+
+  identifyAlbumMusicBrainz: (albumId: string, albumName?: string) =>
+    asIpc(async () => {
+      const qs = albumName ? `?name=${encodeURIComponent(albumName)}` : "";
+      return (
+        await request<{ data: MusicBrainzIdentifyResponse }>(
+          `/library/albums/${encodeURIComponent(albumId)}/identify/musicbrainz${qs}`,
+          { method: "POST" },
+        )
+      ).data;
+    }),
+
+  applyMusicBrainzIdentification: (albumId: string, payload: MusicBrainzApplyRequest) =>
+    asIpc(
+      async () =>
+        (
+          await request<{ data: BatchMetadataEditResult }>(
+            `/library/albums/${encodeURIComponent(albumId)}/identify/apply`,
+            json(payload),
+          )
+        ).data,
+    ),
+
+  getFavorites: () =>
+    asIpc(async () => {
+      const data = (await request<{ data: LocalFavoritesSnapshot }>("/library/favorites")).data;
+      return {
+        tracks: (data.tracks ?? []).map(mapTrack),
+        works: (data.works ?? []).map(mapWork),
+        recordings: (data.recordings ?? []).map(mapWorkRecording),
+        composers: (data.composers ?? []).map(mapComposer),
+        albums: (data.albums ?? []).map(mapAlbum),
+        performers: (data.performers ?? []).map(mapPerformer),
+        items: data.items ?? [],
+      };
+    }),
+
+  setEntityFavorite: (
+    entityType: LibraryFavoriteEntityType,
+    entityId: string,
+    liked: boolean,
+  ) =>
+    asIpc(async () => {
+      const res = await request<{
+        data: LibraryFavoriteItem[] | { items: LibraryFavoriteItem[] };
+      }>("/library/favorites", json({ entityType, entityId, liked }));
+      return Array.isArray(res.data) ? res.data : (res.data?.items ?? []);
+    }),
 
   fetchArtistAvatar: (artistName) =>
     request<IpcResponse<string | null>>(

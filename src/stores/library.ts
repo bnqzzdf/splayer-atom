@@ -4,13 +4,22 @@ import type {
   AlbumClassicalDetail,
   AlbumSummary,
   ArtistSummary,
+  BatchMetadataEditRequest,
+  BatchMetadataEditResult,
   ClassicalPersonRole,
   ComposerDetail,
   ComposerSummary,
   LibraryFacets,
+  LibraryFavoriteEntityType,
+  LibraryFavoriteItem,
   LibraryFilterParams,
+  LocalFavoritesSnapshot,
   LocalMetadataStatus,
   LocalQuickSearchResult,
+  MetadataAuditIssue,
+  MetadataAuditResult,
+  MusicBrainzApplyRequest,
+  MusicBrainzIdentifyResponse,
   PerformerDetail,
   PerformerSummary,
   ScanProgress,
@@ -50,6 +59,61 @@ export const useLibraryStore = defineStore("library", () => {
   const likedIdSet = shallowRef<Set<string>>(new Set());
   let likesLoaded = false;
   let likesRequest: Promise<void> | null = null;
+  const favoriteKeys = shallowRef<Set<string>>(new Set());
+  const favoritesSnapshot = shallowRef<LocalFavoritesSnapshot | null>(null);
+  let favoritesLoaded = false;
+  let favoritesRequest: Promise<LocalFavoritesSnapshot | null> | null = null;
+
+  const favoriteKey = (entityType: LibraryFavoriteEntityType, entityId: string): string =>
+    `${entityType}:${entityId}`;
+
+  const applyFavoriteItems = (items: LibraryFavoriteItem[]): void => {
+    favoriteKeys.value = new Set(items.map((item) => favoriteKey(item.entityType, item.entityId)));
+  };
+
+  const loadFavorites = async (force = false): Promise<LocalFavoritesSnapshot | null> => {
+    if (!libraryClient.getFavorites) return null;
+    if (favoritesLoaded && !force && favoritesSnapshot.value) return favoritesSnapshot.value;
+    if (favoritesRequest && !force) return favoritesRequest;
+    const req = (async () => {
+      const result = await libraryClient.getFavorites!();
+      if (!result.success || !result.data) return favoritesSnapshot.value;
+      favoritesSnapshot.value = result.data;
+      applyFavoriteItems(result.data.items);
+      favoritesLoaded = true;
+      return result.data;
+    })().finally(() => {
+      if (favoritesRequest === req) favoritesRequest = null;
+    });
+    favoritesRequest = req;
+    return req;
+  };
+
+  const isFavorite = (entityType: LibraryFavoriteEntityType, entityId: string): boolean => {
+    if (!entityId) return false;
+    if (!favoritesLoaded && !favoritesRequest && libraryClient.getFavorites) {
+      void loadFavorites();
+    }
+    return favoriteKeys.value.has(favoriteKey(entityType, entityId));
+  };
+
+  const toggleFavorite = async (
+    entityType: LibraryFavoriteEntityType,
+    entityId: string,
+  ): Promise<boolean> => {
+    if (!entityId || !libraryClient.setEntityFavorite) return false;
+    if (!favoritesLoaded) await loadFavorites();
+    const key = favoriteKey(entityType, entityId);
+    const nextLiked = !favoriteKeys.value.has(key);
+    const result = await libraryClient.setEntityFavorite(entityType, entityId, nextLiked);
+    if (!result.success || !result.data) {
+      throw new Error(result.error ?? "LIBRARY_FAVORITE_FAILED");
+    }
+    applyFavoriteItems(result.data);
+    favoritesSnapshot.value = null;
+    favoritesLoaded = true;
+    return nextLiked;
+  };
 
   const applyLikedIds = (ids: string[]): void => {
     likedOrderedIds.value = [...ids];
@@ -383,6 +447,39 @@ export const useLibraryStore = defineStore("library", () => {
     metadataRefreshDismissed.value = true;
   };
 
+  const batchEditMetadata = (
+    request: BatchMetadataEditRequest,
+  ): Promise<IpcResponse<BatchMetadataEditResult>> =>
+    libraryClient.batchEditMetadata
+      ? libraryClient.batchEditMetadata(request)
+      : Promise.resolve({ success: false, error: "UNSUPPORTED" });
+
+  const resetMetadataOverride = (trackId: string): Promise<IpcResponse> =>
+    libraryClient.resetMetadataOverride
+      ? libraryClient.resetMetadataOverride(trackId)
+      : Promise.resolve({ success: false, error: "UNSUPPORTED" });
+
+  const getMetadataAudit = (issue?: MetadataAuditIssue): Promise<IpcResponse<MetadataAuditResult>> =>
+    libraryClient.getMetadataAudit
+      ? libraryClient.getMetadataAudit(issue)
+      : Promise.resolve({ success: false, error: "UNSUPPORTED" });
+
+  const identifyAlbumMusicBrainz = (
+    albumId: string,
+    albumName?: string,
+  ): Promise<IpcResponse<MusicBrainzIdentifyResponse>> =>
+    libraryClient.identifyAlbumMusicBrainz
+      ? libraryClient.identifyAlbumMusicBrainz(albumId, albumName)
+      : Promise.resolve({ success: false, error: "UNSUPPORTED" });
+
+  const applyMusicBrainzIdentification = (
+    albumId: string,
+    request: MusicBrainzApplyRequest,
+  ): Promise<IpcResponse<BatchMetadataEditResult>> =>
+    libraryClient.applyMusicBrainzIdentification
+      ? libraryClient.applyMusicBrainzIdentification(albumId, request)
+      : Promise.resolve({ success: false, error: "UNSUPPORTED" });
+
   const getAlbumCollection = async (
     albumId: string,
     albumName?: string,
@@ -464,6 +561,11 @@ export const useLibraryStore = defineStore("library", () => {
     likedIdSet,
     isLiked,
     toggleLike,
+    favoriteKeys,
+    favoritesSnapshot,
+    loadFavorites,
+    isFavorite,
+    toggleFavorite,
     load: refreshTracksProjection,
     loadScanDirs,
     syncScanProgress,
@@ -493,6 +595,11 @@ export const useLibraryStore = defineStore("library", () => {
     quickSearch,
     metadataRefreshDismissed,
     dismissMetadataRefresh,
+    batchEditMetadata,
+    resetMetadataOverride,
+    getMetadataAudit,
+    identifyAlbumMusicBrainz,
+    applyMusicBrainzIdentification,
     getAlbumCollection,
     getArtistProfile,
   };

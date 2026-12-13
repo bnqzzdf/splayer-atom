@@ -112,9 +112,10 @@ test("v11 -> v12 migration auto-backfills people, works, work_recordings, and li
   legacy.close();
 
   const database = await import("./index");
+  const { DATABASE_SCHEMA_VERSION } = await import("./migration");
   try {
     database.initDatabase();
-    assert.equal(database.getDb().pragma("user_version", { simple: true }), 12);
+    assert.equal(database.getDb().pragma("user_version", { simple: true }), DATABASE_SCHEMA_VERSION);
     const composers = database.getComposers();
     assert.equal(composers.length, 1);
     assert.equal(composers[0]!.name, "Wolfgang Amadeus Mozart");
