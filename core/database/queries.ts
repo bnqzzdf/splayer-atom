@@ -27,6 +27,7 @@ import {
   normalizeSearchText,
 } from "@main/utils/classicalGrouping";
 import { getDb } from "./index";
+import { searchTrackIdsViaFts } from "./classicalIndex";
 
 export const CURRENT_METADATA_VERSION = 2;
 
@@ -590,18 +591,37 @@ const trackMatchesSearch = (
 export const searchTracks = (query: string): Track[] => {
   const normalizedQuery = normalizeSearchText(query);
   if (!normalizedQuery) return [];
+
   const catalogToken = extractCatalogToken(query);
   const catalogQuery = catalogToken ? normalizeCatalogToken(catalogToken) : undefined;
   const canonicalQueryComposer = canonicalizeComposer(query);
 
+  const ftsIds = searchTrackIdsViaFts(query) ?? [];
+  const ftsRank = new Map(ftsIds.map((id, idx) => [id, idx]));
+
   const rows = getDb()
     .prepare(`SELECT * FROM tracks WHERE ${excludeCueContainer()} ORDER BY ${libraryOrder()}`)
     .all() as TrackRow[];
-  return rows
+  const matched = rows
     .map(rowToTrack)
-    .filter((track) =>
-      trackMatchesSearch(track, normalizedQuery, catalogQuery, canonicalQueryComposer),
+    .filter(
+      (track) =>
+        ftsRank.has(track.id) ||
+        trackMatchesSearch(track, normalizedQuery, catalogQuery, canonicalQueryComposer),
     );
+
+  // FTS5 命中按相关性排前，并保留中文/词中子串命中避免回归
+  if (ftsRank.size > 0) {
+    matched.sort((a, b) => {
+      const ra = ftsRank.get(a.id);
+      const rb = ftsRank.get(b.id);
+      if (ra !== undefined && rb !== undefined) return ra - rb;
+      if (ra !== undefined) return -1;
+      if (rb !== undefined) return 1;
+      return 0;
+    });
+  }
+  return matched;
 };
 
 const formatYearRange = (years: Set<number>): string | undefined => {
@@ -974,6 +994,8 @@ export const quickSearchLocalLibrary = (query: string, limit = 8): LocalQuickSea
   const catalogToken = extractCatalogToken(query);
   const catalogQuery = catalogToken ? normalizeCatalogToken(catalogToken) : undefined;
   const canonicalQueryComposer = canonicalizeComposer(query);
+  const ftsIds = searchTrackIdsViaFts(query);
+  const ftsRank = ftsIds && ftsIds.length > 0 ? new Map(ftsIds.map((id, idx) => [id, idx])) : null;
 
   const allTracks = getAllTracks();
   const cueContainers = new Set<string>();
@@ -1000,7 +1022,7 @@ export const quickSearchLocalLibrary = (query: string, limit = 8): LocalQuickSea
         (canonicalQueryComposer != null && canonical === canonicalQueryComposer);
       if (matchesComposer) {
         const current = composerStats.get(key) ?? {
-          name: display,
+          name: canonical ?? display,
           trackCount: 0,
           albums: new Set<string>(),
         };
@@ -1019,13 +1041,26 @@ export const quickSearchLocalLibrary = (query: string, limit = 8): LocalQuickSea
       tracksByAlbum.set(track.album.id, bucket);
     }
 
+    const matchedByFts = ftsRank !== null && ftsRank.has(track.id);
     if (
-      matchedTracks.length < safeLimit &&
+      matchedByFts ||
       trackMatchesSearch(track, normalizedQuery, catalogQuery, canonicalQueryComposer)
     ) {
       matchedTracks.push(track);
     }
   }
+
+  if (ftsRank !== null) {
+    matchedTracks.sort((a, b) => {
+      const ra = ftsRank.get(a.id);
+      const rb = ftsRank.get(b.id);
+      if (ra !== undefined && rb !== undefined) return ra - rb;
+      if (ra !== undefined) return -1;
+      if (rb !== undefined) return 1;
+      return 0;
+    });
+  }
+  matchedTracks.splice(safeLimit);
 
   const composers = [...composerStats.values()]
     .sort((a, b) => b.trackCount - a.trackCount || a.name.localeCompare(b.name))
@@ -1051,7 +1086,7 @@ export const quickSearchLocalLibrary = (query: string, limit = 8): LocalQuickSea
           canonicalizeComposer(work.composer) === canonicalQueryComposer);
       if (!matched) continue;
       works.push({
-        id: work.id,
+        id: work.workId,
         title: work.title,
         composer: work.composer,
         catalogNumber: work.catalogNumber,

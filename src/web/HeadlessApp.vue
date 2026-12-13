@@ -173,7 +173,7 @@ const selectOutput = (): void => {
 
 const toggleRepeat = (): void => {
   void run(async () => {
-    const cycle = { off: "list", list: "one", one: "off" } as const;
+    const cycle = { off: "list", list: "work", work: "one", one: "off" } as const;
     session.value = await headlessClient.setRepeat(cycle[session.value.repeat]);
   });
 };

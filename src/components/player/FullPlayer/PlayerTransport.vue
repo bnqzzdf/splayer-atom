@@ -1,15 +1,27 @@
 <script setup lang="ts">
 import { useStatusStore } from "@/stores/status";
 import { useMediaStore } from "@/stores/media";
+import { queueEntries } from "@/stores/queue";
+import { partitionQueueBlocks } from "@/composables/useQueuePanel";
 import { useTimeFormat } from "@/composables/useTimeFormat";
 import { useProgressLyric } from "@/composables/useProgressLyric";
 import * as player from "@/core/player";
 
+const { t } = useI18n();
 const status = useStatusStore();
 const media = useMediaStore();
 const { isPlaying, isLoading, position, duration, repeatMode, shuffleMode, heartMode, fmMode } =
   storeToRefs(status);
 const hasTrack = computed(() => !!(media.track ?? status.currentTrack));
+const hasWorkNavigation = computed(() => {
+  if (!hasTrack.value || fmMode.value) return false;
+  if ((media.workContext?.movementTotal ?? 0) > 1) return true;
+  if ((media.track?.movementTotal ?? 0) > 1) return true;
+  return partitionQueueBlocks(queueEntries.value).some((block) => block.isWorkGroup);
+});
+const repeatTooltip = computed(() =>
+  fmMode.value ? undefined : t(`player.repeatMode.${repeatMode.value}`),
+);
 const { timeDisplay, toggleTimeFormat } = useTimeFormat();
 const { snapToNearestLyric } = useProgressLyric();
 
@@ -39,6 +51,17 @@ const onSeekDragEnd = (value: number): void => {
           <IconLucideShuffle v-else-if="shuffleMode === 'on'" />
           <IconSpPlayOrder v-else />
         </template>
+      </SButton>
+      <SButton
+        v-if="hasWorkNavigation"
+        type="cover"
+        variant="ghost"
+        circle
+        :title="t('classical.player.prevWork')"
+        :aria-label="t('classical.player.prevWork')"
+        @click="player.prevWork()"
+      >
+        <template #icon><IconLucideChevronsLeft /></template>
       </SButton>
       <SButton
         type="cover"
@@ -75,16 +98,40 @@ const onSeekDragEnd = (value: number): void => {
         <template #icon><IconLucideSkipForward /></template>
       </SButton>
       <SButton
+        v-if="hasWorkNavigation"
+        type="cover"
+        variant="ghost"
+        circle
+        :title="t('classical.player.nextWork')"
+        :aria-label="t('classical.player.nextWork')"
+        @click="player.nextWork()"
+      >
+        <template #icon><IconLucideChevronsRight /></template>
+      </SButton>
+      <SButton
         type="cover"
         variant="ghost"
         circle
         :disabled="fmMode"
         :class="fmMode ? 'opacity-40' : 'opacity-100'"
+        :title="repeatTooltip"
+        :aria-label="repeatTooltip"
         @click="player.cycleRepeatMode()"
       >
         <template #icon>
           <IconLucideInfinity v-if="fmMode" />
           <IconLucideRepeat1 v-else-if="repeatMode === 'one'" />
+          <span
+            v-else-if="repeatMode === 'work'"
+            class="relative inline-flex items-center justify-center"
+          >
+            <IconLucideRepeat />
+            <span
+              class="absolute -right-1.5 -bottom-1 rounded-full bg-cover px-1 text-[8px] font-bold leading-tight text-black"
+            >
+              W
+            </span>
+          </span>
           <IconLucideRepeat v-else :class="repeatMode === 'off' ? 'opacity-40' : undefined" />
         </template>
       </SButton>

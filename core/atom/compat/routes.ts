@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import {
   deleteTracksByDir,
   getAlbumClassicalDetail,
@@ -7,15 +7,31 @@ import {
   getAllTracks,
   getArtistList,
   getArtistTracks,
+  getComposerDetail,
+  getComposers,
+  getFilteredAlbums,
+  getFilteredTracks,
+  getLibraryFacets,
   getLocalMetadataStatus,
+  getPerformerDetail,
+  getPerformers,
   getRandomTrack,
   getRandomTracks,
   getTrackClassicalMeta,
   getTrackCount,
   getTracksByIds,
+  getWorkDetail,
+  getWorks,
   quickSearchLocalLibrary,
+  rebuildClassicalIndexes,
   searchTracks,
 } from "@main/database";
+import type {
+  AudioFormatBucket,
+  ClassicalPersonRole,
+  ContainerFilter,
+  LibraryFilterParams,
+} from "@shared/types/library";
 import {
   addPlaylistTracks,
   clearPlaylists,
@@ -74,12 +90,71 @@ const page = <T>(items: T[], offset: number, limit: number): { data: T[]; total:
   };
 };
 
+const VALID_ROLES = new Set<ClassicalPersonRole>([
+  "composer",
+  "conductor",
+  "orchestra",
+  "ensemble",
+  "soloist",
+  "performer",
+  "album_artist",
+]);
+const VALID_FORMATS = new Set<AudioFormatBucket>(["dsd", "hires", "cd", "lossy"]);
+const VALID_CONTAINERS = new Set<ContainerFilter>(["single", "multidisc", "boxset", "sacd", "cue"]);
+
+const parseFilterParams = (c: Context): LibraryFilterParams => {
+  const roleRaw = c.req.query("performerRole") ?? c.req.query("role");
+  const formatRaw = c.req.query("format");
+  const containerRaw = c.req.query("container");
+  const orderRaw = c.req.query("order");
+  const params: LibraryFilterParams = {};
+  const composerId = c.req.query("composerId")?.trim();
+  const performerId = c.req.query("performerId")?.trim();
+  const period = c.req.query("period")?.trim();
+  const label = c.req.query("label")?.trim();
+  const decade = c.req.query("decade")?.trim();
+  const q = c.req.query("q")?.trim();
+  const sort = c.req.query("sort")?.trim();
+  if (composerId) params.composerId = composerId;
+  if (performerId) params.performerId = performerId;
+  if (roleRaw && VALID_ROLES.has(roleRaw as ClassicalPersonRole)) {
+    params.performerRole = roleRaw as ClassicalPersonRole;
+  }
+  if (period) params.period = period;
+  if (label) params.label = label;
+  if (formatRaw && VALID_FORMATS.has(formatRaw as AudioFormatBucket)) {
+    params.format = formatRaw as AudioFormatBucket;
+  }
+  if (containerRaw && VALID_CONTAINERS.has(containerRaw as ContainerFilter)) {
+    params.container = containerRaw as ContainerFilter;
+  }
+  if (decade) params.decade = decade;
+  if (q) params.q = q;
+  if (sort) params.sort = sort;
+  if (orderRaw === "asc" || orderRaw === "desc") params.order = orderRaw;
+  return params;
+};
+
+const hasFilterQuery = (params: LibraryFilterParams): boolean =>
+  Boolean(
+    params.composerId ||
+      params.performerId ||
+      params.performerRole ||
+      params.period ||
+      params.label ||
+      params.format ||
+      params.container ||
+      params.decade ||
+      params.q,
+  );
+
 export const buildAtomCompatRoutes = (): Hono => {
   const api = new Hono();
 
   api.get("/library/tracks", (c) => {
     try {
-      const data = visibleTracks();
+      const params = parseFilterParams(c);
+      const data = hasFilterQuery(params) ? getFilteredTracks(params) : visibleTracks();
       return c.json({ data, total: data.length });
     } catch (error) {
       return c.json({ error: errorMessage(error) }, 500);
@@ -88,7 +163,86 @@ export const buildAtomCompatRoutes = (): Hono => {
 
   api.get("/library/albums", (c) => {
     try {
-      return c.json({ data: getAlbumList() });
+      const params = parseFilterParams(c);
+      return c.json({ data: hasFilterQuery(params) ? getFilteredAlbums(params) : getAlbumList() });
+    } catch (error) {
+      return c.json({ error: errorMessage(error) }, 500);
+    }
+  });
+
+  api.get("/library/composers", (c) => {
+    try {
+      const params = parseFilterParams(c);
+      return c.json({
+        data: getComposers({
+          q: params.q,
+          period: params.period,
+          sort: params.sort,
+          order: params.order,
+        }),
+      });
+    } catch (error) {
+      return c.json({ error: errorMessage(error) }, 500);
+    }
+  });
+
+  api.get("/library/composers/:id", (c) => {
+    try {
+      const detail = getComposerDetail(c.req.param("id"));
+      if (!detail) return c.json({ error: "COMPOSER_NOT_FOUND" }, 404);
+      return c.json({ data: detail });
+    } catch (error) {
+      return c.json({ error: errorMessage(error) }, 500);
+    }
+  });
+
+  api.get("/library/works", (c) => {
+    try {
+      return c.json({ data: getWorks(parseFilterParams(c)) });
+    } catch (error) {
+      return c.json({ error: errorMessage(error) }, 500);
+    }
+  });
+
+  api.get("/library/works/:id", (c) => {
+    try {
+      const detail = getWorkDetail(c.req.param("id"));
+      if (!detail) return c.json({ error: "WORK_NOT_FOUND" }, 404);
+      return c.json({ data: detail });
+    } catch (error) {
+      return c.json({ error: errorMessage(error) }, 500);
+    }
+  });
+
+  api.get("/library/performers", (c) => {
+    try {
+      const params = parseFilterParams(c);
+      return c.json({
+        data: getPerformers({
+          role: params.performerRole,
+          q: params.q,
+          sort: params.sort,
+          order: params.order,
+        }),
+      });
+    } catch (error) {
+      return c.json({ error: errorMessage(error) }, 500);
+    }
+  });
+
+  api.get("/library/performers/:id", (c) => {
+    try {
+      const detail = getPerformerDetail(c.req.param("id"));
+      if (!detail) return c.json({ error: "PERFORMER_NOT_FOUND" }, 404);
+      return c.json({ data: detail });
+    } catch (error) {
+      return c.json({ error: errorMessage(error) }, 500);
+    }
+  });
+
+  api.get("/library/facets", (c) => {
+    try {
+      return c.json({ data: getLibraryFacets(parseFilterParams(c)) });
     } catch (error) {
       return c.json({ error: errorMessage(error) }, 500);
     }
@@ -308,6 +462,7 @@ export const buildAtomCompatRoutes = (): Hono => {
     publishCoreControlEvent({ type: "libraryRootsChanged", data: { paths: next } });
     removePinsUnderRoot(dir);
     deleteTracksByDir(dir);
+    rebuildClassicalIndexes();
     publishLibraryRevision();
     publishLibraryLikes();
     return c.json({ success: true });

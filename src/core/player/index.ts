@@ -391,6 +391,58 @@ export const prevTrack = async (): Promise<void> => {
   applySessionResult(await sessionClient.prevSession(true));
 };
 
+export const nextWork = async (): Promise<void> => {
+  const status = useStatusStore();
+  if (status.fmMode) return;
+  if (queue.queueLength.value === 0) return;
+  const result = await sessionClient.nextWork();
+  if (!applySessionResult(result) && !result.success && result.error) {
+    handleError(result.error);
+  }
+};
+
+export const prevWork = async (): Promise<void> => {
+  const status = useStatusStore();
+  if (status.fmMode) return;
+  if (queue.queueLength.value === 0) return;
+  const result = await sessionClient.prevWork();
+  if (!applySessionResult(result) && !result.success && result.error) {
+    handleError(result.error);
+  }
+};
+
+export const moveQueueItem = async (fromIndex: number, toIndex: number): Promise<void> => {
+  const len = queue.queueLength.value;
+  if (fromIndex < 0 || fromIndex >= len || toIndex < 0 || toIndex >= len || fromIndex === toIndex) {
+    return;
+  }
+  const result = await sessionClient.moveSessionQueue(fromIndex, toIndex);
+  if (!applySessionResult(result) && !result.success && result.error) {
+    handleError(result.error);
+  }
+};
+
+export const moveQueueGroup = async (groupId: string, toIndex: number): Promise<void> => {
+  if (!groupId || queue.queueLength.value === 0) return;
+  const result = await sessionClient.moveQueueGroup(groupId, toIndex);
+  if (!applySessionResult(result) && !result.success && result.error) {
+    handleError(result.error);
+  }
+};
+
+export const removeQueueGroup = async (groupId: string): Promise<void> => {
+  if (!groupId || queue.queueLength.value === 0) return;
+  const result = await sessionClient.removeQueueGroup(groupId);
+  const session = applySessionResult(result);
+  if (!session) {
+    if (!result.success && result.error) handleError(result.error);
+    return;
+  }
+  if (session.queue.length === 0) {
+    await onQueueEnded();
+  }
+};
+
 const onQueueEnded = async (): Promise<void> => {
   const status = useStatusStore();
   status.trackLoading = false;
@@ -412,7 +464,7 @@ export const setRepeatMode = (mode: RepeatMode): void => {
 
 export const cycleRepeatMode = (): void => {
   const status = useStatusStore();
-  const cycle: RepeatMode[] = ["off", "list", "one"];
+  const cycle: RepeatMode[] = ["off", "list", "work", "one"];
   const nextIndex = (cycle.indexOf(status.repeatMode) + 1) % cycle.length;
   setRepeatMode(cycle[nextIndex]);
 };

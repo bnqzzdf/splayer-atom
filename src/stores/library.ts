@@ -4,9 +4,18 @@ import type {
   AlbumClassicalDetail,
   AlbumSummary,
   ArtistSummary,
+  ClassicalPersonRole,
+  ComposerDetail,
+  ComposerSummary,
+  LibraryFacets,
+  LibraryFilterParams,
   LocalMetadataStatus,
   LocalQuickSearchResult,
+  PerformerDetail,
+  PerformerSummary,
   ScanProgress,
+  WorkDetail,
+  WorkSummary,
 } from "@shared/types/library";
 import type { Collection } from "@/types/collection";
 import type { ArtistProfile, CoverItem } from "@/types/artist";
@@ -299,9 +308,55 @@ export const useLibraryStore = defineStore("library", () => {
     cacheTracks(tracks.value);
   };
 
-  const getAlbumList = (): Promise<IpcResponse<AlbumSummary[]>> => libraryClient.getAlbums();
+  const getAlbumList = (params?: LibraryFilterParams): Promise<IpcResponse<AlbumSummary[]>> =>
+    params ? libraryClient.getAlbums(params) : libraryClient.getAlbums();
+
+  const getFilteredTracks = (params: LibraryFilterParams): Promise<IpcResponse<Track[]>> =>
+    libraryClient.getTracks(params);
 
   const getArtistList = (): Promise<IpcResponse<ArtistSummary[]>> => libraryClient.getArtists();
+
+  const getComposers = (
+    params?: Pick<LibraryFilterParams, "q" | "period" | "sort" | "order">,
+  ): Promise<IpcResponse<ComposerSummary[]>> =>
+    libraryClient.getComposers
+      ? libraryClient.getComposers(params)
+      : Promise.resolve({ success: false, error: "UNSUPPORTED" });
+
+  const getComposerDetail = (id: string): Promise<IpcResponse<ComposerDetail>> =>
+    libraryClient.getComposerDetail
+      ? libraryClient.getComposerDetail(id)
+      : Promise.resolve({ success: false, error: "UNSUPPORTED" });
+
+  const getWorks = (params?: LibraryFilterParams): Promise<IpcResponse<WorkSummary[]>> =>
+    libraryClient.getWorks
+      ? libraryClient.getWorks(params)
+      : Promise.resolve({ success: false, error: "UNSUPPORTED" });
+
+  const getWorkDetail = (id: string): Promise<IpcResponse<WorkDetail>> =>
+    libraryClient.getWorkDetail
+      ? libraryClient.getWorkDetail(id)
+      : Promise.resolve({ success: false, error: "UNSUPPORTED" });
+
+  const getPerformers = (params?: {
+    role?: ClassicalPersonRole;
+    q?: string;
+    sort?: string;
+    order?: "asc" | "desc";
+  }): Promise<IpcResponse<PerformerSummary[]>> =>
+    libraryClient.getPerformers
+      ? libraryClient.getPerformers(params)
+      : Promise.resolve({ success: false, error: "UNSUPPORTED" });
+
+  const getPerformerDetail = (id: string): Promise<IpcResponse<PerformerDetail>> =>
+    libraryClient.getPerformerDetail
+      ? libraryClient.getPerformerDetail(id)
+      : Promise.resolve({ success: false, error: "UNSUPPORTED" });
+
+  const getFacets = (params?: LibraryFilterParams): Promise<IpcResponse<LibraryFacets>> =>
+    libraryClient.getFacets
+      ? libraryClient.getFacets(params)
+      : Promise.resolve({ success: false, error: "UNSUPPORTED" });
 
   const getAlbumClassical = (
     albumId: string,
@@ -425,6 +480,14 @@ export const useLibraryStore = defineStore("library", () => {
     loadArtistAvatars,
     getArtistList,
     getAlbumList,
+    getFilteredTracks,
+    getComposers,
+    getComposerDetail,
+    getWorks,
+    getWorkDetail,
+    getPerformers,
+    getPerformerDetail,
+    getFacets,
     getAlbumClassical,
     getMetadataStatus,
     quickSearch,

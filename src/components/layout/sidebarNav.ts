@@ -3,6 +3,9 @@ import IconLucideHome from "~icons/lucide/home";
 import IconLucideMusic from "~icons/lucide/music";
 import IconLucideUser from "~icons/lucide/user";
 import IconLucideDisc3 from "~icons/lucide/disc-3";
+import IconLucideFeather from "~icons/lucide/feather";
+import IconLucideLayers from "~icons/lucide/layers";
+import IconLucideUsers from "~icons/lucide/users";
 import IconLucideFolder from "~icons/lucide/folder";
 import IconLucideChartPie from "~icons/lucide/chart-pie";
 import IconLucideLibrary from "~icons/lucide/library";
@@ -24,6 +27,9 @@ const SIDEBAR_NAV_ENTRIES: SidebarNavEntry[] = [
   { key: "/", labelKey: "nav.home", icon: IconLucideHome, hideable: false },
   { key: "/platforms", labelKey: "nav.platforms", icon: IconLucideGlobe, hideable: true },
   { key: "/albums/local", labelKey: "album.label", icon: IconLucideDisc3, hideable: true },
+  { key: "/composers", labelKey: "classical.nav.composers", icon: IconLucideFeather, hideable: true },
+  { key: "/works", labelKey: "classical.nav.works", icon: IconLucideLayers, hideable: true },
+  { key: "/performers", labelKey: "classical.nav.performers", icon: IconLucideUsers, hideable: true },
   { key: "/artists/local", labelKey: "artist.label", icon: IconLucideUser, hideable: true },
   { key: "/songs", labelKey: "nav.songs", icon: IconLucideMusic, hideable: true },
   { key: "/folders", labelKey: "folder.label", icon: IconLucideFolder, hideable: true },

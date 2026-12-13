@@ -18,6 +18,7 @@ import type {
 } from "@shared/types/plugin";
 import type {
   LoadOptions,
+  PlaybackAutoCloseWaitMode,
   PlaybackContext,
   PlaybackQueueItem,
   RepeatMode,
@@ -86,14 +87,18 @@ import {
   getSelectedOutputDevice,
   insertQueue,
   moveQueue,
+  moveQueueGroup,
   migrateLegacyQueue,
   next,
+  nextWork,
   pause,
   play,
   playTrack,
   playWork,
   prev,
+  prevWork,
   type PlayWorkAction,
+  removeQueueGroup,
   removeQueueIndex,
   removeServerTracks,
   replaceQueue,
@@ -911,7 +916,10 @@ export const buildHeadlessRoutes = (): Hono => {
       !Array.isArray(body?.items) ||
       !Number.isInteger(index) ||
       (body?.originalItems !== null && !Array.isArray(body?.originalItems)) ||
-      (body?.repeat !== "off" && body?.repeat !== "list" && body?.repeat !== "one") ||
+      (body?.repeat !== "off" &&
+        body?.repeat !== "list" &&
+        body?.repeat !== "one" &&
+        body?.repeat !== "work") ||
       (body?.shuffle !== "off" && body?.shuffle !== "on")
     ) {
       return c.json({ error: "valid legacy queue snapshot required" }, 400);
@@ -1022,6 +1030,19 @@ export const buildHeadlessRoutes = (): Hono => {
     }
     return c.json(moveQueue(fromIndex, toIndex));
   });
+  api.post("/session/queue/move-group", async (c) => {
+    const body = (await c.req.json().catch(() => null)) as {
+      groupId?: unknown;
+      toIndex?: unknown;
+    } | null;
+    const toIndex = Number(body?.toIndex);
+    if (typeof body?.groupId !== "string" || !body.groupId.trim() || !Number.isInteger(toIndex)) {
+      return c.json({ error: "groupId and integer toIndex required" }, 400);
+    }
+    const updated = moveQueueGroup(body.groupId, toIndex);
+    if (!updated) return c.json({ error: "queue_group_not_found" }, 404);
+    return c.json(updated);
+  });
   api.patch("/session/queue/:index", async (c) => {
     const index = Number(c.req.param("index"));
     const body = (await c.req.json().catch(() => null)) as { item?: PlaybackQueueItem } | null;
@@ -1053,6 +1074,14 @@ export const buildHeadlessRoutes = (): Hono => {
       return commandError(c, error);
     }
   });
+  api.delete("/session/queue/group/:groupId", async (c) => {
+    const groupId = c.req.param("groupId")?.trim() ?? "";
+    if (!groupId) return c.json({ error: "groupId required" }, 400);
+    const loadCurrent = c.req.query("loadCurrent") !== "0";
+    const updated = await removeQueueGroup(groupId, loadCurrent);
+    if (!updated) return c.json({ error: "queue_group_not_found" }, 404);
+    return c.json(updated);
+  });
   api.delete("/session/queue/:index", async (c) => {
     const index = Number(c.req.param("index"));
     if (!Number.isInteger(index)) return c.json({ error: "valid queue index required" }, 400);
@@ -1078,10 +1107,26 @@ export const buildHeadlessRoutes = (): Hono => {
     await prev(body?.loadCurrent !== false);
     return c.json(getPlaybackSession());
   });
+  api.post("/session/next-work", async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { loadCurrent?: boolean } | null;
+    await nextWork(body?.loadCurrent !== false);
+    return c.json(getPlaybackSession());
+  });
+  api.post("/session/prev-work", async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { loadCurrent?: boolean } | null;
+    await prevWork(body?.loadCurrent !== false);
+    return c.json(getPlaybackSession());
+  });
   api.post("/session/repeat", async (c) => {
     const body = (await c.req.json().catch(() => null)) as { mode?: RepeatMode } | null;
-    if (body?.mode !== "off" && body?.mode !== "list" && body?.mode !== "one")
-      return c.json({ error: "mode must be off, list or one" }, 400);
+    if (
+      body?.mode !== "off" &&
+      body?.mode !== "list" &&
+      body?.mode !== "one" &&
+      body?.mode !== "work"
+    ) {
+      return c.json({ error: "mode must be off, list, one or work" }, 400);
+    }
     return c.json(setRepeat(body.mode));
   });
   api.post("/session/shuffle", async (c) => {
@@ -1113,10 +1158,19 @@ export const buildHeadlessRoutes = (): Hono => {
     const body = (await c.req.json().catch(() => null)) as {
       durationMin?: number;
       waitSongEnd?: boolean;
+      waitMode?: PlaybackAutoCloseWaitMode;
     } | null;
     const durationMin = Number(body?.durationMin);
     if (!Number.isFinite(durationMin)) return c.json({ error: "durationMin required" }, 400);
-    return c.json(setAutoClose(durationMin, body?.waitSongEnd === true));
+    if (
+      body?.waitMode !== undefined &&
+      body.waitMode !== "none" &&
+      body.waitMode !== "track" &&
+      body.waitMode !== "work"
+    ) {
+      return c.json({ error: "waitMode must be none, track or work" }, 400);
+    }
+    return c.json(setAutoClose(durationMin, body?.waitSongEnd === true, body?.waitMode));
   });
   api.delete("/session/auto-close", (c) => c.json(cancelAutoClose()));
 

@@ -54,7 +54,10 @@ test("Core is the only playable-input and Direct preload owner", () => {
 test("Personal FM natural lifecycle ignores stale repeat-one and keeps provider pool aligned", () => {
   const ended = sessionSource.split("const advanceAfterNaturalEnd = (): void => {")[1];
   assert.ok(ended);
-  assert.match(ended.split("};")[0], /mode !== "personalFm" && repeat === "one"/);
+  assert.match(
+    ended.split("};")[0],
+    /mode !== "personalFm" \? resolveNaturalEndTargetIndex\(queue, index, repeat\) : null/,
+  );
 
   const direct = sessionSource.split("export const onNativeDirectTrackBoundary = (")[1];
   assert.ok(direct);

@@ -87,6 +87,36 @@ const router = createRouter({
           component: () => import("@/pages/LocalList.vue"),
         },
         {
+          path: "composers",
+          name: "composers",
+          component: () => import("@/pages/Composers.vue"),
+        },
+        {
+          path: "composer/:id",
+          name: "composer-detail",
+          component: () => import("@/pages/ComposerDetail.vue"),
+        },
+        {
+          path: "works",
+          name: "works",
+          component: () => import("@/pages/Works.vue"),
+        },
+        {
+          path: "work/:id",
+          name: "work-detail",
+          component: () => import("@/pages/WorkDetail.vue"),
+        },
+        {
+          path: "performers",
+          name: "performers",
+          component: () => import("@/pages/Performers.vue"),
+        },
+        {
+          path: "performer/:id",
+          name: "performer-detail",
+          component: () => import("@/pages/PerformerDetail.vue"),
+        },
+        {
           path: "folders",
           name: "folders",
           component: () => import("@/pages/Folders.vue"),

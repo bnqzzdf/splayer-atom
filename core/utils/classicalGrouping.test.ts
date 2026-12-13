@@ -3,6 +3,7 @@ import test from "node:test";
 import type { Track } from "@shared/types/player";
 import {
   canonicalizeComposer,
+  classifyEnsembleHeuristic,
   computeWorkId,
   extractCatalogToken,
   foldDiacritics,
@@ -10,6 +11,8 @@ import {
   isClassicalGenre,
   isKnownClassicalComposer,
   normalizeCatalogToken,
+  parseCatalogParts,
+  parsePerformerRoleText,
 } from "./classicalGrouping";
 
 const makeTrack = (overrides: Partial<Track> & { id: string; title: string }): Track => ({
@@ -159,4 +162,32 @@ test("groupAlbumWorks does not false-positive on pop albums", () => {
   const { works, hasClassicalGrouping } = groupAlbumWorks(popTracks);
   assert.equal(hasClassicalGrouping, false);
   assert.deepEqual(works, []);
+});
+
+test("catalog parsing preserves sub-numbers and separates performer roles cleanly", () => {
+  const op59No1 = parseCatalogParts("String Quartet, Op. 59 No. 1");
+  const op59No2 = parseCatalogParts("String Quartet, Op. 59 Nr. 2");
+  assert.equal(op59No1?.display, "Op. 59 No. 1");
+  assert.equal(op59No2?.display, "Op. 59 No. 2");
+  assert.ok(op59No1!.catalogSortKey < op59No2!.catalogSortKey);
+  assert.notEqual(
+    computeWorkId("Beethoven", "String Quartet", "Op. 59 No. 1"),
+    computeWorkId("Beethoven", "String Quartet", "Op. 59 No. 2"),
+  );
+  assert.equal(
+    computeWorkId("贝多芬", "Sinfonie Nr. 9, Op. 125"),
+    computeWorkId("Ludwig van Beethoven", "Symphony No. 9 in D minor, Op. 125"),
+  );
+
+  assert.equal(classifyEnsembleHeuristic("Berliner Philharmoniker"), "orchestra");
+  assert.equal(classifyEnsembleHeuristic("Emerson String Quartet"), "ensemble");
+  assert.deepEqual(parsePerformerRoleText("Martha Argerich (piano)"), {
+    name: "Martha Argerich",
+    instrument: "piano",
+    explicitRole: "soloist",
+  });
+  assert.deepEqual(parsePerformerRoleText("Claudio Abbado (conductor)"), {
+    name: "Claudio Abbado",
+    explicitRole: "conductor",
+  });
 });

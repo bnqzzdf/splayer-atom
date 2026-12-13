@@ -26,6 +26,7 @@ const parseQueue = (value: string | null): PlaybackQueueItem[] | null => {
 const parseRepeat = (value: string): RepeatMode => {
   if (value === "one") return "one";
   if (value === "list") return "list";
+  if (value === "work") return "work";
   return "off";
 };
 const parseShuffle = (value: string): ShuffleMode => (value === "on" ? "on" : "off");

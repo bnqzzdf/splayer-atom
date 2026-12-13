@@ -1,22 +1,52 @@
 import { mount } from "@vue/test-utils";
-import { createPinia } from "pinia";
+import { createPinia, setActivePinia } from "pinia";
 import { createI18n } from "vue-i18n";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Track } from "@shared/types/player";
+import type { PlaybackQueueItem, Track } from "@shared/types/player";
 import type { NowPlayingWorkContext } from "@shared/types/nowPlaying";
 import messages from "@/i18n/locales/zh-CN.json";
 import { useMediaStore } from "@/stores/media";
 import { useStatusStore } from "@/stores/status";
+import { queueEntries } from "@/stores/queue";
+import {
+  buildQueueDisplayRows,
+  computeBlockMoveTargetIndex,
+} from "@/composables/useQueuePanel";
 import SignalPathPopover from "./SignalPathPopover.vue";
 import ClassicalContextPanel from "./FullPlayer/ClassicalContextPanel.vue";
+import PlayerControls from "./PlayerControls.vue";
+import QueuePopover from "@/components/list/QueuePopover.vue";
+import AutoCloseDialog from "@/components/modals/AutoCloseDialog.vue";
 import SMarquee from "@/components/ui/SMarquee.vue";
 
-const playAtIndexMock = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
+const playerMocks = vi.hoisted(() => ({
+  playAtIndex: vi.fn().mockResolvedValue(undefined),
+  prevWork: vi.fn().mockResolvedValue(undefined),
+  nextWork: vi.fn().mockResolvedValue(undefined),
+  prevTrack: vi.fn().mockResolvedValue(undefined),
+  nextTrack: vi.fn().mockResolvedValue(undefined),
+  togglePlay: vi.fn(),
+  cycleRepeatMode: vi.fn(),
+  toggleShuffleMode: vi.fn(),
+  moveQueueItem: vi.fn().mockResolvedValue(undefined),
+  moveQueueGroup: vi.fn().mockResolvedValue(undefined),
+  removeQueueGroup: vi.fn().mockResolvedValue(undefined),
+  removeFromQueue: vi.fn().mockResolvedValue(undefined),
+  stop: vi.fn().mockResolvedValue(undefined),
+}));
+
+const autoCloseMocks = vi.hoisted(() => ({
+  start: vi.fn(),
+  cancel: vi.fn(),
+  resolveWaitMode: vi.fn((snapshot?: { waitMode?: string; waitSongEnd?: boolean }) =>
+    snapshot?.waitMode ?? (snapshot?.waitSongEnd ? "track" : "none"),
+  ),
+}));
 
 vi.mock("@/services/lyric/loader", () => ({ watchLyricPreference: vi.fn() }));
-vi.mock("@/core/player", () => ({
-  playAtIndex: playAtIndexMock,
-}));
+vi.mock("@/stores/theme", () => ({ useThemeStore: () => ({ coverColor: null }) }));
+vi.mock("@/core/player", () => ({ ...playerMocks, __v_isRef: false }));
+vi.mock("@/services/autoClose", () => autoCloseMocks);
 
 const createTestI18n = () =>
   createI18n({ legacy: false, locale: "zh-CN", messages: { "zh-CN": messages } });
@@ -127,7 +157,10 @@ const sampleWorkContext: NowPlayingWorkContext = {
 };
 
 afterEach(() => {
-  playAtIndexMock.mockClear();
+  Object.values(playerMocks).forEach((fn) => fn.mockClear());
+  autoCloseMocks.start.mockClear();
+  autoCloseMocks.cancel.mockClear();
+  queueEntries.value = [];
   vi.unstubAllGlobals();
 });
 
@@ -242,7 +275,7 @@ describe("ClassicalContextPanel", () => {
     expect(wrapper.text()).toContain("II. Molto vivace");
     const movementButtons = wrapper.findAll("ul button");
     await movementButtons[1]!.trigger("click");
-    expect(playAtIndexMock).toHaveBeenCalledWith(1);
+    expect(playerMocks.playAtIndex).toHaveBeenCalledWith(1);
 
     const tabButtons = wrapper.findAll("button");
     const creditsTab = tabButtons.find((btn) => btn.text().includes("演职员与录音"));
@@ -338,5 +371,194 @@ describe("Classical Core clients", () => {
     expect(fetchMock.mock.calls[2]?.[0]).toBe(
       "http://localhost:14558/api/now-playing/work-context",
     );
+  });
+
+  it("calls Phase 2 session endpoints for nextWork, prevWork, moveQueueGroup, removeQueueGroup, and autoClose waitMode", async () => {
+    vi.resetModules();
+    const okJson = (body: unknown) =>
+      new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(okJson({ protocol: { version: 1 } }))
+      .mockResolvedValueOnce(okJson({ queue: [], index: 0 }))
+      .mockResolvedValueOnce(okJson({ queue: [], index: 0 }))
+      .mockResolvedValueOnce(okJson({ queue: [], index: 0 }))
+      .mockResolvedValueOnce(okJson({ queue: [], index: 0 }))
+      .mockResolvedValueOnce(okJson({ queue: [], index: 0 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { sessionClient } = await import("@/core/sessionClient");
+    await sessionClient.nextWork();
+    await sessionClient.prevWork();
+    await sessionClient.moveQueueGroup("work:g1", 3);
+    await sessionClient.removeQueueGroup("work:g1");
+    await sessionClient.setSessionAutoClose(30, true, "work");
+
+    expect(fetchMock.mock.calls[1]?.[0]).toBe("http://localhost:14558/api/session/next-work");
+    expect(fetchMock.mock.calls[2]?.[0]).toBe("http://localhost:14558/api/session/prev-work");
+    expect(fetchMock.mock.calls[3]?.[0]).toBe(
+      "http://localhost:14558/api/session/queue/move-group",
+    );
+    expect(fetchMock.mock.calls[3]?.[1]).toMatchObject({
+      method: "POST",
+      body: JSON.stringify({ groupId: "work:g1", toIndex: 3 }),
+    });
+    expect(fetchMock.mock.calls[4]?.[0]).toBe(
+      "http://localhost:14558/api/session/queue/group/work%3Ag1",
+    );
+    expect(fetchMock.mock.calls[4]?.[1]).toMatchObject({ method: "DELETE" });
+    expect(fetchMock.mock.calls[5]?.[0]).toBe("http://localhost:14558/api/session/auto-close");
+    expect(fetchMock.mock.calls[5]?.[1]).toMatchObject({
+      method: "POST",
+      body: JSON.stringify({ durationMin: 30, waitSongEnd: true, waitMode: "work" }),
+    });
+  });
+});
+
+describe("Phase 2 Work-grouped Queue, Work Navigation & Sleep Timer", () => {
+  const mvt2: Track = {
+    ...classicalTrack,
+    id: "local:sym9-mvt2",
+    title: "II. Molto vivace",
+    movementTitle: "II. Molto vivace",
+    movementNumber: 2,
+    duration: 600_000,
+  };
+  const standalone: Track = {
+    id: "local:encore",
+    source: "local",
+    title: "Clair de Lune",
+    artists: [{ name: "Claude Debussy" }],
+    duration: 300_000,
+  };
+
+  it("partitions work blocks, computes move target indices, and renders work-grouped QueuePopover actions", async () => {
+    const entries: PlaybackQueueItem[] = [
+      { track: classicalTrack, groupId: "grp-sym9", groupTitle: classicalTrack.workTitle },
+      { track: mvt2, groupId: "grp-sym9", groupTitle: classicalTrack.workTitle },
+      { track: standalone },
+    ];
+    const { blocks, rows, hasWorkGroups } = buildQueueDisplayRows(entries, 0, 100_000);
+    expect(hasWorkGroups).toBe(true);
+    expect(blocks).toHaveLength(2);
+    expect(rows.map((r) => r.kind)).toEqual(["work-header", "track", "track", "track"]);
+    expect(computeBlockMoveTargetIndex(blocks[0]!, blocks[1]!)).toBe(3);
+    expect(computeBlockMoveTargetIndex(blocks[1]!, blocks[0]!)).toBe(0);
+    expect(
+      computeBlockMoveTargetIndex(
+        { startIndex: 0, endIndex: 0, isWorkGroup: false },
+        { startIndex: 1, endIndex: 2 },
+      ),
+    ).toBe(2);
+
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const status = useStatusStore(pinia);
+    status.playIndex = 0;
+    queueEntries.value = entries;
+
+    const wrapper = mount(QueuePopover, {
+      global: {
+        plugins: [pinia, createTestI18n()],
+        stubs: {
+          SVirtualList: {
+            props: ["items"],
+            template: "<div><slot v-for='item in items' :item='item' /></div>",
+          },
+          SButton: {
+            props: ["title"],
+            template: "<button :title='title' @click='$emit(\"click\", $event)'><slot /><slot name='icon' /></button>",
+          },
+          SImg: true,
+          SDialog: true,
+        },
+      },
+    });
+
+    expect(wrapper.text()).toContain("Symphony No. 9 in D minor, Op. 125");
+    expect(wrapper.text()).toContain("II. Molto vivace");
+    expect(wrapper.text()).toContain("Clair de Lune");
+
+    const moveDownBtn = wrapper.find('button[title="下移"]');
+    await moveDownBtn.trigger("click");
+    expect(playerMocks.moveQueueGroup).toHaveBeenCalledWith("grp-sym9", 3);
+
+    const removeWorkBtn = wrapper.find('button[title="移出整部作品"]');
+    await removeWorkBtn.trigger("click");
+    expect(playerMocks.removeQueueGroup).toHaveBeenCalledWith("grp-sym9");
+
+    wrapper.unmount();
+  });
+
+  it("shows prevWork/nextWork controls and Repeat Work badge in PlayerControls", async () => {
+    const pinia = createPinia();
+    const media = useMediaStore(pinia);
+    const status = useStatusStore(pinia);
+    media.track = classicalTrack;
+    status.repeatMode = "work";
+
+    const wrapper = mount(PlayerControls, {
+      global: {
+        plugins: [pinia, createTestI18n()],
+        stubs: {
+          SButton: {
+            props: ["title", "ariaLabel"],
+            template: "<button :title='title' :aria-label='ariaLabel'><slot name='icon' /></button>",
+          },
+          SIconSwap: true,
+        },
+      },
+    });
+
+    const prevWorkBtn = wrapper.find('button[title="上一部作品"]');
+    const nextWorkBtn = wrapper.find('button[title="下一部作品"]');
+    const repeatBtn = wrapper.find('button[title="单部作品循环"]');
+    expect(prevWorkBtn.exists()).toBe(true);
+    expect(nextWorkBtn.exists()).toBe(true);
+    expect(repeatBtn.exists()).toBe(true);
+    expect(repeatBtn.text()).toContain("W");
+
+    await prevWorkBtn.trigger("click");
+    await nextWorkBtn.trigger("click");
+    expect(playerMocks.prevWork).toHaveBeenCalledTimes(1);
+    expect(playerMocks.nextWork).toHaveBeenCalledTimes(1);
+    wrapper.unmount();
+  });
+
+  it("lets user pick 'finish current work' sleep timer waitMode in AutoCloseDialog", async () => {
+    const pinia = createPinia();
+    const status = useStatusStore(pinia);
+    status.autoClose.enable = false;
+    status.autoClose.duration = 45;
+
+    const wrapper = mount(AutoCloseDialog, {
+      props: { open: true },
+      global: {
+        plugins: [pinia, createTestI18n()],
+        stubs: {
+          SDialog: {
+            template: "<div><slot /><slot name='footer' :close='() => {}' /></div>",
+          },
+          SButton: {
+            template: "<button @click='$emit(\"click\")'><slot /></button>",
+          },
+          SSlider: true,
+        },
+      },
+    });
+
+    const workOption = wrapper
+      .findAll("button")
+      .find((btn) => btn.text().includes("播完当前作品后停止"));
+    expect(workOption).toBeDefined();
+    await workOption!.trigger("click");
+
+    const startBtn = wrapper.findAll("button").find((btn) => btn.text().trim() === "启用");
+    await startBtn!.trigger("click");
+    expect(autoCloseMocks.start).toHaveBeenCalledWith(45, "work");
+    wrapper.unmount();
   });
 });

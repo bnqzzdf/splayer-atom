@@ -1,11 +1,13 @@
 <script setup lang="ts">
 defineOptions({ name: "Songs" });
 
-import type { PlaybackContext } from "@shared/types/player";
+import type { LibraryFilterParams } from "@shared/types/library";
+import type { PlaybackContext, Track } from "@shared/types/player";
 import { useLibraryStore } from "@/stores/library";
 import { useLibraryTracks } from "@/composables/useLibraryTracks";
 import { useSettingsDialog } from "@/settings/useSettingsDialog";
 import SongList from "@/components/list/SongList.vue";
+import LibraryFilterBar from "@/components/library/LibraryFilterBar.vue";
 import MetadataRefreshBanner from "@/components/library/MetadataRefreshBanner.vue";
 import { formatFileSize } from "@/utils/format";
 import * as player from "@/core/player";
@@ -22,16 +24,51 @@ const playbackContext = computed<PlaybackContext>(() => ({
 }));
 
 const searchQuery = ref("");
+const filters = ref<LibraryFilterParams>({});
+const filteredTracks = shallowRef<Track[]>([]);
+const filterLoading = ref(false);
+let filterSeq = 0;
 const songListRef = shallowRef<InstanceType<typeof SongList> | null>(null);
 
+const hasActiveFilters = computed(() =>
+  Object.values(filters.value).some((value) => typeof value === "string" && value.trim().length > 0),
+);
+
+const displayedTracks = computed<Track[]>(() =>
+  hasActiveFilters.value ? filteredTracks.value : tracks.value,
+);
+
+const loadFiltered = async (): Promise<void> => {
+  if (!hasActiveFilters.value) {
+    filterSeq++;
+    filteredTracks.value = [];
+    filterLoading.value = false;
+    return;
+  }
+  const seq = ++filterSeq;
+  filterLoading.value = true;
+  const result = await libraryStore.getFilteredTracks(filters.value);
+  if (seq !== filterSeq) return;
+  filterLoading.value = false;
+  filteredTracks.value = result.success && result.data ? result.data : [];
+};
+
+watch(filters, () => void loadFiltered(), { deep: true });
+watch(
+  () => libraryStore.revision,
+  () => {
+    if (hasActiveFilters.value) void loadFiltered();
+  },
+);
+
 const totalSize = computed(() => {
-  const bytes = tracks.value.reduce((sum, track) => sum + (track.fileSize ?? 0), 0);
+  const bytes = displayedTracks.value.reduce((sum, track) => sum + (track.fileSize ?? 0), 0);
   return bytes > 0 ? formatFileSize(bytes) : "";
 });
 
 const handlePlayAll = (): void => {
-  if (tracks.value.length === 0) return;
-  player.playFrom(tracks.value, 0, playbackContext.value);
+  if (displayedTracks.value.length === 0) return;
+  player.playFrom(displayedTracks.value, 0, playbackContext.value);
 };
 
 useLibraryTracks();
@@ -44,12 +81,12 @@ useLibraryTracks();
         <div class="flex items-baseline gap-4">
           <h1 class="text-3xl font-bold text-on-surface text-balance">{{ t("nav.songs") }}</h1>
           <div
-            v-if="tracks.length > 0"
+            v-if="displayedTracks.length > 0"
             class="flex items-center gap-3 text-sm text-on-surface-variant/50"
           >
             <span class="flex items-center gap-1">
               <IconLucideMusic class="size-3.5" />
-              {{ t("common.totalSongs", { count: tracks.length }) }}
+              {{ t("common.totalSongs", { count: displayedTracks.length }) }}
             </span>
             <span v-if="totalSize" class="flex items-center gap-1">
               <IconLucideHardDrive class="size-3.5" />
@@ -64,7 +101,7 @@ useLibraryTracks();
             type="primary"
             variant="secondary"
             round
-            :disabled="tracks.length === 0"
+            :disabled="displayedTracks.length === 0"
             @click="handlePlayAll"
           >
             <template #icon><IconLucidePlay /></template>
@@ -73,7 +110,7 @@ useLibraryTracks();
           <SButton
             variant="secondary"
             round
-            :disabled="tracks.length === 0"
+            :disabled="displayedTracks.length === 0"
             @click="songListRef?.enterBatch()"
           >
             <template #icon><IconLucideListChecks /></template>
@@ -95,6 +132,7 @@ useLibraryTracks();
       </div>
     </div>
     <MetadataRefreshBanner />
+    <LibraryFilterBar v-model="filters" />
     <div
       v-if="tracksLoadState === 'error'"
       role="alert"
@@ -105,10 +143,10 @@ useLibraryTracks();
       <span>{{ t(tracks.length > 0 ? "library.refreshFailed" : "library.loadFailed") }}</span>
       <SButton variant="secondary" @click="libraryStore.load">{{ t("common.retry") }}</SButton>
     </div>
-    <div v-if="tracks.length > 0" class="flex-1 min-h-0">
+    <div v-if="displayedTracks.length > 0" class="flex-1 min-h-0">
       <SongList
         ref="songListRef"
-        :items="tracks"
+        :items="displayedTracks"
         :search-query="searchQuery"
         :playback-context="playbackContext"
         enable-sort
@@ -117,12 +155,18 @@ useLibraryTracks();
       />
     </div>
     <div
-      v-else-if="tracksLoadState === 'idle' || tracksLoadState === 'loading'"
+      v-else-if="tracksLoadState === 'idle' || tracksLoadState === 'loading' || filterLoading"
       role="status"
       class="flex-1 flex items-center justify-center gap-2 text-sm text-on-surface-variant/50"
     >
       <SLoading class="size-5" />
       {{ t("common.loading") }}
+    </div>
+    <div v-else-if="hasActiveFilters" class="flex-1 flex items-center justify-center">
+      <div class="text-center text-on-surface-variant/50">
+        <IconLucideSearch class="size-10 mx-auto mb-3 opacity-30" />
+        <div class="text-sm">{{ t("songList.noResults") }}</div>
+      </div>
     </div>
     <div v-else-if="tracksLoadState === 'success'" class="flex-1 flex items-center justify-center">
       <div class="text-center text-on-surface-variant/50">

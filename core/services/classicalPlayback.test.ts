@@ -3,14 +3,28 @@ import { describe, it, beforeEach } from "node:test";
 import type { PlaybackQueueItem, Track, TrackDetail } from "@shared/types/player";
 import type { AlbumMaterialItem, TrackClassicalMeta } from "@shared/types/library";
 import { buildHeadlessRoutes } from "../atom/headless/routes";
+import { wsHandlers } from "../server/ws";
 import * as nowPlaying from "./nowPlaying";
 import {
+  cancelAutoClose,
   clearQueue,
   getPlaybackSession,
+  moveQueueGroup,
+  next,
+  nextWork,
   partitionQueueWorkBlocks,
   playWork,
+  prevWork,
+  queueItemWorkBlockKey,
+  removeQueueGroup,
   replaceQueue,
+  resolveNaturalEndTargetIndex,
+  resolvePreloadTargetIndex,
+  setAutoClose,
+  setRepeat,
   setShuffle,
+  shouldAutoCloseStopAtTrackEnd,
+  shouldBlockPreloadForAutoClose,
   shuffleQueuePreservingWorks,
 } from "./playbackSession";
 import { buildPlayerSignalPath, projectNativeOutputStatus } from "./playerOutputStatus";
@@ -450,5 +464,300 @@ describe("Now Playing work context & HTTP routes", () => {
     assert.equal(ctx.movementIndex, 2);
     assert.equal(ctx.movementTotal, 3);
     assert.equal(ctx.movements.length, 3);
+  });
+});
+
+describe("Phase 2: Repeat work mode and gapless preload", () => {
+  beforeEach(async () => {
+    setShuffle("off");
+    setRepeat("off");
+    cancelAutoClose();
+    await clearQueue(false);
+    nowPlaying.clear();
+  });
+
+  it("loops active work block on natural end and preloads block start from final movement", () => {
+    const sym5 = makeSymphony("s5", "beethoven::op67", "Symphony No. 5, Op. 67", "alb1", 1, 4);
+    const sym7 = makeSymphony("s7", "beethoven::op92", "Symphony No. 7, Op. 92", "alb1", 1, 3);
+    const items: PlaybackQueueItem[] = [...sym5, ...sym7].map((track) => ({ track }));
+
+    assert.equal(resolveNaturalEndTargetIndex(items, 0, "work"), 1);
+    assert.equal(resolveNaturalEndTargetIndex(items, 3, "work"), 0);
+    assert.equal(resolveNaturalEndTargetIndex(items, 6, "work"), 4);
+
+    assert.equal(resolvePreloadTargetIndex(items, 0, "work", "off"), 1);
+    assert.equal(resolvePreloadTargetIndex(items, 3, "work", "off"), 0);
+    assert.equal(resolvePreloadTargetIndex(items, 3, "work", "on"), 0);
+    assert.equal(resolvePreloadTargetIndex(items, 6, "work", "off"), 4);
+  });
+
+  it("handles standalone single-track blocks under repeat work mode", () => {
+    const single = makeTrack({ id: "solo-1", title: "Nocturne" });
+    const items: PlaybackQueueItem[] = [{ track: single }];
+
+    assert.equal(resolveNaturalEndTargetIndex(items, 0, "work"), 0);
+    assert.equal(resolvePreloadTargetIndex(items, 0, "work", "off", undefined, false), null);
+    assert.equal(resolvePreloadTargetIndex(items, 0, "work", "off", undefined, true), 0);
+  });
+
+  it("advances past block end on manual next() even when repeat is work", async () => {
+    const sym5 = makeSymphony("s5", "beethoven::op67", "Symphony No. 5, Op. 67", "alb1", 1, 2);
+    const sym7 = makeSymphony("s7", "beethoven::op92", "Symphony No. 7, Op. 92", "alb1", 1, 2);
+    await replaceQueue([...sym5, ...sym7].map((track) => ({ track })), 1, false, false);
+    setRepeat("work");
+
+    const advanced = await next(false);
+    assert.equal(advanced, true);
+    assert.equal(getPlaybackSession().index, 2);
+  });
+
+  it("accepts repeat mode work via POST /session/repeat", async () => {
+    const app = buildHeadlessRoutes();
+    const okRes = await app.request("/session/repeat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode: "work" }),
+    });
+    assert.equal(okRes.status, 200);
+    const session = (await okRes.json()) as { repeat: string };
+    assert.equal(session.repeat, "work");
+
+    const badRes = await app.request("/session/repeat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode: "invalid" }),
+    });
+    assert.equal(badRes.status, 400);
+  });
+});
+
+describe("Phase 2: nextWork / prevWork commands, HTTP routes, and WS ops", () => {
+  beforeEach(async () => {
+    setShuffle("off");
+    setRepeat("off");
+    cancelAutoClose();
+    await clearQueue(false);
+    nowPlaying.clear();
+  });
+
+  it("skips cleanly between contiguous work blocks and respects repeat modes", async () => {
+    const sym5 = makeSymphony("s5", "beethoven::op67", "Symphony No. 5", "alb1", 1, 3);
+    const sym7 = makeSymphony("s7", "beethoven::op92", "Symphony No. 7", "alb1", 1, 2);
+    const encore = makeTrack({ id: "encore-1", title: "Bagatelle" });
+    await replaceQueue([...sym5, ...sym7, encore].map((track) => ({ track })), 1, false, false);
+
+    assert.equal(await nextWork(false), true);
+    assert.equal(getPlaybackSession().index, 3);
+
+    assert.equal(await nextWork(false), true);
+    assert.equal(getPlaybackSession().index, 5);
+
+    assert.equal(await nextWork(false), false);
+    assert.equal(getPlaybackSession().index, 5);
+
+    setRepeat("list");
+    assert.equal(await nextWork(false), true);
+    assert.equal(getPlaybackSession().index, 0);
+
+    setRepeat("work");
+    await replaceQueue([...sym5, ...sym7].map((track) => ({ track })), 4, false, false);
+    assert.equal(await nextWork(false), true);
+    assert.equal(getPlaybackSession().index, 3);
+  });
+
+  it("prevWork restarts current work mid-work, then jumps to previous work start or wraps on list repeat", async () => {
+    const sym5 = makeSymphony("s5", "beethoven::op67", "Symphony No. 5", "alb1", 1, 3);
+    const sym7 = makeSymphony("s7", "beethoven::op92", "Symphony No. 7", "alb1", 1, 2);
+    await replaceQueue([...sym5, ...sym7].map((track) => ({ track })), 4, false, false);
+
+    assert.equal(await prevWork(false), true);
+    assert.equal(getPlaybackSession().index, 3);
+
+    assert.equal(await prevWork(false), true);
+    assert.equal(getPlaybackSession().index, 0);
+
+    assert.equal(await prevWork(false), false);
+    assert.equal(getPlaybackSession().index, 0);
+
+    setRepeat("list");
+    assert.equal(await prevWork(false), true);
+    assert.equal(getPlaybackSession().index, 3);
+  });
+
+  it("exposes POST /session/next-work, POST /session/prev-work, and WS nextWork/prevWork ops", async () => {
+    const sym5 = makeSymphony("s5", "beethoven::op67", "Symphony No. 5", "alb1", 1, 2);
+    const sym7 = makeSymphony("s7", "beethoven::op92", "Symphony No. 7", "alb1", 1, 2);
+    await replaceQueue([...sym5, ...sym7].map((track) => ({ track })), 0, false, false);
+
+    const app = buildHeadlessRoutes();
+    const nextRes = await app.request("/session/next-work", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ loadCurrent: false }),
+    });
+    assert.equal(nextRes.status, 200);
+    assert.equal(((await nextRes.json()) as { index: number }).index, 2);
+
+    const prevRes = await app.request("/session/prev-work", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ loadCurrent: false }),
+    });
+    assert.equal(prevRes.status, 200);
+    assert.equal(((await prevRes.json()) as { index: number }).index, 0);
+
+    await clearQueue(false);
+    const sent: string[] = [];
+    const fakeWs = { send: (payload: string) => sent.push(payload) };
+    await wsHandlers.onMessage({ data: JSON.stringify({ op: "nextWork" }) } as MessageEvent, fakeWs as never);
+    await wsHandlers.onMessage({ data: JSON.stringify({ op: "prevWork" }) } as MessageEvent, fakeWs as never);
+    assert.deepEqual(
+      sent.map((msg) => JSON.parse(msg)),
+      [
+        { kind: "ack", op: "nextWork" },
+        { kind: "ack", op: "prevWork" },
+      ],
+    );
+  });
+});
+
+describe("Phase 2: Sleep timer waitMode work", () => {
+  beforeEach(async () => {
+    setShuffle("off");
+    setRepeat("off");
+    cancelAutoClose();
+    await clearQueue(false);
+  });
+
+  it("allows mid-work movement transitions and stops cleanly at final movement", async () => {
+    const sym5 = makeSymphony("s5", "beethoven::op67", "Symphony No. 5", "alb1", 1, 4);
+    const sym7 = makeSymphony("s7", "beethoven::op92", "Symphony No. 7", "alb1", 1, 2);
+    const items: PlaybackQueueItem[] = [...sym5, ...sym7].map((track) => ({ track }));
+
+    const pendingWorkStop = { pendingStopOnEnd: true, waitSongEnd: true, waitMode: "work" as const };
+    assert.equal(shouldAutoCloseStopAtTrackEnd(pendingWorkStop, items, 0), false);
+    assert.equal(shouldAutoCloseStopAtTrackEnd(pendingWorkStop, items, 2), false);
+    assert.equal(shouldAutoCloseStopAtTrackEnd(pendingWorkStop, items, 3), true);
+
+    const armedWorkStop = { enabled: true, waitSongEnd: true, waitMode: "work" as const };
+    assert.equal(shouldBlockPreloadForAutoClose(armedWorkStop, items, 1), false);
+    assert.equal(shouldBlockPreloadForAutoClose(armedWorkStop, items, 3), true);
+
+    const armedTrackStop = { enabled: true, waitSongEnd: true, waitMode: "track" as const };
+    assert.equal(shouldBlockPreloadForAutoClose(armedTrackStop, items, 1), true);
+
+    const legacyTrack = setAutoClose(15, true);
+    assert.equal(legacyTrack.autoClose?.waitMode, "track");
+    assert.equal(legacyTrack.autoClose?.waitSongEnd, true);
+
+    const workMode = setAutoClose(20, false, "work");
+    assert.equal(workMode.autoClose?.waitMode, "work");
+    assert.equal(workMode.autoClose?.waitSongEnd, true);
+
+    const app = buildHeadlessRoutes();
+    const res = await app.request("/session/auto-close", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ durationMin: 10, waitMode: "work" }),
+    });
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as { autoClose?: { waitMode?: string; waitSongEnd?: boolean } };
+    assert.equal(body.autoClose?.waitMode, "work");
+    assert.equal(body.autoClose?.waitSongEnd, true);
+
+    const invalid = await app.request("/session/auto-close", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ durationMin: 10, waitMode: "album" }),
+    });
+    assert.equal(invalid.status, 400);
+    cancelAutoClose();
+  });
+});
+
+describe("Phase 2: Atomic queue group reorder and remove", () => {
+  beforeEach(async () => {
+    setShuffle("off");
+    setRepeat("off");
+    cancelAutoClose();
+    await clearQueue(false);
+  });
+
+  it("moves work blocks up and down without splitting neighbor works and preserves active index", async () => {
+    const sym5 = makeSymphony("s5", "beethoven::op67", "Symphony No. 5", "alb1", 1, 3);
+    const sym7 = makeSymphony("s7", "beethoven::op92", "Symphony No. 7", "alb1", 1, 2);
+    const sym9 = makeSymphony("s9", "beethoven::op125", "Symphony No. 9", "alb1", 1, 3);
+
+    await playWork({ tracks: sym5, workId: "beethoven::op67", startIndex: 1, action: "replace", loadCurrent: false });
+    await playWork({ tracks: sym7, workId: "beethoven::op92", action: "append" });
+    const initial = await playWork({ tracks: sym9, workId: "beethoven::op125", action: "append" });
+
+    const group5 = initial.queue[0].groupId!;
+    const group9 = initial.queue[5].groupId!;
+    assert.equal(initial.index, 1);
+
+    const movedUp = moveQueueGroup(group9, 0);
+    assert.ok(movedUp);
+    assert.deepEqual(
+      movedUp.queue.map((item) => item.track.id),
+      ["s9-m1", "s9-m2", "s9-m3", "s5-m1", "s5-m2", "s5-m3", "s7-m1", "s7-m2"],
+    );
+    assert.equal(movedUp.index, 4);
+    assert.equal(movedUp.queue[movedUp.index].track.id, "s5-m2");
+
+    const movedDown = moveQueueGroup(group5, 7);
+    assert.ok(movedDown);
+    assert.deepEqual(
+      movedDown.queue.map((item) => item.track.id),
+      ["s9-m1", "s9-m2", "s9-m3", "s7-m1", "s7-m2", "s5-m1", "s5-m2", "s5-m3"],
+    );
+    assert.equal(movedDown.index, 6);
+    assert.equal(movedDown.queue[movedDown.index].track.id, "s5-m2");
+  });
+
+  it("supports fallback block key matching for albums queued via replaceQueue and removes groups cleanly", async () => {
+    const sym5 = makeSymphony("s5", "beethoven::op67", "Symphony No. 5", "alb1", 1, 3);
+    const sym7 = makeSymphony("s7", "beethoven::op92", "Symphony No. 7", "alb1", 1, 2);
+    const initial = await replaceQueue([...sym5, ...sym7].map((track) => ({ track })), 4, false, false);
+
+    const sym5Key = queueItemWorkBlockKey(initial.queue[0])!;
+    assert.ok(sym5Key.startsWith("work:"));
+
+    const app = buildHeadlessRoutes();
+    const moveRes = await app.request("/session/queue/move-group", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ groupId: sym5Key, toIndex: 5 }),
+    });
+    assert.equal(moveRes.status, 200);
+    const moved = (await moveRes.json()) as { index: number; queue: PlaybackQueueItem[] };
+    assert.deepEqual(
+      moved.queue.map((item) => item.track.id),
+      ["s7-m1", "s7-m2", "s5-m1", "s5-m2", "s5-m3"],
+    );
+    assert.equal(moved.index, 1);
+
+    const delRes = await app.request(
+      `/session/queue/group/${encodeURIComponent(sym5Key)}?loadCurrent=0`,
+      { method: "DELETE" },
+    );
+    assert.equal(delRes.status, 200);
+    const afterDel = (await delRes.json()) as { index: number; queue: PlaybackQueueItem[] };
+    assert.deepEqual(
+      afterDel.queue.map((item) => item.track.id),
+      ["s7-m1", "s7-m2"],
+    );
+    assert.equal(afterDel.index, 1);
+
+    const missing = await app.request("/session/queue/group/nonexistent?loadCurrent=0", {
+      method: "DELETE",
+    });
+    assert.equal(missing.status, 404);
+
+    const sym7Key = queueItemWorkBlockKey(afterDel.queue[0])!;
+    const emptied = await removeQueueGroup(sym7Key, false);
+    assert.ok(emptied);
+    assert.equal(emptied.queue.length, 0);
+    assert.equal(emptied.index, -1);
   });
 });

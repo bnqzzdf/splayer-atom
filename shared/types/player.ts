@@ -4,7 +4,7 @@ import type { PersonalFmOptions } from "./personalFm";
 
 export type PlayerState = "idle" | "loading" | "playing" | "paused" | "stopped";
 
-export type RepeatMode = "off" | "list" | "one";
+export type RepeatMode = "off" | "list" | "one" | "work";
 
 export type ShuffleMode = "off" | "on";
 
@@ -21,6 +21,7 @@ export type PlaybackOriginType =
   | "work"
   | "recording"
   | "composer"
+  | "performer"
   | "folder";
 
 export interface PlaybackContext {
@@ -143,11 +144,31 @@ export interface LoadOptions {
   context?: PlaybackContext;
 }
 
+export type PlayWorkAction = "replace" | "play-next" | "append";
+
+export interface PlayWorkRequest {
+  tracks: Track[];
+  workId?: string;
+  workTitle?: string;
+  startIndex?: number;
+  action: PlayWorkAction;
+  autoPlay?: boolean;
+  context?: PlaybackContext;
+}
+
+export interface MoveQueueGroupRequest {
+  groupId: string;
+  toIndex: number;
+}
+
+export type PlaybackAutoCloseWaitMode = "none" | "track" | "work";
+
 export interface PlaybackAutoCloseSnapshot {
   enabled: boolean;
   duration: number;
   endTime: number;
   waitSongEnd: boolean;
+  waitMode?: PlaybackAutoCloseWaitMode;
   pendingStopOnEnd: boolean;
 }
 

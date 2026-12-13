@@ -2,6 +2,7 @@
 import type { WSContext } from "hono/ws";
 import { serverLog } from "@main/utils/logger";
 import { playerControl } from "@main/services/playerControl";
+import { nextWork, prevWork } from "@main/services/playbackSession";
 import { addWsClient, removeWsClient, getWsClientCount } from "./broadcast";
 
 interface ClientMessage {
@@ -35,6 +36,12 @@ const dispatchCommand = async (ws: WSContext, msg: ClientMessage): Promise<void>
         return ack(ws, msg.op);
       case "prev":
         playerControl.prev();
+        return ack(ws, msg.op);
+      case "nextWork":
+        await nextWork();
+        return ack(ws, msg.op);
+      case "prevWork":
+        await prevWork();
         return ack(ws, msg.op);
       case "seek": {
         const positionMs = Number(msg.positionMs);

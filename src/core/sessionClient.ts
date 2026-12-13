@@ -1,5 +1,6 @@
 import type {
   IpcResponse,
+  PlaybackAutoCloseWaitMode,
   PlaybackContext,
   PlaybackSessionSnapshot,
   PlayerApi,
@@ -17,31 +18,46 @@ export interface PlayWorkPayload {
   context?: PlaybackContext;
 }
 
-type SessionApi = Pick<
-  PlayerApi,
-  | "getSession"
-  | "reloadSessionCurrent"
-  | "migrateLegacySessionQueue"
-  | "replaceSessionQueue"
-  | "appendSessionQueue"
-  | "insertSessionQueue"
-  | "removeSessionQueueIndex"
-  | "selectSessionIndex"
-  | "nextSession"
-  | "prevSession"
-  | "updateSessionQueueItem"
-  | "moveSessionQueue"
-  | "removeSessionServerTracks"
-  | "updateSessionQueueTracks"
-  | "clearSessionQueue"
-  | "setSessionRepeat"
-  | "setSessionShuffle"
-  | "startPersonalFm"
-  | "dislikePersonalFm"
-  | "setSessionAutoClose"
-  | "cancelSessionAutoClose"
+type SessionApi = Omit<
+  Pick<
+    PlayerApi,
+    | "getSession"
+    | "reloadSessionCurrent"
+    | "migrateLegacySessionQueue"
+    | "replaceSessionQueue"
+    | "appendSessionQueue"
+    | "insertSessionQueue"
+    | "removeSessionQueueIndex"
+    | "selectSessionIndex"
+    | "nextSession"
+    | "prevSession"
+    | "updateSessionQueueItem"
+    | "moveSessionQueue"
+    | "removeSessionServerTracks"
+    | "updateSessionQueueTracks"
+    | "clearSessionQueue"
+    | "setSessionRepeat"
+    | "setSessionShuffle"
+    | "startPersonalFm"
+    | "dislikePersonalFm"
+    | "setSessionAutoClose"
+    | "cancelSessionAutoClose"
+  >,
+  "setSessionAutoClose"
 > & {
+  setSessionAutoClose: (
+    durationMin: number,
+    waitSongEnd: boolean,
+    waitMode?: PlaybackAutoCloseWaitMode,
+  ) => Promise<IpcResponse<PlaybackSessionSnapshot>>;
   playWork: (payload: PlayWorkPayload) => Promise<IpcResponse<PlaybackSessionSnapshot>>;
+  nextWork: () => Promise<IpcResponse<PlaybackSessionSnapshot>>;
+  prevWork: () => Promise<IpcResponse<PlaybackSessionSnapshot>>;
+  moveQueueGroup: (
+    groupId: string,
+    toIndex: number,
+  ) => Promise<IpcResponse<PlaybackSessionSnapshot>>;
+  removeQueueGroup: (groupId: string) => Promise<IpcResponse<PlaybackSessionSnapshot>>;
 };
 
 const json = (body: unknown): RequestInit => ({ method: "POST", body: JSON.stringify(body) });
@@ -108,9 +124,21 @@ export const sessionClient: SessionApi = {
     coreResult<PlaybackSessionSnapshot>("/session/personal-fm", json({ options, autoPlay })),
   dislikePersonalFm: (playedSec) =>
     coreResult<PlaybackSessionSnapshot>("/session/personal-fm/dislike", json({ playedSec })),
-  setSessionAutoClose: (durationMin, waitSongEnd) =>
-    coreResult<PlaybackSessionSnapshot>("/session/auto-close", json({ durationMin, waitSongEnd })),
+  setSessionAutoClose: (durationMin, waitSongEnd, waitMode) =>
+    coreResult<PlaybackSessionSnapshot>(
+      "/session/auto-close",
+      json({ durationMin, waitSongEnd, ...(waitMode ? { waitMode } : {}) }),
+    ),
   cancelSessionAutoClose: () =>
     coreResult<PlaybackSessionSnapshot>("/session/auto-close", { method: "DELETE" }),
   playWork: (payload) => coreResult<PlaybackSessionSnapshot>("/session/play-work", json(payload)),
+  nextWork: () => coreResult<PlaybackSessionSnapshot>("/session/next-work", json({})),
+  prevWork: () => coreResult<PlaybackSessionSnapshot>("/session/prev-work", json({})),
+  moveQueueGroup: (groupId, toIndex) =>
+    coreResult<PlaybackSessionSnapshot>("/session/queue/move-group", json({ groupId, toIndex })),
+  removeQueueGroup: (groupId) =>
+    coreResult<PlaybackSessionSnapshot>(
+      `/session/queue/group/${encodeURIComponent(groupId)}`,
+      { method: "DELETE" },
+    ),
 };

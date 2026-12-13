@@ -3,10 +3,11 @@ defineOptions({ name: "LocalList" });
 
 import type { CoverItem } from "@/types/artist";
 import type { SSelectOption } from "@/components/ui/SSelect.vue";
-import type { AlbumSummary, ArtistSummary } from "@shared/types/library";
+import type { AlbumSummary, ArtistSummary, LibraryFilterParams } from "@shared/types/library";
 import { useLibraryStore, type LibraryLoadState } from "@/stores/library";
 import { useSettingsDialog } from "@/settings/useSettingsDialog";
 import CoverList from "@/components/list/CoverList.vue";
+import LibraryFilterBar from "@/components/library/LibraryFilterBar.vue";
 import MetadataRefreshBanner from "@/components/library/MetadataRefreshBanner.vue";
 import { navigateToAlbum, navigateToArtist } from "@/utils/navigate";
 import IconLucideUsers from "~icons/lucide/users";
@@ -31,6 +32,15 @@ const mode: Mode = route.name === "album-list" ? "album" : "artist";
 const sortMode = ref<SortMode>(mode === "album" ? "addedAt" : "default");
 const sortOrder = ref<SortOrder>("desc");
 const searchQuery = ref("");
+const albumFilters = ref<LibraryFilterParams>({});
+
+const hasAlbumFilters = computed(
+  () =>
+    mode === "album" &&
+    Object.values(albumFilters.value).some(
+      (value) => typeof value === "string" && value.trim().length > 0,
+    ),
+);
 
 const sortOptions = computed<SSelectOption[]>(() =>
   mode === "album"
@@ -53,6 +63,7 @@ const loadState = ref<LibraryLoadState>("idle");
 const loadError = ref<string | null>(null);
 const active = ref(false);
 let loadedRevision = -1;
+let loadSeq = 0;
 
 type SortableCoverItem = CoverItem & {
   artist?: string;
@@ -153,13 +164,19 @@ const handleClick = (item: CoverItem): void => {
   else navigateToAlbum(item.title, { albumId: item.id });
 };
 
-const loadList = async (): Promise<void> => {
-  if (loadState.value === "loading") return;
+const loadList = async (force = false): Promise<void> => {
+  if (loadState.value === "loading" && !force) return;
+  const seq = ++loadSeq;
   loadState.value = "loading";
   loadError.value = null;
   const requestedRevision = libraryStore.revision;
   const result =
-    mode === "artist" ? await libraryStore.getArtistList() : await libraryStore.getAlbumList();
+    mode === "artist"
+      ? await libraryStore.getArtistList()
+      : hasAlbumFilters.value
+        ? await libraryStore.getAlbumList(albumFilters.value)
+        : await libraryStore.getAlbumList();
+  if (seq !== loadSeq) return;
   if (!result.success || !result.data) {
     loadState.value = "error";
     loadError.value = result.error ?? "LIBRARY_LOAD_FAILED";
@@ -170,6 +187,14 @@ const loadList = async (): Promise<void> => {
   loadState.value = "success";
   if (mode === "artist") void libraryStore.loadArtistAvatars(result.data.map((item) => item.name));
 };
+
+watch(
+  albumFilters,
+  () => {
+    if (mode === "album" && active.value) void loadList(true);
+  },
+  { deep: true },
+);
 
 const ensureListLoaded = (): void => {
   if (
@@ -250,6 +275,7 @@ onDeactivated(() => {
       </div>
     </div>
     <MetadataRefreshBanner />
+    <LibraryFilterBar v-if="mode === 'album'" v-model="albumFilters" />
     <div class="flex-1 min-h-0 flex flex-col">
       <div
         v-if="loadState === 'error'"
@@ -259,7 +285,7 @@ onDeactivated(() => {
         :class="source.length > 0 ? 'shrink-0' : 'flex-1'"
       >
         <span>{{ t(source.length > 0 ? "library.refreshFailed" : "library.loadFailed") }}</span>
-        <SButton variant="secondary" @click="loadList">{{ t("common.retry") }}</SButton>
+        <SButton variant="secondary" @click="loadList()">{{ t("common.retry") }}</SButton>
       </div>
       <CoverList
         v-if="items.length > 0"
@@ -278,7 +304,7 @@ onDeactivated(() => {
         <SLoading class="size-5" />
         {{ t("common.loading") }}
       </div>
-      <div v-else-if="source.length > 0" class="h-full flex items-center justify-center">
+      <div v-else-if="source.length > 0 || hasAlbumFilters" class="h-full flex items-center justify-center">
         <div class="text-center text-on-surface-variant/50">
           <IconLucideSearch class="size-10 mx-auto mb-3 opacity-30" />
           <div class="text-sm">

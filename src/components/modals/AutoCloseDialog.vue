@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { PlaybackAutoCloseWaitMode } from "@shared/types/player";
 import { useStatusStore } from "@/stores/status";
 import * as autoClose from "@/services/autoClose";
 import { formatCountdown } from "@/utils/time";
@@ -15,12 +16,34 @@ const DURATION_MIN = 1;
 const DURATION_MAX = 180;
 
 const localDuration = ref(status.autoClose.duration);
-const localWaitSongEnd = ref(status.autoClose.waitSongEnd);
+const localWaitMode = ref<PlaybackAutoCloseWaitMode>(
+  autoClose.resolveWaitMode(status.autoClose),
+);
+
+const waitModeOptions = computed<
+  Array<{ value: PlaybackAutoCloseWaitMode; label: string; tip: string }>
+>(() => [
+  {
+    value: "none",
+    label: t("autoClose.waitModeNone"),
+    tip: t("autoClose.waitModeNoneTip"),
+  },
+  {
+    value: "track",
+    label: t("autoClose.waitModeTrack"),
+    tip: t("autoClose.waitModeTrackTip"),
+  },
+  {
+    value: "work",
+    label: t("autoClose.waitModeWork"),
+    tip: t("autoClose.waitModeWorkTip"),
+  },
+]);
 
 watchEffect(() => {
   if (!status.autoClose.enable) {
     localDuration.value = status.autoClose.duration;
-    localWaitSongEnd.value = status.autoClose.waitSongEnd;
+    localWaitMode.value = autoClose.resolveWaitMode(status.autoClose);
   }
 });
 
@@ -31,7 +54,7 @@ const onPresetClick = (v: number): void => {
 };
 
 const onApply = (): void => {
-  autoClose.start(localDuration.value, localWaitSongEnd.value);
+  autoClose.start(localDuration.value, localWaitMode.value);
 };
 
 const onCancel = (): void => {
@@ -43,21 +66,31 @@ const onCancel = (): void => {
   <SDialog
     :open="open"
     :title="t('autoClose.title')"
-    width="420px"
+    width="440px"
     @update:open="emit('update:open', $event)"
   >
     <div class="flex flex-col gap-5">
-
       <div
         v-if="status.autoClose.enable"
-        class="flex items-center justify-between p-3 rounded-lg bg-primary/8 border border-solid border-primary/15"
+        class="flex items-center justify-between gap-3 p-3 rounded-lg bg-primary/8 border border-solid border-primary/15"
       >
-        <span class="text-sm text-on-surface">{{ t("autoClose.remaining") }}</span>
-        <span class="text-base text-primary tabular-nums font-semibold">
+        <div class="flex flex-col min-w-0">
+          <span class="text-sm text-on-surface">{{ t("autoClose.remaining") }}</span>
+          <span
+            v-if="status.autoClose.pendingStopOnEnd"
+            class="text-xs text-primary/85 mt-0.5"
+          >
+            {{
+              status.autoClose.waitMode === "work"
+                ? t("autoClose.pendingWorkEnd")
+                : t("autoClose.pendingTrackEnd")
+            }}
+          </span>
+        </div>
+        <span class="text-base text-primary tabular-nums font-semibold shrink-0">
           {{ formatCountdown(status.autoClose.remainTime) }}
         </span>
       </div>
-
 
       <div class="flex flex-col gap-2">
         <div class="flex items-baseline justify-between">
@@ -80,7 +113,6 @@ const onCancel = (): void => {
         </div>
       </div>
 
-
       <div class="flex flex-col gap-2">
         <div class="flex items-baseline justify-between">
           <span class="text-sm text-on-surface">{{ t("autoClose.custom") }}</span>
@@ -99,15 +131,36 @@ const onCancel = (): void => {
         </SSlider>
       </div>
 
-
-      <div class="flex items-center justify-between">
-        <div class="flex flex-col">
-          <span class="text-sm text-on-surface">{{ t("autoClose.waitSongEnd") }}</span>
-          <span class="text-xs text-on-surface-variant/70">
-            {{ t("autoClose.waitSongEndTip") }}
-          </span>
+      <div class="flex flex-col gap-2">
+        <span class="text-sm text-on-surface">{{ t("autoClose.stopBehavior") }}</span>
+        <div class="flex flex-col gap-1.5">
+          <button
+            v-for="option in waitModeOptions"
+            :key="option.value"
+            type="button"
+            class="flex items-start gap-2.5 rounded-xl border border-solid px-3 py-2 text-left transition-colors"
+            :class="
+              localWaitMode === option.value
+                ? 'border-primary/45 bg-primary/10 text-on-surface'
+                : 'border-on-surface/10 bg-on-surface/3 text-on-surface-variant hover:bg-on-surface/6'
+            "
+            :aria-pressed="localWaitMode === option.value"
+            @click="localWaitMode = option.value"
+          >
+            <span
+              class="mt-1 size-3.5 shrink-0 rounded-full border-2 border-solid transition-colors"
+              :class="
+                localWaitMode === option.value
+                  ? 'border-primary bg-primary shadow-[inset_0_0_0_2px_rgb(var(--s-surface-panel))]'
+                  : 'border-on-surface-variant/40'
+              "
+            />
+            <span class="min-w-0 flex-1">
+              <span class="block text-sm font-medium text-on-surface">{{ option.label }}</span>
+              <span class="block text-xs text-on-surface-variant/70 mt-0.5">{{ option.tip }}</span>
+            </span>
+          </button>
         </div>
-        <SSwitch v-model:model-value="localWaitSongEnd" />
       </div>
     </div>
 

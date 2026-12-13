@@ -7,6 +7,8 @@ import { folderBrowserClient } from "@/core/folderBrowserClient";
 import * as player from "@/core/player";
 import { useStatusStore } from "@/stores/status";
 import { useMediaStore } from "@/stores/media";
+import { queueEntries } from "@/stores/queue";
+import { partitionQueueBlocks } from "@/composables/useQueuePanel";
 import { useCopyText } from "@/composables/useCopyText";
 import { formatFileSize } from "@/utils/format";
 import { formatTime } from "@/utils/time";
@@ -146,6 +148,9 @@ const creditRows = computed<Array<{ key: string; label: string; value: string }>
 });
 
 const filePath = computed(() => props.track?.cuePath || props.track?.path || "");
+const hasMultipleQueueBlocks = computed(
+  () => partitionQueueBlocks(queueEntries.value).length > 1,
+);
 
 const tabs = computed(() => [
   {
@@ -265,14 +270,40 @@ watch(
               · {{ catalogNumber }}
             </span>
           </div>
-          <div class="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-cover/55 tabular-nums">
-            <span v-if="movements.length > 0">
-              {{ t("classical.movementsCount", { count: movements.length }) }}
-            </span>
-            <span v-if="movements.length > 0 && totalWorkDuration > 0" class="opacity-40">·</span>
-            <span v-if="totalWorkDuration > 0">
-              {{ t("collection.totalDuration", { time: formatTime(totalWorkDuration) }) }}
-            </span>
+          <div class="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-xs text-cover/55 tabular-nums">
+            <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span v-if="movements.length > 0">
+                {{ t("classical.movementsCount", { count: movements.length }) }}
+              </span>
+              <span v-if="movements.length > 0 && totalWorkDuration > 0" class="opacity-40">·</span>
+              <span v-if="totalWorkDuration > 0">
+                {{ t("collection.totalDuration", { time: formatTime(totalWorkDuration) }) }}
+              </span>
+            </div>
+            <div v-if="hasMultipleQueueBlocks" class="flex items-center gap-1">
+              <SButton
+                type="cover"
+                variant="ghost"
+                size="tiny"
+                round
+                :title="t('classical.player.prevWork')"
+                @click="player.prevWork()"
+              >
+                <template #icon><IconLucideChevronsLeft class="size-3.5" /></template>
+                {{ t("classical.player.prevWork") }}
+              </SButton>
+              <SButton
+                type="cover"
+                variant="ghost"
+                size="tiny"
+                round
+                :title="t('classical.player.nextWork')"
+                @click="player.nextWork()"
+              >
+                <template #icon><IconLucideChevronsRight class="size-3.5" /></template>
+                {{ t("classical.player.nextWork") }}
+              </SButton>
+            </div>
           </div>
         </div>
 

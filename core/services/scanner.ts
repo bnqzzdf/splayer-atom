@@ -19,6 +19,7 @@ import {
   deleteTracksByPaths,
   getFileRecords,
   getCueTracksByDirs,
+  rebuildClassicalIndexes,
   replaceAlbumMaterialsForAlbums,
   type TrackClassicalExtra,
   type UpsertTrack,
@@ -706,6 +707,9 @@ const finishScan = async (
   if (materialsChanged) scanChanged = true;
 
   const sacdCount = sacdCounts.reduce((sum, count) => sum + count, 0);
+  if (scanChanged || !incremental) {
+    rebuildClassicalIndexes();
+  }
   scanning = false;
   const changed = scanChanged;
   if (scanChanged) publishLibraryRevision();

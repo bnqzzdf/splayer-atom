@@ -59,6 +59,7 @@ test("host media ownership: Core HTTP DELETE routes never delete user music file
     "/listenbrainz/link",
     "/streaming/server/:serverId",
     "/session/server/:serverId",
+    "/session/queue/group/:groupId",
     "/session/queue/:index",
     "/session/queue",
     "/session/auto-close",

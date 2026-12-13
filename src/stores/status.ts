@@ -5,6 +5,7 @@ import type {
   ShuffleMode,
   Track,
   PlayerOutputStatus,
+  PlaybackAutoCloseWaitMode,
 } from "@shared/types/player";
 import type { Platform } from "@shared/types/platform";
 import type { ContentScope } from "@/types/collection";
@@ -49,6 +50,7 @@ export const useStatusStore = defineStore(
       duration: 30,
       endTime: 0,
       waitSongEnd: false,
+      waitMode: "none" as PlaybackAutoCloseWaitMode,
       remainTime: 0,
       pendingStopOnEnd: false,
     });

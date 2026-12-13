@@ -23,14 +23,17 @@ test("Control auto-close service only projects countdown and sends Core commands
   const tick = controlSource.split("const tick = (): void => {")[1]?.split("const startTick")[0];
   assert.ok(tick, "Control countdown tick should exist");
   assert.doesNotMatch(tick, /\.pause\(/);
-  assert.match(controlSource, /setSessionAutoClose\(duration, waitSongEnd\)/);
+  assert.match(controlSource, /setSessionAutoClose\(duration, waitSongEnd, waitMode\)/);
   assert.match(controlSource, /cancelSessionAutoClose\(\)/);
   assert.match(controlSource, /applySnapshot/);
 });
 
 test("Web Control exposes the Core auto-close commands", () => {
   assert.match(routesSource, /api\.post\("\/session\/auto-close"/);
-  assert.match(routesSource, /setAutoClose\(durationMin, body\?\.waitSongEnd === true\)/);
+  assert.match(
+    routesSource,
+    /setAutoClose\(durationMin, body\?\.waitSongEnd === true, body\?\.waitMode\)/,
+  );
   assert.match(routesSource, /api\.delete\("\/session\/auto-close"/);
   assert.match(routesSource, /cancelAutoClose\(\)/);
 });

@@ -4,6 +4,7 @@ import Database from "better-sqlite3";
 import { libraryLog } from "@main/utils/logger";
 import { databaseDir } from "@main/utils/paths";
 import { migrate } from "./migration";
+import { ensureClassicalIndexes } from "./classicalIndex";
 
 const dbPath = path.join(databaseDir, "library.db");
 
@@ -84,6 +85,87 @@ export const initDatabase = (): void => {
       UNIQUE(album_id, path)
     );
     CREATE INDEX IF NOT EXISTS idx_album_materials_album_id ON album_materials(album_id);
+
+    CREATE TABLE IF NOT EXISTS people (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      normalized_name TEXT NOT NULL,
+      sort_name TEXT NOT NULL,
+      period TEXT,
+      birth_year INTEGER,
+      death_year INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS idx_people_normalized_name ON people(normalized_name);
+
+    CREATE TABLE IF NOT EXISTS person_aliases (
+      alias_normalized TEXT PRIMARY KEY,
+      person_id TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_person_aliases_person_id ON person_aliases(person_id);
+
+    CREATE TABLE IF NOT EXISTS track_credits (
+      track_id TEXT NOT NULL,
+      person_id TEXT NOT NULL,
+      role TEXT NOT NULL,
+      instrument TEXT NOT NULL DEFAULT '',
+      position INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (track_id, person_id, role, instrument)
+    );
+    CREATE INDEX IF NOT EXISTS idx_track_credits_role_person ON track_credits(role, person_id);
+    CREATE INDEX IF NOT EXISTS idx_track_credits_track ON track_credits(track_id);
+
+    CREATE TABLE IF NOT EXISTS works (
+      id TEXT PRIMARY KEY,
+      composer_id TEXT,
+      title TEXT NOT NULL,
+      normalized_title TEXT NOT NULL,
+      catalog_type TEXT,
+      catalog_number TEXT,
+      catalog_sort_key TEXT,
+      form_genre TEXT,
+      period TEXT,
+      source TEXT NOT NULL DEFAULT 'tag'
+    );
+    CREATE INDEX IF NOT EXISTS idx_works_composer ON works(composer_id);
+    CREATE INDEX IF NOT EXISTS idx_works_catalog ON works(composer_id, catalog_type, catalog_number);
+
+    CREATE TABLE IF NOT EXISTS work_recordings (
+      id TEXT PRIMARY KEY,
+      work_id TEXT NOT NULL,
+      album_id TEXT NOT NULL,
+      album_name TEXT NOT NULL,
+      disc INTEGER NOT NULL DEFAULT 1,
+      disc_subtitle TEXT,
+      year INTEGER,
+      recording_date TEXT,
+      label TEXT,
+      catalog_number TEXT,
+      cover TEXT,
+      track_count INTEGER NOT NULL DEFAULT 0,
+      duration_ms INTEGER NOT NULL DEFAULT 0,
+      format_summary TEXT,
+      formats_json TEXT NOT NULL DEFAULT '[]',
+      is_box_set INTEGER NOT NULL DEFAULT 0,
+      conductors_json TEXT NOT NULL DEFAULT '[]',
+      ensembles_json TEXT NOT NULL DEFAULT '[]',
+      soloists_json TEXT NOT NULL DEFAULT '[]',
+      track_ids_json TEXT NOT NULL DEFAULT '[]'
+    );
+    CREATE INDEX IF NOT EXISTS idx_work_recordings_work ON work_recordings(work_id);
+    CREATE INDEX IF NOT EXISTS idx_work_recordings_album ON work_recordings(album_id);
+
+    CREATE VIRTUAL TABLE IF NOT EXISTS library_fts USING fts5(
+      track_id UNINDEXED,
+      title,
+      work_title,
+      catalog_number,
+      composer_names,
+      performer_names,
+      album_title,
+      disc_subtitle,
+      label,
+      tokenize='unicode61 remove_diacritics 2'
+    );
 
     CREATE TABLE IF NOT EXISTS library_likes (
       track_id TEXT PRIMARY KEY,
@@ -259,6 +341,7 @@ export const initDatabase = (): void => {
     CREATE INDEX IF NOT EXISTS idx_tracks_metadata_version ON tracks(metadata_version);
     CREATE INDEX IF NOT EXISTS idx_album_materials_album_id ON album_materials(album_id);
   `);
+  ensureClassicalIndexes();
   libraryLog.info(`数据库已初始化: ${dbPath}`);
 };
 
@@ -300,5 +383,21 @@ export {
   getRandomTracks,
   getLibraryStats,
 } from "./queries";
+
+export {
+  rebuildClassicalIndexes,
+  ensureClassicalIndexes,
+  searchTrackIdsViaFts,
+  classifyAudioFormatBucket,
+  getComposers,
+  getComposerDetail,
+  getPerformers,
+  getPerformerDetail,
+  getWorks,
+  getWorkDetail,
+  getLibraryFacets,
+  getFilteredAlbums,
+  getFilteredTracks,
+} from "./classicalIndex";
 
 export type { FileRecord, TrackClassicalExtra, UpsertTrack } from "./queries";

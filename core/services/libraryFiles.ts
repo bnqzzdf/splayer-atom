@@ -1,5 +1,11 @@
 import fs from "node:fs/promises";
-import { getKnownTrackPaths, getTracksByIds, hasTrackPath, upsertTracks } from "@main/database";
+import {
+  getKnownTrackPaths,
+  getTracksByIds,
+  hasTrackPath,
+  rebuildClassicalIndexes,
+  upsertTracks,
+} from "@main/database";
 import { scannedToUpsert } from "@main/services/scanner";
 import { getEngine } from "@main/services/engine";
 import { fetchBytes } from "@main/utils/fetchBytes";
@@ -48,6 +54,7 @@ export const writeLibraryTags = async (edits: TagEditRequest[]): Promise<TagWrit
     });
   if (upserts.length > 0) {
     upsertTracks(upserts);
+    rebuildClassicalIndexes();
     publishLibraryRevision();
   }
 

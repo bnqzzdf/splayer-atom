@@ -104,6 +104,136 @@ export interface TrackClassicalMeta {
   materials: AlbumMaterialItem[];
 }
 
+export type ClassicalPersonRole =
+  | "composer"
+  | "conductor"
+  | "orchestra"
+  | "ensemble"
+  | "soloist"
+  | "performer"
+  | "album_artist";
+
+export interface ComposerSummary {
+  id: string;
+  name: string;
+  sortName: string;
+  period?: string;
+  birthYear?: number;
+  deathYear?: number;
+  workCount: number;
+  recordingCount: number;
+  albumCount: number;
+  trackCount: number;
+  cover?: string;
+}
+
+export interface PerformerSummary {
+  id: string;
+  name: string;
+  sortName: string;
+  roles: ClassicalPersonRole[];
+  primaryRole: ClassicalPersonRole;
+  workCount: number;
+  albumCount: number;
+  trackCount: number;
+  cover?: string;
+}
+
+export interface WorkSummary {
+  id: string;
+  composerId?: string;
+  composerName?: string;
+  title: string;
+  catalogType?: string;
+  catalogNumber?: string;
+  catalogSortKey?: string;
+  formGenre?: string;
+  period?: string;
+  recordingCount: number;
+  albumCount: number;
+  trackCount: number;
+  cover?: string;
+  conductors: string[];
+  ensembles: string[];
+  formats: string[];
+}
+
+export interface WorkRecordingItem {
+  id: string;
+  workId: string;
+  albumId: string;
+  albumName: string;
+  disc: number;
+  discSubtitle?: string;
+  year?: number;
+  recordingDate?: string;
+  label?: string;
+  catalogNumber?: string;
+  cover?: string;
+  trackCount: number;
+  durationMs: number;
+  formatBadge?: string;
+  formats: string[];
+  isBoxSet?: boolean;
+  conductors: string[];
+  ensembles: string[];
+  soloists: string[];
+  tracks: Track[];
+}
+
+export interface WorkDetail {
+  work: WorkSummary;
+  recordings: WorkRecordingItem[];
+}
+
+export interface ComposerDetail {
+  composer: ComposerSummary;
+  works: WorkSummary[];
+  albums: AlbumSummary[];
+  topPerformers: PerformerSummary[];
+}
+
+export interface PerformerDetail {
+  performer: PerformerSummary;
+  works: WorkSummary[];
+  albums: AlbumSummary[];
+}
+
+export type AudioFormatBucket = "dsd" | "hires" | "cd" | "lossy";
+
+export type ContainerFilter = "single" | "multidisc" | "boxset" | "sacd" | "cue";
+
+export interface LibraryFacetOption {
+  value: string;
+  label: string;
+  count: number;
+  role?: ClassicalPersonRole;
+}
+
+export interface LibraryFacets {
+  composers: LibraryFacetOption[];
+  performers: LibraryFacetOption[];
+  periods: LibraryFacetOption[];
+  labels: LibraryFacetOption[];
+  formats: LibraryFacetOption[];
+  containers: LibraryFacetOption[];
+  decades: LibraryFacetOption[];
+}
+
+export interface LibraryFilterParams {
+  composerId?: string;
+  performerId?: string;
+  performerRole?: ClassicalPersonRole;
+  period?: string;
+  label?: string;
+  format?: AudioFormatBucket;
+  container?: ContainerFilter;
+  decade?: string;
+  q?: string;
+  sort?: string;
+  order?: "asc" | "desc";
+}
+
 export interface AlbumSummary {
   id: string;
   name: string;
@@ -140,9 +270,23 @@ export interface ScanProgress {
 export interface LibraryApi {
   scan: (incremental?: boolean) => Promise<IpcResponse>;
   cancelScan: () => Promise<IpcResponse>;
-  getTracks: () => Promise<IpcResponse<Track[]>>;
-  getAlbums: () => Promise<IpcResponse<AlbumSummary[]>>;
+  getTracks: (params?: LibraryFilterParams) => Promise<IpcResponse<Track[]>>;
+  getAlbums: (params?: LibraryFilterParams) => Promise<IpcResponse<AlbumSummary[]>>;
   getArtists: () => Promise<IpcResponse<ArtistSummary[]>>;
+  getComposers?: (
+    params?: Pick<LibraryFilterParams, "q" | "period" | "sort" | "order">,
+  ) => Promise<IpcResponse<ComposerSummary[]>>;
+  getComposerDetail?: (id: string) => Promise<IpcResponse<ComposerDetail>>;
+  getWorks?: (params?: LibraryFilterParams) => Promise<IpcResponse<WorkSummary[]>>;
+  getWorkDetail?: (id: string) => Promise<IpcResponse<WorkDetail>>;
+  getPerformers?: (params?: {
+    role?: ClassicalPersonRole;
+    q?: string;
+    sort?: string;
+    order?: "asc" | "desc";
+  }) => Promise<IpcResponse<PerformerSummary[]>>;
+  getPerformerDetail?: (id: string) => Promise<IpcResponse<PerformerDetail>>;
+  getFacets?: (params?: LibraryFilterParams) => Promise<IpcResponse<LibraryFacets>>;
   getAlbumTracks: (albumId: string, albumName?: string) => Promise<IpcResponse<Track[]>>;
   getAlbumClassical?: (
     albumId: string,

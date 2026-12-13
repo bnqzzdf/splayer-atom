@@ -23,6 +23,7 @@ import IconLucideListMusic from "~icons/lucide/list-music";
 import IconLucideFeather from "~icons/lucide/feather";
 import IconLucideLayers from "~icons/lucide/layers";
 import IconLucidePlay from "~icons/lucide/play";
+import IconLucideUsers from "~icons/lucide/users";
 
 const { t, locale } = useI18n();
 const router = useRouter();
@@ -104,8 +105,10 @@ const hasLocalHits = computed(() => {
 });
 
 const localQuickNav = computed(() => [
+  { key: "/composers", label: t("classical.nav.composers"), icon: IconLucideFeather },
+  { key: "/works", label: t("classical.nav.works"), icon: IconLucideLayers },
+  { key: "/performers", label: t("classical.nav.performers"), icon: IconLucideUsers },
   { key: "/albums/local", label: t("album.label"), icon: IconLucideDisc3 },
-  { key: "/artists/local", label: t("artist.label"), icon: IconLucideUser },
   { key: "/songs", label: t("nav.songs"), icon: IconLucideMusic },
   { key: "/folders", label: t("folder.label"), icon: IconLucideFolder },
 ]);
@@ -115,15 +118,27 @@ const openLocalRoute = (path: string): void => {
   void router.push(path);
 };
 
-const pickLocalComposer = (name: string): void => {
+const pickLocalComposer = async (name: string): Promise<void> => {
   data.addSearchHistory(name);
-  void router.push({ name: "search", query: { q: name } });
   dialogOpen.value = false;
+  const res = await libraryStore.getComposers({ q: name });
+  const exact = res.success
+    ? res.data?.find((item) => item.name.toLowerCase() === name.toLowerCase()) ?? res.data?.[0]
+    : undefined;
+  if (exact) {
+    void router.push({ name: "composer-detail", params: { id: exact.id } });
+    return;
+  }
+  void router.push({ name: "search", query: { q: name } });
 };
 
-const openLocalWorkAlbum = (work: LocalQuickSearchResult["works"][number]): void => {
+const openLocalWork = (work: LocalQuickSearchResult["works"][number]): void => {
   if (trimmedQuery.value) data.addSearchHistory(trimmedQuery.value);
   dialogOpen.value = false;
+  if (work.id) {
+    void router.push({ name: "work-detail", params: { id: work.id } });
+    return;
+  }
   navigateToAlbum(work.albumName, { source: "local", albumId: work.albumId });
 };
 
@@ -341,7 +356,7 @@ const keyboardItems = computed(() => {
       for (const work of localResult.value.works) {
         items.push({
           id: `local-work-${work.id}`,
-          action: () => openLocalWorkAlbum(work),
+          action: () => openLocalWork(work),
         });
       }
       for (const album of localResult.value.albums) {
@@ -609,7 +624,7 @@ watch(dialogOpen, (open) => {
                   class="group min-w-0 flex items-center gap-2.5 px-2 py-1.5 rounded-lg cursor-pointer hover:bg-on-surface/5 transition-colors duration-200"
                   :class="{ 'bg-on-surface/5': isActive(`local-work-${work.id}`) }"
                   :data-search-id="`local-work-${work.id}`"
-                  @click="openLocalWorkAlbum(work)"
+                  @click="openLocalWork(work)"
                 >
                   <div class="flex-1 min-w-0 flex flex-col leading-tight">
                     <span class="line-clamp-2 break-words text-sm text-on-surface">

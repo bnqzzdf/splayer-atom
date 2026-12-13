@@ -2,6 +2,8 @@ import type {
   AudioDevice,
   AudioQuality,
   MediaInfo,
+  PlaybackAutoCloseSnapshot,
+  PlaybackAutoCloseWaitMode,
   PlaybackContext,
   PlaybackQueueItem,
   PlaybackSessionMode,
@@ -125,11 +127,12 @@ let cueBoundaryGeneration = -1;
 let lastNativeDirectBoundaryGeneration: number | null = null;
 let lastNativeProcessedBoundaryGeneration: number | null = null;
 let sourceRecoveryAttempts = 0;
-let autoClose = {
+let autoClose: PlaybackAutoCloseSnapshot = {
   enabled: false,
   duration: 30,
   endTime: 0,
   waitSongEnd: false,
+  waitMode: "none",
   pendingStopOnEnd: false,
 };
 let autoCloseTimer: NodeJS.Timeout | null = null;
@@ -197,6 +200,93 @@ const clearAutoCloseTimer = (): void => {
   autoCloseTimer = null;
 };
 
+export const resolveAutoCloseWaitMode = (
+  waitSongEnd: boolean,
+  waitMode?: PlaybackAutoCloseWaitMode,
+): PlaybackAutoCloseWaitMode => {
+  if (waitMode === "none" || waitMode === "track" || waitMode === "work") return waitMode;
+  return waitSongEnd ? "track" : "none";
+};
+
+export const shouldAutoCloseStopAtTrackEnd = (
+  state: Pick<PlaybackAutoCloseSnapshot, "pendingStopOnEnd" | "waitMode" | "waitSongEnd">,
+  items: readonly PlaybackQueueItem[],
+  currentIndex: number,
+): boolean => {
+  if (!state.pendingStopOnEnd) return false;
+  const effectiveWaitMode = resolveAutoCloseWaitMode(state.waitSongEnd, state.waitMode);
+  if (effectiveWaitMode === "work") {
+    const block = nowPlaying.findQueueWorkBlockRange(items, currentIndex);
+    return !block || currentIndex >= block.end;
+  }
+  return true;
+};
+
+export const shouldBlockPreloadForAutoClose = (
+  state: Pick<PlaybackAutoCloseSnapshot, "enabled" | "waitMode" | "waitSongEnd">,
+  items: readonly PlaybackQueueItem[],
+  currentIndex: number,
+): boolean => {
+  if (!state.enabled) return false;
+  const effectiveWaitMode = resolveAutoCloseWaitMode(state.waitSongEnd, state.waitMode);
+  if (effectiveWaitMode === "track") return true;
+  if (effectiveWaitMode === "work") {
+    const block = nowPlaying.findQueueWorkBlockRange(items, currentIndex);
+    return !block || currentIndex >= block.end;
+  }
+  return false;
+};
+
+export const resolveNaturalEndTargetIndex = (
+  items: readonly PlaybackQueueItem[],
+  currentIndex: number,
+  repeatMode: RepeatMode,
+): number | null => {
+  if (currentIndex < 0 || currentIndex >= items.length) return null;
+  if (repeatMode === "one") return currentIndex;
+  if (repeatMode === "work") {
+    const block = nowPlaying.findQueueWorkBlockRange(items, currentIndex);
+    if (!block) return currentIndex;
+    return currentIndex < block.end ? currentIndex + 1 : block.start;
+  }
+  return null;
+};
+
+export const resolvePreloadTargetIndex = (
+  items: readonly PlaybackQueueItem[],
+  currentIndex: number,
+  repeatMode: RepeatMode,
+  shuffleMode: ShuffleMode,
+  shouldSkip: (candidateIndex: number) => boolean = () => false,
+  upnpRepeatsEligible = false,
+): number | null => {
+  if (currentIndex < 0 || currentIndex >= items.length) return null;
+  if (repeatMode === "work") {
+    const block = nowPlaying.findQueueWorkBlockRange(items, currentIndex) ?? {
+      start: currentIndex,
+      end: currentIndex,
+      key: null,
+      items: [items[currentIndex]],
+    };
+    const blockLength = block.end - block.start + 1;
+    if (blockLength <= 1) {
+      return upnpRepeatsEligible && !shouldSkip(currentIndex) ? currentIndex : null;
+    }
+    let candidate = currentIndex;
+    for (let checked = 0; checked < blockLength - 1; checked++) {
+      candidate = candidate + 1 > block.end ? block.start : candidate + 1;
+      if (!shouldSkip(candidate)) return candidate;
+    }
+    return null;
+  }
+  const upnpRepeatsCurrent =
+    upnpRepeatsEligible &&
+    (repeatMode === "one" || (repeatMode === "list" && items.length === 1)) &&
+    !shouldSkip(currentIndex);
+  if (upnpRepeatsCurrent) return currentIndex;
+  return nextPlaybackPreloadIndex(currentIndex, items.length, repeatMode, shuffleMode, shouldSkip);
+};
+
 const resetAutoClose = (): void => {
   clearAutoCloseTimer();
   autoClose = {
@@ -204,6 +294,7 @@ const resetAutoClose = (): void => {
     duration: autoClose.duration,
     endTime: 0,
     waitSongEnd: false,
+    waitMode: "none",
     pendingStopOnEnd: false,
   };
 };
@@ -211,10 +302,11 @@ const resetAutoClose = (): void => {
 const onAutoCloseDeadline = (): void => {
   autoCloseTimer = null;
   if (!autoClose.enabled) return;
-  if (autoClose.waitSongEnd) {
+  const effectiveWaitMode = resolveAutoCloseWaitMode(autoClose.waitSongEnd, autoClose.waitMode);
+  if (effectiveWaitMode === "track" || effectiveWaitMode === "work") {
     autoClose.pendingStopOnEnd = true;
-    invalidatePlaybackPreload();
     publish();
+    scheduleNextPlaybackPreload();
     return;
   }
   if (isUpnpSelected()) {
@@ -336,17 +428,17 @@ const publishUpnpObservedStatus = (remote: UpnpOutputStatus = getUpnpOutputStatu
 
 const handleUpnpNaturalEnd = (): void => {
   if (!ownsPlayback()) return;
-  if (autoClose.pendingStopOnEnd) {
+  if (shouldAutoCloseStopAtTrackEnd(autoClose, queue, index)) {
     stopCurrentOutputBestEffort();
     resetAutoClose();
     publish();
     scheduleNextPlaybackPreload();
     return;
   }
+  const repeatTarget =
+    mode !== "personalFm" ? resolveNaturalEndTargetIndex(queue, index, repeat) : null;
   const advance =
-    mode !== "personalFm" && repeat === "one"
-      ? selectIndex(index, true, true).then(() => true)
-      : next();
+    repeatTarget !== null ? selectIndex(repeatTarget, true, true).then(() => true) : next();
   void advance.catch((error) => playerLog.error("[session] UPnP automatic next failed", error));
 };
 
@@ -500,7 +592,8 @@ const loadUpnpResolvedTrack = async (
 };
 
 const scheduleNextPlaybackPreload = (): void => {
-  if (!active || (autoClose.enabled && autoClose.waitSongEnd)) {
+  const waitAutoClose = autoClose.enabled && autoClose.waitSongEnd;
+  if (!active || (waitAutoClose && shouldBlockPreloadForAutoClose(autoClose, queue, index))) {
     invalidatePlaybackPreload();
     return;
   }
@@ -512,15 +605,14 @@ const scheduleNextPlaybackPreload = (): void => {
   const effectiveRepeat = mode === "personalFm" ? "list" : repeat;
   const shouldSkip = (candidate: number): boolean =>
     store.get("player.fuckDjMode") === true && shouldSkipDjTrack(queue[candidate].track);
-  const upnpRepeatsCurrent =
-    upnp &&
-    mode === "queue" &&
-    (effectiveRepeat === "one" || (effectiveRepeat === "list" && queue.length === 1)) &&
-    queue[index] != null &&
-    !shouldSkip(index);
-  const targetIndex = upnpRepeatsCurrent
-    ? index
-    : nextPlaybackPreloadIndex(index, queue.length, effectiveRepeat, shuffle, shouldSkip);
+  const targetIndex = resolvePreloadTargetIndex(
+    queue,
+    index,
+    effectiveRepeat,
+    shuffle,
+    shouldSkip,
+    upnp && mode === "queue",
+  );
   if (targetIndex === null) {
     invalidatePlaybackPreload();
     return;
@@ -1143,6 +1235,165 @@ export const prev = async (loadCurrent = true): Promise<boolean> => {
   return true;
 };
 
+export const nextWork = async (loadCurrent = true): Promise<boolean> => {
+  if (!ownsPlayback()) return false;
+  if (mode === "personalFm") return advancePersonalFm(loadCurrent);
+  const block = nowPlaying.findQueueWorkBlockRange(queue, index);
+  const blockStart = block ? block.start : Math.max(0, index);
+  const blockEnd = block ? block.end : Math.max(0, index);
+  if (blockEnd + 1 < queue.length) {
+    await selectIndex(blockEnd + 1, loadCurrent, true);
+    return true;
+  }
+  if (repeat === "work") {
+    await selectIndex(blockStart, loadCurrent, true);
+    return true;
+  }
+  if (repeat === "list") {
+    if (shuffle === "on" && queue.length > 1) {
+      const activeBlockEnd = shuffleKeepingCurrent();
+      publish();
+      const nextBlockStart = activeBlockEnd + 1 < queue.length ? activeBlockEnd + 1 : 0;
+      await selectIndex(nextBlockStart, loadCurrent, true);
+      return true;
+    }
+    await selectIndex(0, loadCurrent, true);
+    return true;
+  }
+  return false;
+};
+
+export const prevWork = async (loadCurrent = true): Promise<boolean> => {
+  if (!ownsPlayback() || mode === "personalFm") return false;
+  const block = nowPlaying.findQueueWorkBlockRange(queue, index);
+  const blockStart = block ? block.start : Math.max(0, index);
+  if (index > blockStart) {
+    await selectIndex(blockStart, loadCurrent, true);
+    return true;
+  }
+  if (blockStart > 0) {
+    const prevBlock = nowPlaying.findQueueWorkBlockRange(queue, blockStart - 1);
+    const target = prevBlock ? prevBlock.start : blockStart - 1;
+    await selectIndex(target, loadCurrent, true);
+    return true;
+  }
+  if (repeat === "list") {
+    const lastBlock = nowPlaying.findQueueWorkBlockRange(queue, queue.length - 1);
+    const target = lastBlock ? lastBlock.start : queue.length - 1;
+    await selectIndex(target, loadCurrent, true);
+    return true;
+  }
+  if (repeat === "work") {
+    await selectIndex(0, loadCurrent, true);
+    return true;
+  }
+  return false;
+};
+
+export const findQueueBlockByGroupId = (
+  items: readonly PlaybackQueueItem[],
+  groupId: string,
+): nowPlaying.QueueWorkBlock | null => {
+  const target = groupId.trim();
+  if (!target) return null;
+  const blocks = nowPlaying.partitionQueueWorkBlocks(items);
+  return (
+    blocks.find(
+      (block) =>
+        block.items[0]?.groupId === target ||
+        block.key === target ||
+        block.key === `group:${target}`,
+    ) ??
+    blocks.find((block) => (block.items[0]?.workId ?? block.items[0]?.track.workId) === target) ??
+    null
+  );
+};
+
+export const moveQueueGroup = (
+  groupId: string,
+  toIndex: number,
+): PlaybackSessionSnapshot | null => {
+  const block = findQueueBlockByGroupId(queue, groupId);
+  if (!block) return null;
+  const blockLength = block.items.length;
+  const clampedTo = Math.max(0, Math.min(Math.trunc(toIndex), queue.length));
+  if (clampedTo >= block.start && clampedTo <= block.end) return snapshot();
+
+  leavePersonalFmMode();
+  const activeItem = index >= 0 && index < queue.length ? queue[index] : null;
+  const movingDown = clampedTo > block.end;
+  const moved = queue.splice(block.start, blockLength);
+  let insertAt = movingDown ? clampedTo - blockLength : clampedTo;
+  insertAt = Math.max(0, Math.min(insertAt, queue.length));
+
+  const remainingBlocks = nowPlaying.partitionQueueWorkBlocks(queue);
+  if (movingDown && insertAt === block.start) {
+    const neighbor = remainingBlocks.find((entry) => entry.start === block.start);
+    if (neighbor) insertAt = neighbor.end + 1;
+  } else {
+    const splitBlock = remainingBlocks.find(
+      (entry) =>
+        entry.key !== null &&
+        entry.items.length > 1 &&
+        entry.start < insertAt &&
+        insertAt <= entry.end,
+    );
+    if (splitBlock) insertAt = movingDown ? splitBlock.end + 1 : splitBlock.start;
+  }
+
+  queue.splice(insertAt, 0, ...moved);
+  if (activeItem) {
+    const nextIndex = queue.indexOf(activeItem);
+    if (nextIndex >= 0) index = nextIndex;
+  }
+  publish();
+  scheduleNextPlaybackPreload();
+  return snapshot();
+};
+
+export const removeQueueGroup = async (
+  groupId: string,
+  loadCurrent = true,
+): Promise<PlaybackSessionSnapshot | null> => {
+  const block = findQueueBlockByGroupId(queue, groupId);
+  if (!block) return null;
+  invalidatePlaybackPreload();
+  leavePersonalFmMode();
+  const removingCurrent = index >= block.start && index <= block.end;
+  const activeItem = !removingCurrent && index >= 0 && index < queue.length ? queue[index] : null;
+  const removed = queue.splice(block.start, block.items.length);
+  if (queue.length === 0) {
+    await clearQueue(loadCurrent);
+    return snapshot();
+  }
+  if (originalQueue) {
+    const explicitGroupId = block.items[0]?.groupId;
+    if (explicitGroupId) {
+      originalQueue = originalQueue.filter((item) => item.groupId !== explicitGroupId);
+    } else if (block.key) {
+      originalQueue = originalQueue.filter(
+        (item) => nowPlaying.queueItemWorkBlockKey(item) !== block.key,
+      );
+    } else {
+      const removedIds = new Set(removed.map((item) => item.track.id));
+      originalQueue = originalQueue.filter((item) => !removedIds.has(item.track.id));
+    }
+  }
+  if (removingCurrent) {
+    index = Math.min(block.start, queue.length - 1);
+    publish();
+    if (loadCurrent) await loadIndexWithPolicy(index, true);
+  } else {
+    if (activeItem) {
+      const nextIndex = queue.indexOf(activeItem);
+      if (nextIndex >= 0) index = nextIndex;
+    }
+    publish();
+    scheduleNextPlaybackPreload();
+  }
+  return snapshot();
+};
+
 export const updateQueueItem = (
   itemIndex: number,
   item: PlaybackQueueItem,
@@ -1256,13 +1507,16 @@ export const setShuffle = (mode: ShuffleMode): PlaybackSessionSnapshot => {
 export const setAutoClose = (
   durationMin: number,
   waitSongEnd: boolean,
+  waitMode?: PlaybackAutoCloseWaitMode,
 ): PlaybackSessionSnapshot => {
   const duration = Math.max(1, Math.round(Number.isFinite(durationMin) ? durationMin : 1));
+  const resolvedWaitMode = resolveAutoCloseWaitMode(waitSongEnd, waitMode);
   autoClose = {
     enabled: true,
     duration,
     endTime: Date.now() + duration * 60_000,
-    waitSongEnd,
+    waitSongEnd: resolvedWaitMode !== "none",
+    waitMode: resolvedWaitMode,
     pendingStopOnEnd: false,
   };
   invalidatePlaybackPreload();
@@ -1290,8 +1544,10 @@ export const onNativeDirectTrackBoundary = (
   const recoverAuthoritativeQueue = async (): Promise<void> => {
     getPlayer().stop();
     if (!ownsPlayback()) return;
-    if (mode !== "personalFm" && repeat === "one") {
-      await selectIndex(index, true, true);
+    const repeatTarget =
+      mode !== "personalFm" ? resolveNaturalEndTargetIndex(queue, index, repeat) : null;
+    if (repeatTarget !== null) {
+      await selectIndex(repeatTarget, true, true);
       return;
     }
     await next();
@@ -1379,8 +1635,10 @@ export const onNativeProcessedTrackBoundary = (
   const recoverAuthoritativeQueue = async (): Promise<void> => {
     getPlayer().stop();
     if (!ownsPlayback()) return;
-    if (mode !== "personalFm" && repeat === "one") {
-      await selectIndex(index, true, true);
+    const repeatTarget =
+      mode !== "personalFm" ? resolveNaturalEndTargetIndex(queue, index, repeat) : null;
+    if (repeatTarget !== null) {
+      await selectIndex(repeatTarget, true, true);
       return;
     }
     await next();
@@ -1420,7 +1678,7 @@ export const onNativeProcessedTrackBoundary = (
 };
 
 const consumeAutoCloseOnEnded = (): boolean => {
-  if (!autoClose.pendingStopOnEnd) return false;
+  if (!shouldAutoCloseStopAtTrackEnd(autoClose, queue, index)) return false;
   getPlayer().pause();
   resetAutoClose();
   publish();
@@ -1430,10 +1688,10 @@ const consumeAutoCloseOnEnded = (): boolean => {
 
 const advanceAfterNaturalEnd = (): void => {
   if (consumeAutoCloseOnEnded()) return;
+  const repeatTarget =
+    mode !== "personalFm" ? resolveNaturalEndTargetIndex(queue, index, repeat) : null;
   const advance =
-    mode !== "personalFm" && repeat === "one"
-      ? selectIndex(index, true, true).then(() => true)
-      : next();
+    repeatTarget !== null ? selectIndex(repeatTarget, true, true).then(() => true) : next();
   void advance.catch((error) => playerLog.error("[session] automatic next failed", error));
 };
 

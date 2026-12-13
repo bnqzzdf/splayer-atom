@@ -2,10 +2,20 @@ import type {
   AlbumClassicalDetail,
   AlbumSummary,
   ArtistSummary,
+  ClassicalPersonRole,
+  ComposerDetail,
+  ComposerSummary,
   LibraryApi,
+  LibraryFacets,
+  LibraryFilterParams,
   LocalMetadataStatus,
   LocalQuickSearchResult,
+  PerformerDetail,
+  PerformerSummary,
   ScanProgress,
+  WorkDetail,
+  WorkRecordingItem,
+  WorkSummary,
 } from "@shared/types/library";
 import type { IpcResponse, Track } from "@shared/types/player";
 import type { TagEditRequest, TagWriteOutcome, TrackTags } from "@shared/types/tagEditor";
@@ -38,6 +48,41 @@ const mapArtist = (artist: ArtistSummary): ArtistSummary => ({
   cover: controlAssetUrl(artist.cover),
 });
 
+const mapComposer = (composer: ComposerSummary): ComposerSummary => ({
+  ...composer,
+  cover: controlAssetUrl(composer.cover),
+});
+
+const mapPerformer = (performer: PerformerSummary): PerformerSummary => ({
+  ...performer,
+  cover: controlAssetUrl(performer.cover),
+});
+
+const mapWork = (work: WorkSummary): WorkSummary => ({
+  ...work,
+  cover: controlAssetUrl(work.cover),
+});
+
+const mapWorkRecording = (recording: WorkRecordingItem): WorkRecordingItem => ({
+  ...recording,
+  cover: controlAssetUrl(recording.cover),
+  tracks: recording.tracks.map(mapTrack),
+});
+
+const buildQueryString = (params?: Record<string, string | undefined>): string => {
+  if (!params) return "";
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    const trimmed = value?.trim();
+    if (trimmed) search.set(key, trimmed);
+  }
+  const text = search.toString();
+  return text ? `?${text}` : "";
+};
+
+const filterQuery = (params?: LibraryFilterParams): string =>
+  buildQueryString(params as Record<string, string | undefined> | undefined);
+
 export const libraryClient: LibraryApi = {
   scan: (incremental = true) =>
     request<IpcResponse>("/library/scan", json({ incremental })).catch((error) => ({
@@ -51,18 +96,92 @@ export const libraryClient: LibraryApi = {
       error: errorText(error),
     })),
 
-  getTracks: () =>
-    asIpc(async () => (await request<{ data: Track[] }>("/library/tracks")).data.map(mapTrack)),
-
-  getAlbums: () =>
+  getTracks: (params) =>
     asIpc(async () =>
-      (await request<{ data: AlbumSummary[] }>("/library/albums")).data.map(mapAlbum),
+      (await request<{ data: Track[] }>(`/library/tracks${filterQuery(params)}`)).data.map(
+        mapTrack,
+      ),
+    ),
+
+  getAlbums: (params) =>
+    asIpc(async () =>
+      (await request<{ data: AlbumSummary[] }>(`/library/albums${filterQuery(params)}`)).data.map(
+        mapAlbum,
+      ),
     ),
 
   getArtists: () =>
     asIpc(async () =>
       (await request<{ data: ArtistSummary[] }>("/library/artists")).data.map(mapArtist),
     ),
+
+  getComposers: (params) =>
+    asIpc(async () =>
+      (
+        await request<{ data: ComposerSummary[] }>(
+          `/library/composers${buildQueryString(params as Record<string, string | undefined> | undefined)}`,
+        )
+      ).data.map(mapComposer),
+    ),
+
+  getComposerDetail: (id) =>
+    asIpc(async () => {
+      const data = (
+        await request<{ data: ComposerDetail }>(`/library/composers/${encodeURIComponent(id)}`)
+      ).data;
+      return {
+        composer: mapComposer(data.composer),
+        works: data.works.map(mapWork),
+        albums: data.albums.map(mapAlbum),
+        topPerformers: data.topPerformers.map(mapPerformer),
+      };
+    }),
+
+  getWorks: (params) =>
+    asIpc(async () =>
+      (await request<{ data: WorkSummary[] }>(`/library/works${filterQuery(params)}`)).data.map(
+        mapWork,
+      ),
+    ),
+
+  getWorkDetail: (id) =>
+    asIpc(async () => {
+      const data = (await request<{ data: WorkDetail }>(`/library/works/${encodeURIComponent(id)}`))
+        .data;
+      return {
+        work: mapWork(data.work),
+        recordings: data.recordings.map(mapWorkRecording),
+      };
+    }),
+
+  getPerformers: (params?: {
+    role?: ClassicalPersonRole;
+    q?: string;
+    sort?: string;
+    order?: "asc" | "desc";
+  }) =>
+    asIpc(async () =>
+      (
+        await request<{ data: PerformerSummary[] }>(
+          `/library/performers${buildQueryString(params as Record<string, string | undefined> | undefined)}`,
+        )
+      ).data.map(mapPerformer),
+    ),
+
+  getPerformerDetail: (id) =>
+    asIpc(async () => {
+      const data = (
+        await request<{ data: PerformerDetail }>(`/library/performers/${encodeURIComponent(id)}`)
+      ).data;
+      return {
+        performer: mapPerformer(data.performer),
+        works: data.works.map(mapWork),
+        albums: data.albums.map(mapAlbum),
+      };
+    }),
+
+  getFacets: (params) =>
+    asIpc(async () => (await request<{ data: LibraryFacets }>(`/library/facets${filterQuery(params)}`)).data),
 
   getAlbumTracks: (albumId, albumName) =>
     asIpc(async () =>

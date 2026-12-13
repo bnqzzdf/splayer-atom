@@ -70,7 +70,18 @@ export const DEFAULT_SIDEBAR_NAV_GROUPS: SidebarNavGroup[] = [
   {
     name: "",
     showName: false,
-    keys: ["/", "/platforms", "/albums/local", "/artists/local", "/songs", "/folders", "/stats"],
+    keys: [
+      "/",
+      "/platforms",
+      "/composers",
+      "/works",
+      "/performers",
+      "/albums/local",
+      "/artists/local",
+      "/songs",
+      "/folders",
+      "/stats",
+    ],
   },
   {
     name: "",
