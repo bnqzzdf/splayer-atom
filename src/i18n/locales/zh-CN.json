@@ -312,10 +312,13 @@
     "noResultsHint": "换个关键词或切换音源试试",
     "errorTitle": "搜索失败",
     "source": {
-      "local": "本地",
-      "streaming": "媒体源"
+      "local": "本机",
+      "streaming": "自建媒体源"
     },
     "tabs": {
+      "works": "作品",
+      "composers": "作曲家",
+      "tracks": "曲目",
       "songs": "单曲",
       "albums": "专辑",
       "artists": "歌手",

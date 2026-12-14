@@ -2,7 +2,12 @@
 import { useDataStore } from "@/stores/data";
 import { useStatusStore } from "@/stores/status";
 import { useLibraryStore } from "@/stores/library";
-import { useCoreCapabilitiesStore } from "@/stores/coreCapabilities";
+import {
+  isOnlineSearchPlatform,
+  resolveContextualSearchSource,
+  type SearchSource,
+  useSearchSources,
+} from "@/composables/useSearchSources";
 import { libraryClient } from "@/core/libraryClient";
 import { getHotSearches, type HotSearchItem } from "@/apis/search/hot";
 import { getSearchSuggest, type SuggestData, type SuggestSimpleItem } from "@/apis/search/suggest";
@@ -27,40 +32,48 @@ import IconLucidePlay from "~icons/lucide/play";
 import IconLucideUsers from "~icons/lucide/users";
 
 const { t, locale } = useI18n();
+const route = useRoute();
 const router = useRouter();
 const data = useDataStore();
 const status = useStatusStore();
 const libraryStore = useLibraryStore();
-const coreCapabilities = useCoreCapabilitiesStore();
-
-type SearchScopeTab = "local" | "online";
+const {
+  sourceTabs,
+  availableSourceKeys,
+  hasMultipleSources,
+  resolveAvailableSource,
+  coreCapabilities,
+} = useSearchSources();
 
 const dialogOpen = computed({
   get: () => status.searchOpen,
   set: (value: boolean) => (status.searchOpen = value),
 });
-const searchScope = ref<SearchScopeTab>("local");
+const activeSource = ref<SearchSource>("local");
 const searchQuery = ref("");
 
-const scopeTabs = computed(() => [
-  { key: "local", label: t("classical.search.tabLocal") },
-  { key: "online", label: t("classical.search.tabOnline") },
-]);
+const isLocalSource = computed(() => activeSource.value === "local");
+const isStreamingSource = computed(() => activeSource.value === "streaming");
+const isOnlineSource = computed(() => isOnlineSearchPlatform(activeSource.value));
 
 const trimmedQuery = computed(() => searchQuery.value.trim());
 
 const parsedLink = computed(() =>
-  searchScope.value === "online" ? parseMusicLink(trimmedQuery.value) : null,
+  isOnlineSource.value ? parseMusicLink(trimmedQuery.value) : null,
 );
 
 const activePlatform = computed<Platform>(() =>
-  coreCapabilities.supportsPlatform(status.searchPlatform) ? status.searchPlatform : "netease",
+  isOnlineSearchPlatform(activeSource.value)
+    ? activeSource.value
+    : coreCapabilities.supportsPlatform(status.searchPlatform)
+      ? status.searchPlatform
+      : "netease",
 );
 
 const hotItems = ref<HotSearchItem[]>([]);
 
 const loadHot = async (): Promise<void> => {
-  if (searchScope.value !== "online") return;
+  if (!isOnlineSource.value) return;
   try {
     hotItems.value = await getHotSearches(activePlatform.value);
   } catch (err) {
@@ -130,7 +143,8 @@ const pickLocalComposer = async (name: string): Promise<void> => {
     void router.push({ name: "composer-detail", params: { id: exact.id } });
     return;
   }
-  void router.push({ name: "search", query: { q: name } });
+  status.searchSource = "local";
+  void router.push({ name: "search", query: { q: name, source: "local" } });
 };
 
 const openLocalWork = (work: LocalQuickSearchResult["works"][number]): void => {
@@ -185,7 +199,12 @@ const pickLocalTrack = async (track: Track): Promise<void> => {
 };
 
 const onScopeChange = (value: string): void => {
-  searchScope.value = value === "online" ? "online" : "local";
+  const next = resolveAvailableSource(value);
+  activeSource.value = next;
+  status.searchSource = next;
+  if (isOnlineSearchPlatform(next)) {
+    status.searchPlatform = next;
+  }
 };
 
 const EMPTY_SUGGEST: SuggestData = {
@@ -259,7 +278,11 @@ const submit = (raw: string): void => {
   const word = raw.trim();
   if (!word) return;
   data.addSearchHistory(word);
-  router.push({ name: "search", query: { q: word } });
+  status.searchSource = activeSource.value;
+  if (isOnlineSearchPlatform(activeSource.value)) {
+    status.searchPlatform = activeSource.value;
+  }
+  router.push({ name: "search", query: { q: word, source: activeSource.value } });
   dialogOpen.value = false;
 };
 
@@ -345,7 +368,7 @@ const activeIndex = ref(-1);
 
 const keyboardItems = computed(() => {
   const items: Array<{ id: string; action: () => void }> = [];
-  if (searchScope.value === "local") {
+  if (isLocalSource.value) {
     if (trimmedQuery.value) {
       items.push({ id: "quick", action: onSubmit });
       for (const composer of localResult.value.composers) {
@@ -378,6 +401,17 @@ const keyboardItems = computed(() => {
       }
       for (const nav of localQuickNav.value) {
         items.push({ id: `local-nav-${nav.key}`, action: () => openLocalRoute(nav.key) });
+      }
+    }
+    return items;
+  }
+
+  if (isStreamingSource.value) {
+    if (trimmedQuery.value) {
+      items.push({ id: "quick", action: onSubmit });
+    } else {
+      for (const word of data.searchHistory) {
+        items.push({ id: `history-${word}`, action: () => onPickKeyword(word) });
       }
     }
     return items;
@@ -457,6 +491,12 @@ const onMouseMove = () => {
   }
 };
 
+watch([activeSource, availableSourceKeys], ([source, keys]) => {
+  if (!keys.includes(source)) {
+    activeSource.value = "local";
+  }
+});
+
 watch(trimmedQuery, (kw, prev) => {
   suggest.value = { ...EMPTY_SUGGEST };
   localResult.value = { ...EMPTY_LOCAL_RESULT };
@@ -464,38 +504,31 @@ watch(trimmedQuery, (kw, prev) => {
   localSearchSeq++;
   if (kw) {
     if (!prev) bodyHeight.value = 0;
-    if (searchScope.value === "local") loadLocalSuggest(kw);
-    else loadSuggest(kw);
+    if (isLocalSource.value) loadLocalSuggest(kw);
+    else if (isOnlineSource.value) loadSuggest(kw);
   } else {
     localLoading.value = false;
   }
 });
 
-watch(searchScope, (scope) => {
+watch(activeSource, (source) => {
   activeIndex.value = -1;
   if (!dialogOpen.value) return;
-  if (scope === "local") {
-    localResult.value = { ...EMPTY_LOCAL_RESULT };
-    localLoadedQuery.value = "";
+  localResult.value = { ...EMPTY_LOCAL_RESULT };
+  localLoadedQuery.value = "";
+  suggest.value = { ...EMPTY_SUGGEST };
+  if (source === "local") {
+    hotItems.value = [];
     if (trimmedQuery.value) loadLocalSuggest(trimmedQuery.value);
-  } else {
-    suggest.value = { ...EMPTY_SUGGEST };
-    if (trimmedQuery.value) {
-      loadSuggest(trimmedQuery.value);
-    } else if (hotItems.value.length === 0) {
-      void loadHot();
-    }
-  }
-});
-
-watch(activePlatform, () => {
-  if (searchScope.value !== "online") return;
-  if (trimmedQuery.value) {
-    suggest.value = { ...EMPTY_SUGGEST };
-    loadSuggest(trimmedQuery.value);
+  } else if (source === "streaming") {
+    hotItems.value = [];
   } else {
     hotItems.value = [];
-    if (dialogOpen.value) void loadHot();
+    if (trimmedQuery.value) {
+      loadSuggest(trimmedQuery.value);
+    } else {
+      void loadHot();
+    }
   }
 });
 
@@ -504,7 +537,19 @@ watch(dialogOpen, (open) => {
     searchQuery.value = "";
     localResult.value = { ...EMPTY_LOCAL_RESULT };
     localLoadedQuery.value = "";
-    if (searchScope.value === "online") void loadHot();
+    suggest.value = { ...EMPTY_SUGGEST };
+    activeSource.value = resolveContextualSearchSource({
+      routeName: route.name,
+      routePath: route.path,
+      routeQuerySource: route.query.source,
+      persistedSource: status.searchSource,
+      availableSources: availableSourceKeys.value,
+    });
+    if (isOnlineSearchPlatform(activeSource.value)) {
+      status.searchPlatform = activeSource.value;
+      hotItems.value = [];
+      void loadHot();
+    }
   } else {
     bodyHeight.value = null;
     activeIndex.value = -1;
@@ -541,22 +586,22 @@ watch(dialogOpen, (open) => {
   >
     <div class="flex flex-col">
       <div class="flex flex-col gap-2.5 px-4 pt-4 pb-3">
-        <div class="w-52">
-          <STabs
-            :model-value="searchScope"
-            :tabs="scopeTabs"
-            type="segment"
-            size="small"
-            round
-            @update:model-value="onScopeChange"
-          />
+        <div v-if="hasMultipleSources" class="max-w-full overflow-x-auto">
+          <div class="inline-block min-w-52">
+            <STabs
+              :model-value="activeSource"
+              :tabs="sourceTabs"
+              type="segment"
+              size="small"
+              round
+              @update:model-value="onScopeChange"
+            />
+          </div>
         </div>
         <NavSearchInput
           v-model="searchQuery"
           :placeholder="
-            searchScope === 'local'
-              ? t('classical.search.localPlaceholder')
-              : t('nav.searchPlaceholder')
+            isLocalSource ? t('classical.search.localPlaceholder') : t('nav.searchPlaceholder')
           "
           @keydown="onKeydown"
         />
@@ -567,7 +612,7 @@ watch(dialogOpen, (open) => {
           class="max-h-[65vh] overflow-y-auto px-4 pb-4 flex flex-col gap-4"
           @mousemove="onMouseMove"
         >
-          <template v-if="searchScope === 'local'">
+          <template v-if="isLocalSource">
             <template v-if="trimmedQuery">
               <div class="flex flex-col gap-1.5">
                 <div class="px-2 flex items-center gap-1.5 text-sm font-medium text-primary">
@@ -785,6 +830,62 @@ watch(dialogOpen, (open) => {
                 class="py-4 text-center text-xs text-on-surface-variant/45"
               >
                 {{ t("classical.search.localEmpty") }}
+              </div>
+            </template>
+          </template>
+
+          <template v-else-if="isStreamingSource">
+            <div v-if="trimmedQuery" class="flex flex-col gap-1.5">
+              <div class="px-2 flex items-center gap-1.5 text-sm font-medium text-primary">
+                <IconLucideZap class="size-4" />
+                <span>{{ t("nav.searchSection.quick") }}</span>
+              </div>
+              <div
+                class="min-w-0 flex items-center gap-2.5 px-2 py-1.5 rounded-lg cursor-pointer hover:bg-on-surface/5 transition-colors duration-200"
+                :class="{ 'bg-on-surface/5': isActive('quick') }"
+                data-search-id="quick"
+                @click="onSubmit"
+              >
+                <span class="flex-1 truncate text-sm text-on-surface">
+                  {{ t("nav.searchGoto", { keyword: trimmedQuery }) }}
+                </span>
+                <IconLucideArrowRight class="size-4 shrink-0 text-on-surface-variant" />
+              </div>
+            </div>
+            <template v-else>
+              <div v-if="data.searchHistory.length > 0" class="flex flex-col gap-2">
+                <div class="px-2 flex items-center justify-between">
+                  <div class="flex items-center gap-1.5 text-sm font-medium text-primary">
+                    <IconLucideHistory class="size-4" />
+                    <span>{{ t("nav.searchSection.history") }}</span>
+                  </div>
+                  <SButton variant="ghost" size="tiny" circle @click="onClearHistory">
+                    <template #icon><IconLucideTrash2 /></template>
+                  </SButton>
+                </div>
+                <div class="flex flex-wrap gap-1.5">
+                  <STag
+                    v-for="word in data.searchHistory"
+                    :key="word"
+                    type="default"
+                    round
+                    closable
+                    class="max-w-50 cursor-pointer hover:bg-on-surface/20 transition-colors duration-200"
+                    :class="{ 'bg-on-surface/20': isActive(`history-${word}`) }"
+                    :data-search-id="`history-${word}`"
+                    @click="onPickKeyword(word)"
+                    @close="onRemoveHistory(word)"
+                  >
+                    <span class="truncate">{{ word }}</span>
+                  </STag>
+                </div>
+              </div>
+              <div
+                v-else
+                class="py-10 flex flex-col items-center justify-center gap-2 text-on-surface-variant/40"
+              >
+                <IconLucideSearch class="size-8" />
+                <span class="text-xs">{{ t("nav.searchEmpty") }}</span>
               </div>
             </template>
           </template>

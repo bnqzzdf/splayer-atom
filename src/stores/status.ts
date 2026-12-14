@@ -8,6 +8,7 @@ import type {
   PlaybackAutoCloseWaitMode,
 } from "@shared/types/player";
 import type { Platform } from "@shared/types/platform";
+import type { SearchSource } from "@/composables/useSearchSources";
 import type { ContentScope } from "@/types/collection";
 export type { RepeatMode, ShuffleMode } from "@shared/types/player";
 import * as queue from "./queue";
@@ -61,6 +62,7 @@ export const useStatusStore = defineStore(
     });
     const lyricOffsetMs = ref(0);
     const searchPlatform = ref<Platform>("netease");
+    const searchSource = ref<SearchSource>("local");
     const myPlaylistSource = ref<ContentScope>("local");
     const likedPageTab = ref<ContentScope>("local");
     const settingsCategory = ref("");
@@ -111,6 +113,7 @@ export const useStatusStore = defineStore(
       abLoop,
       lyricOffsetMs,
       searchPlatform,
+      searchSource,
       myPlaylistSource,
       likedPageTab,
       settingsCategory,
@@ -125,6 +128,7 @@ export const useStatusStore = defineStore(
       pick: [
         "heartMode",
         "searchPlatform",
+        "searchSource",
         "myPlaylistSource",
         "likedPageTab",
         "settingsCategory",

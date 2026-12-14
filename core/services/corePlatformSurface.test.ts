@@ -5,6 +5,7 @@ import test from "node:test";
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
 
 const searchPageSource = read("../../src/pages/Search.vue");
+const searchSourcesSource = read("../../src/composables/useSearchSources.ts");
 const capabilitiesStoreSource = read("../../src/stores/coreCapabilities.ts");
 const hotSource = read("../../src/apis/search/hot.ts");
 const suggestSource = read("../../src/apis/search/suggest.ts");
@@ -19,16 +20,18 @@ test("search platform tabs are gated by the Core capability projection", () => {
   assert.match(capabilitiesStoreSource, /supportsPlatform = \(platform: ManagedProviderPlatform\)/);
   assert.match(capabilitiesStoreSource, /capabilities\.value\[platform\] !== false/);
 
-  assert.match(searchPageSource, /useCoreCapabilitiesStore\(\)/);
-  assert.match(searchPageSource, /useProviderSessionsStore\(\)/);
-  assert.match(searchPageSource, /coreCapabilities\.supportsPlatform\(platform\)/);
-  assert.match(searchPageSource, /providerSessions\.isAuthenticated\(platform\)/);
-  assert.match(searchPageSource, /ALL_PLATFORMS\.filter\(isSearchPlatformAvailable\)/);
+  assert.match(searchSourcesSource, /useCoreCapabilitiesStore\(\)/);
+  assert.match(searchSourcesSource, /useProviderSessionsStore\(\)/);
+  assert.match(searchSourcesSource, /coreCapabilities\.supportsPlatform\(platform\)/);
+  assert.match(searchSourcesSource, /providerSessions\.isAuthenticated\(platform\)/);
+  assert.match(searchSourcesSource, /ALL_PLATFORMS\.filter\(isSearchPlatformAvailable\)/);
+  assert.match(searchPageSource, /useSearchSources\(\)/);
   assert.match(searchPageSource, /const searchSource = ref<SearchSource>\("local"\)/);
-  assert.match(searchPageSource, /\[searchSource, platformTabs\]/);
+  assert.match(searchPageSource, /resolveAvailableSource\(candidateSource\)/);
+  assert.match(navSearchSource, /useSearchSources\(\)/);
   assert.match(
-    searchPageSource,
-    /if \(!availableTabs\.some\(\(tab\) => tab\.key === source\)\) searchSource\.value = "local"/,
+    navSearchSource,
+    /if \(!keys\.includes\(source\)\) \{[\s\S]*activeSource\.value = "local"/,
   );
 });
 

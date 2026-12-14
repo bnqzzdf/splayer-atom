@@ -3,6 +3,14 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 const searchPageSource = readFileSync(new URL("../../pages/Search.vue", import.meta.url), "utf8");
+const searchSourcesSource = readFileSync(
+  new URL("../../composables/useSearchSources.ts", import.meta.url),
+  "utf8",
+);
+const navSearchSource = readFileSync(
+  new URL("../../components/layout/NavSearch.vue", import.meta.url),
+  "utf8",
+);
 const searchApiSource = readFileSync(
   new URL("../../apis/search/index.ts", import.meta.url),
   "utf8",
@@ -31,10 +39,12 @@ const streamingStoreSource = readFileSync(
 
 test("Atom formal renderer exposes authenticated Core-managed online search providers", () => {
   assert.match(
-    searchPageSource,
-    /coreCapabilities\.supportsPlatform\(platform\) &&\s+providerSessions\.isAuthenticated\(platform\)/,
+    searchSourcesSource,
+    /coreCapabilities\.supportsPlatform\(platform\) && providerSessions\.isAuthenticated\(platform\)/,
   );
-  assert.match(searchPageSource, /ALL_PLATFORMS\.filter\(isSearchPlatformAvailable\)/);
+  assert.match(searchSourcesSource, /ALL_PLATFORMS\.filter\(isSearchPlatformAvailable\)/);
+  assert.match(searchPageSource, /useSearchSources\(\)/);
+  assert.match(navSearchSource, /useSearchSources\(\)/);
   assert.doesNotMatch(searchPageSource, /ANONYMOUS_SEARCH_PLATFORMS/);
   assert.doesNotMatch(searchPageSource, /atomSearchPlatforms/);
   assert.match(providerSessionsSource, /const initialized = ref\(false\)/);
@@ -43,6 +53,7 @@ test("Atom formal renderer exposes authenticated Core-managed online search prov
     /searchSource\.value === "qobuz" \|\| searchSource\.value === "tidal"[\s\S]{0,80}items\.slice\(0, 1\)/,
   );
   assert.match(statusStoreSource, /searchPlatform = ref<Platform>\("netease"\)/);
+  assert.match(statusStoreSource, /searchSource = ref<SearchSource>\("local"\)/);
 
   assert.match(searchApiSource, /import \* as qqmusic from "\.\/qqmusic"/);
   assert.match(searchApiSource, /import \* as kugou from "\.\/kugou"/);
@@ -59,22 +70,23 @@ test("Atom formal renderer exposes authenticated Core-managed online search prov
   assert.match(pluginPlaybackSource, /kugou: "kg"/);
 });
 
-test("Web reuses the library API for local song album and artist search", () => {
-  assert.match(searchPageSource, /\{ key: "local", label: t\("search\.source\.local"\) \}/);
-  assert.match(searchPageSource, /searchSource\.value === "local".*items\.slice\(0, 3\)/);
+test("Web reuses the library API for local classical work, composer, album, and track search", () => {
+  assert.match(searchSourcesSource, /\{ key: "local", label: t\("search\.source\.local"\) \}/);
+  assert.match(searchPageSource, /LOCAL_TAB_KEYS: readonly TabKey\[] = \["works", "composers", "albums", "songs"\]/);
+  assert.match(searchPageSource, /libraryClient\.getWorks\?\.\(\{ q: requestKeyword \}\)/);
+  assert.match(searchPageSource, /libraryClient\.getComposers\?\.\(\{ q: requestKeyword \}\)/);
+  assert.match(searchPageSource, /libraryClient\.getAlbums\(\{ q: requestKeyword \}\)/);
   assert.match(searchPageSource, /libraryClient\.searchTracks\(requestKeyword\)/);
-  assert.match(searchPageSource, /libraryClient\.getAlbums\(\)/);
-  assert.match(searchPageSource, /libraryClient\.getArtists\(\)/);
   assert.match(searchPageSource, /source: searchSource, albumId: item\.id/);
   assert.match(searchPageSource, /source: searchSource, artistId: item\.id/);
   assert.doesNotMatch(searchPageSource, /webSearchPlatforms/);
 });
 
 test("Media source search reuses the Core streaming search projection", () => {
-  assert.match(searchPageSource, /type SearchSource = Platform \| "local" \| "streaming"/);
-  assert.match(searchPageSource, /useStreamingStore\(\)/);
-  assert.match(searchPageSource, /void streaming\.init\(\)/);
-  assert.match(searchPageSource, /key: "streaming", label: t\("search\.source\.streaming"\)/);
+  assert.match(searchSourcesSource, /export type SearchSource = Platform \| "local" \| "streaming"/);
+  assert.match(searchSourcesSource, /useStreamingStore\(\)/);
+  assert.match(searchSourcesSource, /void streaming\.init\(\)/);
+  assert.match(searchSourcesSource, /key: "streaming" as const, label: t\("search\.source\.streaming"\)/);
   assert.match(searchPageSource, /response = await streaming\.search\(requestKeyword\)/);
   assert.match(searchPageSource, /response\.playlists\.map/);
   assert.match(searchPageSource, /source: searchSource, name: item\.title/);

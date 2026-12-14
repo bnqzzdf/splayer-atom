@@ -1,19 +1,24 @@
 <script setup lang="ts">
 defineOptions({ name: "SearchPage" });
 
-import type { AlbumSummary, ArtistSummary } from "@shared/types/library";
+import type { AlbumSummary, ComposerSummary, WorkSummary } from "@shared/types/library";
 import type { Track } from "@shared/types/player";
-import { ALL_PLATFORMS, PLATFORM_SHORT_NAME, type Platform } from "@shared/types/platform";
+import { PLATFORM_SHORT_NAME, type Platform } from "@shared/types/platform";
 import type { CoverItem } from "@/types/artist";
 import { searchSongs, searchAlbums, searchArtists, searchPlaylists } from "@/apis/search";
 import SongList from "@/components/list/SongList.vue";
 import CoverList from "@/components/list/CoverList.vue";
 import StreamingLoginDialog from "@/components/modals/StreamingLoginDialog.vue";
 import IconLucideLogIn from "~icons/lucide/log-in";
+import IconLucideFeather from "~icons/lucide/feather";
+import IconLucideLayers from "~icons/lucide/layers";
+import IconLucideChevronRight from "~icons/lucide/chevron-right";
 import { useStatusStore } from "@/stores/status";
-import { useProviderSessionsStore } from "@/stores/providerSessions";
-import { useCoreCapabilitiesStore } from "@/stores/coreCapabilities";
-import { useStreamingStore } from "@/stores/streaming";
+import {
+  isOnlineSearchPlatform,
+  type SearchSource,
+  useSearchSources,
+} from "@/composables/useSearchSources";
 import { navigateToAlbum, navigateToArtist, navigateToPlaylist } from "@/utils/navigate";
 import { libraryClient } from "@/core/libraryClient";
 
@@ -21,55 +26,44 @@ const { t } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const status = useStatusStore();
-const providerSessions = useProviderSessionsStore();
-const coreCapabilities = useCoreCapabilitiesStore();
-const streaming = useStreamingStore();
-void streaming.init();
+const {
+  sourceTabs,
+  availableSourceKeys,
+  hasMultipleSources,
+  resolveAvailableSource,
+  providerSessions,
+  coreCapabilities,
+  streaming,
+} = useSearchSources();
 
-type SearchSource = Platform | "local" | "streaming";
-type TabKey = "songs" | "albums" | "artists" | "playlists";
+type TabKey = "works" | "composers" | "songs" | "albums" | "artists" | "playlists";
 
-const TAB_KEYS: readonly TabKey[] = ["songs", "albums", "artists", "playlists"];
+const LOCAL_TAB_KEYS: readonly TabKey[] = ["works", "composers", "albums", "songs"];
+const REMOTE_TAB_KEYS: readonly TabKey[] = ["songs", "albums", "artists", "playlists"];
 
 const PAGE_SIZE = 50;
 
-const activeTab = ref<TabKey>("songs");
+const activeTab = ref<TabKey>("works");
 
 const keyword = ref("");
 const searchSource = ref<SearchSource>("local");
 
 const tabs = computed(() => {
-  const items = [
+  if (searchSource.value === "local") {
+    return [
+      { key: "works", label: t("search.tabs.works") },
+      { key: "composers", label: t("search.tabs.composers") },
+      { key: "albums", label: t("search.tabs.albums") },
+      { key: "songs", label: t("search.tabs.tracks") },
+    ];
+  }
+  return [
     { key: "songs", label: t("search.tabs.songs") },
     { key: "albums", label: t("search.tabs.albums") },
     { key: "artists", label: t("search.tabs.artists") },
     { key: "playlists", label: t("search.tabs.playlists") },
   ];
-  if (searchSource.value === "local") return items.slice(0, 3);
-  return items;
 });
-
-const isSearchPlatformAvailable = (platform: Platform): boolean =>
-  coreCapabilities.supportsPlatform(platform) && providerSessions.isAuthenticated(platform);
-
-const platformTabs = computed(() => {
-  const online = ALL_PLATFORMS.filter(isSearchPlatformAvailable).map((key) => ({
-    key,
-    label: PLATFORM_SHORT_NAME[key],
-  }));
-  const mediaSource = streaming.activeServer
-    ? [{ key: "streaming", label: t("search.source.streaming") }]
-    : [];
-  return [{ key: "local", label: t("search.source.local") }, ...mediaSource, ...online];
-});
-
-watch(
-  [searchSource, platformTabs],
-  ([source, availableTabs]) => {
-    if (!availableTabs.some((tab) => tab.key === source)) searchSource.value = "local";
-  },
-  { immediate: true },
-);
 
 interface TabState<T> {
   items: T[];
@@ -90,6 +84,8 @@ const createState = <T,>(): TabState<T> => ({
 });
 
 const states = reactive({
+  works: createState<WorkSummary>(),
+  composers: createState<ComposerSummary>(),
   songs: createState<Track>(),
   albums: createState<CoverItem>(),
   artists: createState<CoverItem>(),
@@ -122,42 +118,31 @@ const fetchTab = async (tab: TabKey, append: boolean): Promise<void> => {
   const requestKeyword = keyword.value;
   try {
     const offset = append ? state.items.length : 0;
-    let result: { items: Array<Track | CoverItem>; total: number; hasMore: boolean };
+    let result: { items: Array<Track | CoverItem | WorkSummary | ComposerSummary>; total: number; hasMore: boolean };
     if (requestSource === "local") {
-      let all: Array<Track | CoverItem>;
-      if (tab === "songs") {
+      let all: Array<Track | CoverItem | WorkSummary | ComposerSummary>;
+      if (tab === "works") {
+        const response = await libraryClient.getWorks?.({ q: requestKeyword });
+        if (response && !response.success) throw new Error(response.error ?? "LOCAL_SEARCH_FAILED");
+        all = response?.data ?? [];
+      } else if (tab === "composers") {
+        const response = await libraryClient.getComposers?.({ q: requestKeyword });
+        if (response && !response.success) throw new Error(response.error ?? "LOCAL_SEARCH_FAILED");
+        all = response?.data ?? [];
+      } else if (tab === "songs") {
         const response = await libraryClient.searchTracks(requestKeyword);
         if (!response.success) throw new Error(response.error ?? "LOCAL_SEARCH_FAILED");
         all = response.data ?? [];
       } else if (tab === "albums") {
-        const response = await libraryClient.getAlbums();
+        const response = await libraryClient.getAlbums({ q: requestKeyword });
         if (!response.success) throw new Error(response.error ?? "LOCAL_SEARCH_FAILED");
-        const needle = requestKeyword.toLocaleLowerCase();
-        all = (response.data ?? [])
-          .filter(
-            (album: AlbumSummary) =>
-              album.name.toLocaleLowerCase().includes(needle) ||
-              album.artist.toLocaleLowerCase().includes(needle),
-          )
-          .map((album: AlbumSummary) => ({
-            id: album.id,
-            title: album.name,
-            cover: album.cover,
-            subtitle: album.artist,
-            trackCount: album.trackCount,
-          }));
-      } else if (tab === "artists") {
-        const response = await libraryClient.getArtists();
-        if (!response.success) throw new Error(response.error ?? "LOCAL_SEARCH_FAILED");
-        const needle = requestKeyword.toLocaleLowerCase();
-        all = (response.data ?? [])
-          .filter((artist: ArtistSummary) => artist.name.toLocaleLowerCase().includes(needle))
-          .map((artist: ArtistSummary) => ({
-            id: artist.name,
-            title: artist.name,
-            cover: artist.cover,
-            trackCount: artist.trackCount,
-          }));
+        all = (response.data ?? []).map((album: AlbumSummary) => ({
+          id: album.id,
+          title: album.name,
+          cover: album.cover,
+          subtitle: album.artist,
+          trackCount: album.trackCount,
+        }));
       } else {
         all = [];
       }
@@ -195,7 +180,8 @@ const fetchTab = async (tab: TabKey, append: boolean): Promise<void> => {
       const items = all.slice(offset, offset + PAGE_SIZE);
       result = { items, total: all.length, hasMore: offset + items.length < all.length };
     } else {
-      result = await (fetchers[tab] as typeof searchSongs)(
+      const remoteTab = tab === "works" || tab === "composers" ? "songs" : tab;
+      result = await (fetchers[remoteTab] as typeof searchSongs)(
         requestSource,
         requestKeyword,
         offset,
@@ -250,13 +236,36 @@ let lastLoadedStreamingServerId = streaming.activeServerId;
 const syncFromRoute = (): void => {
   if (route.name !== "search") return;
   const q = typeof route.query.q === "string" ? route.query.q.trim() : "";
-  const requestedTab =
-    typeof route.query.tab === "string" && (TAB_KEYS as readonly string[]).includes(route.query.tab)
-      ? (route.query.tab as TabKey)
-      : "songs";
-  const tab: TabKey =
-    searchSource.value === "local" && requestedTab === "playlists" ? "songs" : requestedTab;
-  if (tab !== requestedTab) void router.replace({ query: { ...route.query, tab } });
+  const candidateSource =
+    route.query.source !== undefined ? route.query.source : status.searchSource;
+
+  // 等待会话状态初次水合完成后再裁决在线平台是否回退本机，避免刷新时过早改写 URL
+  if (
+    typeof candidateSource === "string" &&
+    (candidateSource as SearchSource) !== "local" &&
+    (candidateSource as SearchSource) !== "streaming" &&
+    isOnlineSearchPlatform(candidateSource as SearchSource) &&
+    coreCapabilities.supportsPlatform(candidateSource as Platform) &&
+    !providerSessions.initialized
+  ) {
+    return;
+  }
+
+  const resolvedSource = resolveAvailableSource(candidateSource);
+  searchSource.value = resolvedSource;
+  status.searchSource = resolvedSource;
+  if (isOnlineSearchPlatform(resolvedSource)) {
+    status.searchPlatform = resolvedSource;
+  }
+
+  const allowedTabs = resolvedSource === "local" ? LOCAL_TAB_KEYS : REMOTE_TAB_KEYS;
+  const fallbackTab: TabKey = resolvedSource === "local" ? "works" : "songs";
+  const rawTab = typeof route.query.tab === "string" ? (route.query.tab as TabKey) : undefined;
+  const tab: TabKey = rawTab && allowedTabs.includes(rawTab) ? rawTab : fallbackTab;
+
+  if (route.query.source !== resolvedSource || route.query.tab !== tab) {
+    void router.replace({ query: { ...route.query, source: resolvedSource, tab } });
+  }
 
   activeTab.value = tab;
   keyword.value = q;
@@ -278,27 +287,44 @@ const syncFromRoute = (): void => {
 };
 
 watch(
-  () => [route.name, route.query.q, route.query.tab, searchSource.value, streaming.activeServerId],
+  () => [
+    route.name,
+    route.query.q,
+    route.query.tab,
+    route.query.source,
+    availableSourceKeys.value,
+    providerSessions.initialized,
+    streaming.activeServerId,
+  ],
   syncFromRoute,
   { immediate: true },
 );
 
 const onTabSwitch = (key: string): void => {
-  router.replace({ query: { ...route.query, tab: key } });
+  void router.replace({ query: { ...route.query, source: searchSource.value, tab: key } });
 };
 
 const onPlatformSwitch = (key: string): void => {
-  if (key === "local") {
-    searchSource.value = "local";
-    return;
+  const next = resolveAvailableSource(key);
+  status.searchSource = next;
+  if (isOnlineSearchPlatform(next)) {
+    status.searchPlatform = next;
   }
-  if (key === "streaming") {
-    searchSource.value = "streaming";
-    return;
-  }
-  const platform = key as Platform;
-  status.searchPlatform = platform;
-  searchSource.value = platform;
+  const allowedTabs = next === "local" ? LOCAL_TAB_KEYS : REMOTE_TAB_KEYS;
+  const nextTab: TabKey = allowedTabs.includes(activeTab.value)
+    ? activeTab.value
+    : next === "local"
+      ? "works"
+      : "songs";
+  void router.replace({ query: { ...route.query, source: next, tab: nextTab } });
+};
+
+const openWork = (work: WorkSummary): void => {
+  void router.push({ name: "work-detail", params: { id: work.id } });
+};
+
+const openComposer = (composerId: string): void => {
+  void router.push({ name: "composer-detail", params: { id: composerId } });
 };
 
 const onRetry = (): void => {
@@ -367,17 +393,19 @@ const onLoginDialogClose = (open: boolean): void => {
         </h1>
 
         <div
+          v-if="hasMultipleSources"
           class="w-full sm:w-auto shrink-0 max-w-full overflow-x-auto"
-          :class="streaming.activeServer ? 'sm:w-104' : 'sm:w-64'"
         >
-          <STabs
-            :model-value="searchSource"
-            :tabs="platformTabs"
-            type="segment"
-            size="small"
-            round
-            @update:model-value="onPlatformSwitch"
-          />
+          <div class="inline-block min-w-52">
+            <STabs
+              :model-value="searchSource"
+              :tabs="sourceTabs"
+              type="segment"
+              size="small"
+              round
+              @update:model-value="onPlatformSwitch"
+            />
+          </div>
         </div>
       </div>
       <STabs :model-value="activeTab" :tabs="tabs" @update:model-value="onTabSwitch" />
@@ -457,8 +485,137 @@ const onLoginDialogClose = (open: boolean): void => {
     </div>
 
     <div v-else class="flex-1 min-h-0">
+      <div
+        v-if="activeTab === 'works'"
+        class="h-full overflow-y-auto px-5 pt-2 pb-8 flex flex-col gap-2.5"
+      >
+        <div
+          v-for="work in states.works.items"
+          :key="work.id"
+          role="button"
+          tabindex="0"
+          class="group flex cursor-pointer items-center gap-3.5 rounded-2xl border border-solid border-primary/12 bg-surface-panel px-4 py-3 text-left transition-all hover:border-primary/35 hover:bg-primary/6"
+          @click="openWork(work)"
+          @keydown.enter="openWork(work)"
+        >
+          <SImg
+            v-if="work.cover"
+            :src="work.cover"
+            :alt="work.title"
+            class="size-14 shrink-0 rounded-xl"
+          />
+          <div
+            v-else
+            class="flex size-14 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary"
+          >
+            <IconLucideLayers class="size-6 opacity-75" />
+          </div>
+          <div class="min-w-0 flex-1">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button
+                v-if="work.composerName && work.composerId"
+                type="button"
+                class="text-xs font-semibold text-primary hover:underline"
+                @click.stop="openComposer(work.composerId)"
+              >
+                {{ work.composerName }}
+              </button>
+              <span v-else-if="work.composerName" class="text-xs font-semibold text-primary">
+                {{ work.composerName }}
+              </span>
+              <STag v-if="work.catalogNumber" type="primary" size="small" round>
+                {{ work.catalogNumber }}
+              </STag>
+              <STag type="default" size="small" round>
+                {{ t("classical.works.recordingsBadge", { count: work.recordingCount }) }}
+              </STag>
+              <STag type="default" size="small" round>
+                {{ t("classical.movementsCount", { count: work.trackCount }) }}
+              </STag>
+            </div>
+            <div
+              class="mt-1 line-clamp-2 break-words text-sm sm:text-base font-semibold leading-snug text-on-surface group-hover:text-primary"
+            >
+              {{ work.title }}
+            </div>
+            <div
+              v-if="work.conductors.length || work.ensembles.length"
+              class="mt-1 truncate text-xs text-on-surface-variant/65"
+            >
+              {{ [...work.conductors.slice(0, 3), ...work.ensembles.slice(0, 2)].join(" · ") }}
+            </div>
+          </div>
+          <IconLucideChevronRight
+            class="size-4 shrink-0 text-on-surface-variant/35 group-hover:text-primary"
+          />
+        </div>
+        <div v-if="states.works.hasMore" class="pt-2 flex justify-center">
+          <SButton
+            variant="secondary"
+            size="small"
+            :loading="states.works.loadingMore"
+            @click="onReachBottom('works')"
+          >
+            {{ t("common.loadMore") }}
+          </SButton>
+        </div>
+      </div>
+
+      <div
+        v-else-if="activeTab === 'composers'"
+        class="h-full overflow-y-auto px-5 pt-2 pb-8"
+      >
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          <button
+            v-for="composer in states.composers.items"
+            :key="composer.id"
+            type="button"
+            class="group flex items-center gap-3.5 rounded-2xl border border-solid border-primary/12 bg-surface-panel p-3.5 text-left transition-all duration-200 hover:border-primary/35 hover:bg-primary/6"
+            @click="openComposer(composer.id)"
+          >
+            <div
+              class="relative flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-primary/10 text-primary"
+            >
+              <SImg
+                v-if="composer.cover"
+                :src="composer.cover"
+                :alt="composer.name"
+                class="size-full transition-transform duration-300 group-hover:scale-105"
+              />
+              <IconLucideFeather v-else class="size-7 opacity-75" />
+            </div>
+            <div class="min-w-0 flex-1">
+              <div
+                class="line-clamp-2 break-words text-base font-semibold leading-snug text-on-surface group-hover:text-primary"
+              >
+                {{ composer.name }}
+              </div>
+              <div v-if="composer.period" class="mt-1">
+                <span class="rounded bg-on-surface/7 px-1.5 py-0.5 text-[11px] text-on-surface-variant/75">
+                  {{ composer.period }}
+                </span>
+              </div>
+              <div class="mt-1.5 truncate text-xs tabular-nums text-on-surface-variant/55">
+                {{ t("classical.composers.worksCount", { count: composer.workCount }) }}
+                · {{ t("classical.composers.albumsCount", { count: composer.albumCount }) }}
+              </div>
+            </div>
+          </button>
+        </div>
+        <div v-if="states.composers.hasMore" class="pt-4 flex justify-center">
+          <SButton
+            variant="secondary"
+            size="small"
+            :loading="states.composers.loadingMore"
+            @click="onReachBottom('composers')"
+          >
+            {{ t("common.loadMore") }}
+          </SButton>
+        </div>
+      </div>
+
       <SongList
-        v-if="activeTab === 'songs'"
+        v-else-if="activeTab === 'songs'"
         :items="states.songs.items"
         :source="searchSource"
         :show-size="false"

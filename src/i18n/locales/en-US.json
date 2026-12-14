@@ -316,6 +316,9 @@
       "streaming": "Media Source"
     },
     "tabs": {
+      "works": "Works",
+      "composers": "Composers",
+      "tracks": "Tracks",
       "songs": "Songs",
       "albums": "Albums",
       "artists": "Artists",
