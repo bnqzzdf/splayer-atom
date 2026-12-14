@@ -1,7 +1,5 @@
 import type { Component } from "vue";
 import IconLucideHome from "~icons/lucide/home";
-import IconLucideMusic from "~icons/lucide/music";
-import IconLucideUser from "~icons/lucide/user";
 import IconLucideDisc3 from "~icons/lucide/disc-3";
 import IconLucideFeather from "~icons/lucide/feather";
 import IconLucideLayers from "~icons/lucide/layers";
@@ -32,8 +30,6 @@ const SIDEBAR_NAV_ENTRIES: SidebarNavEntry[] = [
   { key: "/composers", labelKey: "classical.nav.composers", icon: IconLucideFeather, hideable: true },
   { key: "/works", labelKey: "classical.nav.works", icon: IconLucideLayers, hideable: true },
   { key: "/performers", labelKey: "classical.nav.performers", icon: IconLucideUsers, hideable: true },
-  { key: "/artists/local", labelKey: "artist.label", icon: IconLucideUser, hideable: true },
-  { key: "/songs", labelKey: "nav.songs", icon: IconLucideMusic, hideable: true },
   { key: "/folders", labelKey: "folder.label", icon: IconLucideFolder, hideable: true },
   { key: "/stats", labelKey: "stats.label", icon: IconLucideChartPie, hideable: true },
   {
@@ -52,6 +48,28 @@ const SIDEBAR_NAV_ENTRIES: SidebarNavEntry[] = [
 export const SIDEBAR_NAV_META: Record<string, SidebarNavEntry> = Object.fromEntries(
   SIDEBAR_NAV_ENTRIES.map((entry) => [entry.key, entry]),
 );
+
+const DETAIL_ROUTE_PREFIX_TO_NAV_KEY: ReadonlyArray<readonly [prefix: string, navKey: string]> = [
+  ["/streaming", "/streaming"],
+  ["/collection/streaming/", "/streaming"],
+  ["/artist/streaming/", "/streaming"],
+  ["/collection/local/album/", "/albums/local"],
+  ["/artist/local/", "/performers"],
+  ["/box-set/", "/box-sets"],
+  ["/composer/", "/composers"],
+  ["/work/", "/works"],
+  ["/performer/", "/performers"],
+];
+
+export const resolveSidebarActiveKey = (path: string, menuKeys: readonly string[]): string => {
+  for (const [prefix, navKey] of DETAIL_ROUTE_PREFIX_TO_NAV_KEY) {
+    if (path.startsWith(prefix)) return navKey;
+  }
+  if (path.startsWith("/collection/") && !path.includes("/playlist/")) return "/albums/local";
+  return (
+    menuKeys.find((key) => path === key || (key !== "/" && path.startsWith(`${key}/`))) ?? ""
+  );
+};
 
 export const applySavedOrder = <T extends { key: string }>(items: T[], order: string[]): T[] => {
   if (order.length === 0) return items;

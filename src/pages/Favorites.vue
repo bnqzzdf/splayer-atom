@@ -323,12 +323,16 @@ const handleFavoriteAction = async (actionId: string, item: CoverItem): Promise<
             </span>
           </Transition>
         </div>
-        <STabs
-          :model-value="activeScope"
-          :tabs="scopeTabs"
-          type="segment"
-          @update:model-value="onScopeSwitch"
-        />
+        <div class="w-48 shrink-0">
+          <STabs
+            :model-value="activeScope"
+            :tabs="scopeTabs"
+            type="segment"
+            size="small"
+            round
+            @update:model-value="onScopeSwitch"
+          />
+        </div>
       </div>
       <STabs
         v-if="activeScope === 'local'"

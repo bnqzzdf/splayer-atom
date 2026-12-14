@@ -229,7 +229,7 @@ export const applyOverrideToTrackClassicalMeta = (
   return next;
 };
 
-type AuditIssueType = Exclude<MetadataAuditIssue, "all">;
+type AuditIssueType = Exclude<MetadataAuditIssue, "all" | "missing_any">;
 
 export const getMetadataAudit = (issue: MetadataAuditIssue = "all"): MetadataAuditResult => {
   const database = getDb();
@@ -249,6 +249,8 @@ export const getMetadataAudit = (issue: MetadataAuditIssue = "all"): MetadataAud
     ).map((row) => row.id),
   );
 
+  let missingAny = 0;
+  let autoGroupedTracks = 0;
   let missingComposer = 0;
   let missingWork = 0;
   let missingPerformer = 0;
@@ -294,6 +296,12 @@ export const getMetadataAudit = (issue: MetadataAuditIssue = "all"): MetadataAud
       trackIssues.push("missing_performer");
     }
 
+    const missingTrackIssues = trackIssues.filter((item) => item !== "heuristic_only");
+    const hasMissing = missingTrackIssues.length > 0;
+    const isAutoGroupedOnly = !hasMissing && trackIssues.includes("heuristic_only");
+    if (hasMissing) missingAny++;
+    else if (isAutoGroupedOnly) autoGroupedTracks++;
+
     const albumId = track.album?.id ?? `unassigned:${track.id}`;
     const albumName = track.album?.name ?? track.title;
     const isReadOnly = Boolean(track.cuePath || sacdIsoPathFromVirtual(track.path));
@@ -314,13 +322,20 @@ export const getMetadataAudit = (issue: MetadataAuditIssue = "all"): MetadataAud
     if (isReadOnly) entry.isReadOnlySource = true;
 
     const matchesFilter =
-      issue === "all" ? trackIssues.length > 0 : trackIssues.includes(issue);
+      issue === "all"
+        ? trackIssues.length > 0
+        : issue === "missing_any"
+          ? hasMissing
+          : trackIssues.includes(issue);
     if (matchesFilter) {
       entry.affectedTrackIds.push(track.id);
-      for (const ti of trackIssues) entry.issues.add(ti);
+      const recordedIssues = issue === "missing_any" ? missingTrackIssues : trackIssues;
+      for (const ti of recordedIssues) entry.issues.add(ti);
     }
     albumsMap.set(albumId, entry);
   }
+
+  const completeTracks = Math.max(0, visible.length - missingAny - autoGroupedTracks);
 
   const albums: MetadataAuditAlbumItem[] = [...albumsMap.values()]
     .filter((item) => item.affectedTrackIds.length > 0)
@@ -340,6 +355,9 @@ export const getMetadataAudit = (issue: MetadataAuditIssue = "all"): MetadataAud
   return {
     summary: {
       totalTracks: visible.length,
+      missingAny,
+      completeTracks,
+      autoGroupedTracks,
       missingComposer,
       missingWork,
       missingPerformer,

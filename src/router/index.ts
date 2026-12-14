@@ -29,12 +29,11 @@ const router = createRouter({
         },
         {
           path: "songs",
-          name: "songs",
-          component: () => import("@/pages/Songs.vue"),
+          redirect: "/albums/local",
         },
         {
           path: "library",
-          redirect: "/songs",
+          redirect: "/albums/local",
         },
         {
           path: "library/audit",
@@ -83,8 +82,7 @@ const router = createRouter({
         },
         {
           path: "artists/local",
-          name: "artist-list",
-          component: () => import("@/pages/LocalList.vue"),
+          redirect: "/performers",
         },
         {
           path: "albums/local",

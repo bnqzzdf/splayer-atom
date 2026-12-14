@@ -47,7 +47,7 @@ const overviewCards = computed<OverviewCard[]>(() => {
       key: "songs",
       icon: IconLucideMusic,
       value: stats ? String(stats.trackCount) : "--",
-      to: "/songs",
+      to: "/works",
     },
     {
       key: "albums",
@@ -59,7 +59,7 @@ const overviewCards = computed<OverviewCard[]>(() => {
       key: "artists",
       icon: IconLucideUser,
       value: stats ? String(stats.artistCount) : "--",
-      to: "/artists/local",
+      to: "/performers",
     },
     duration
       ? {

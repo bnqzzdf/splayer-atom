@@ -78,8 +78,6 @@ export const DEFAULT_SIDEBAR_NAV_GROUPS: SidebarNavGroup[] = [
       "/performers",
       "/box-sets",
       "/albums/local",
-      "/artists/local",
-      "/songs",
       "/folders",
       "/stats",
     ],

@@ -17,8 +17,8 @@
           "desc": "Native audio engine with broad lossless format support"
         },
         "streaming": {
-          "title": "Streaming Servers",
-          "desc": "Subsonic / Jellyfin / Emby and more"
+          "title": "Self-Hosted Media Source",
+          "desc": "Navidrome / Jellyfin / Emby / Subsonic and more"
         },
         "lyrics": {
           "title": "Rich Lyrics",
@@ -31,9 +31,9 @@
       "subtitle": "Add folders to scan and SPlayer Atom will index them automatically. You can add more later."
     },
     "streaming": {
-      "title": "Streaming Servers",
-      "subtitle": "Connect to Subsonic-compatible services, Jellyfin or Emby for seamless access to your home music server.",
-      "hint": "After finishing setup, head to Settings → Media Sources → Streaming to add a server and test the connection.",
+      "title": "Self-Hosted Media Source",
+      "subtitle": "Connect to self-hosted Subsonic-compatible services, Jellyfin, or Emby for seamless access to your home music server.",
+      "hint": "After finishing setup, head to Settings → Media Sources → Media Source Management to add a self-hosted server and test the connection.",
       "servers": {
         "subsonic": "Subsonic",
         "navidrome": "Navidrome",
@@ -323,8 +323,8 @@
     }
   },
   "streaming": {
-    "hint": "Connect to Media Source",
-    "hintDetail": "Add a personal streaming server with encrypted configuration",
+    "hint": "Connect to Self-Hosted Media Source",
+    "hintDetail": "Add a self-hosted server (Navidrome / Jellyfin / Emby / Subsonic) with encrypted credentials; the Media Source sidebar entry appears once added",
     "errorCode": {
       "auth": "Authentication failed",
       "network": "Network error",
@@ -338,7 +338,7 @@
       "playlists": "Playlists"
     },
     "empty": {
-      "noServer": "No streaming server configured",
+      "noServer": "No self-hosted media source configured",
       "addHint": "Click the button at the top right to add one",
       "goToSettings": "Go to settings",
       "notConnected": "Not connected to any server",
@@ -376,7 +376,7 @@
       }
     },
     "actions": {
-      "settings": "Streaming settings"
+      "settings": "Media Source Settings"
     }
   },
   "player": {
@@ -1335,10 +1335,6 @@
       "legacy": "Legacy log API",
       "ncbl": "NCBL encrypted API"
     },
-    "streamingEnabled": {
-      "label": "Enable streaming",
-      "description": "When disabled, the media sources entry is hidden from the sidebar"
-    },
     "plugins": {
       "securityWarningTitle": "Mind the security risks before installing",
       "securityWarning": "Plugins are third-party code. The app sandboxes them as much as possible, but the risk cannot be fully eliminated — a malicious plugin may access your data or perform dangerous actions. Only install plugins from sources you trust.",
@@ -1466,8 +1462,8 @@
       "description": "Cache online tracks locally to improve loading speed"
     },
     "cacheStreaming": {
-      "label": "Cache Streaming Tracks",
-      "description": "Cache tracks from personal media servers locally during playback"
+      "label": "Cache Media Source",
+      "description": "Cache tracks from self-hosted media sources locally during playback"
     },
     "songCacheSizeLimit": {
       "label": "Size Limit",
@@ -2051,7 +2047,12 @@
       "openAlbum": "View album",
       "conductorLabel": "Conductor",
       "ensembleLabel": "Ensemble",
-      "soloistLabel": "Soloists"
+      "soloistLabel": "Soloists",
+      "trackCount": "{count} tracks",
+      "discRange": "Disc {from}–{to}",
+      "excerptTag": "Excerpt",
+      "excerptsSection": "Excerpts & Selections ({count})",
+      "completeAndExcerptsSummary": "{complete} complete · {excerpts} excerpts"
     },
     "performers": {
       "title": "Performers",
@@ -2150,16 +2151,34 @@
     "audit": {
       "title": "Metadata Audit",
       "entryButton": "Metadata Audit",
-      "subtitle": "Find local albums missing composer, work, performer tags or using heuristic grouping",
+      "subtitle": "Separate genuine missing fields, unresolvable works, and auto-grouped classical albums",
+      "refresh": "Refresh",
+      "tracksUnit": "tracks",
+      "overviewTotal": "{count} total",
+      "overviewReady": "Ready",
+      "overviewReadyBreakdown": "Explicit {explicit} · Auto {auto}",
+      "overviewPending": "Needs Attention",
+      "overviewComplete": "Complete Tags",
+      "overviewAutoGrouped": "Auto-Grouped",
+      "overviewMissing": "Missing Fields",
+      "groupMissing": "Needs Attention · Missing Fields",
+      "groupAuto": "Auto-Grouped · Reference Only",
       "allIssues": "All Issues",
+      "missingAny": "All Missing",
+      "missingAnyHint": "Missing composer, unresolvable work, or missing performer",
       "missingComposer": "Missing Composer",
-      "missingWork": "Missing Work",
+      "missingComposerHint": "No COMPOSER tag or override",
+      "missingWork": "Unresolvable Work",
+      "missingWorkHint": "No WORK tag and could not be auto-grouped",
       "missingPerformer": "Missing Performer",
-      "heuristicOnly": "Heuristic Only",
+      "missingPerformerHint": "No conductor, ensemble, or artist",
+      "heuristicOnly": "Auto-Grouped Works",
+      "heuristicOnlyHint": "No explicit WORK tag; grouped automatically by rules",
       "overriddenTracks": "Overridden",
       "affectedCount": "{affected} / {total} tracks affected",
       "readOnlyBadge": "Read-only / Container (safe override)",
       "empty": "Your local library metadata looks great — no issues found",
+      "emptyMissing": "No albums are missing required classical fields",
       "noFilterMatch": "No albums match this audit filter"
     },
     "favorites": {
@@ -2212,6 +2231,7 @@
       "dissolveSuccess": "Box set dissolved",
       "overrideFailed": "Failed to update box set",
       "collapseInAlbums": "Collapse box-set discs",
+      "collapseInAlbumsHint": "Hide individual albums that belong to a Box Set from this grid; browse complete box sets under Box Sets",
       "boxSetTag": "Box Set",
       "belongsTo": "Box Set: {title}",
       "discOrder": "Disc {order}"

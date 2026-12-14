@@ -371,6 +371,7 @@ export interface BatchMetadataEditResult {
 
 export type MetadataAuditIssue =
   | "all"
+  | "missing_any"
   | "missing_composer"
   | "missing_work"
   | "missing_performer"
@@ -378,6 +379,9 @@ export type MetadataAuditIssue =
 
 export interface MetadataAuditSummary {
   totalTracks: number;
+  missingAny: number;
+  completeTracks: number;
+  autoGroupedTracks: number;
   missingComposer: number;
   missingWork: number;
   missingPerformer: number;
@@ -392,7 +396,7 @@ export interface MetadataAuditAlbumItem {
   trackCount: number;
   affectedTrackCount: number;
   affectedTrackIds: string[];
-  issues: Exclude<MetadataAuditIssue, "all">[];
+  issues: Exclude<MetadataAuditIssue, "all" | "missing_any">[];
   sampleComposer?: string;
   isReadOnlySource?: boolean;
 }

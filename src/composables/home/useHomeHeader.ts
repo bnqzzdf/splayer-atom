@@ -40,7 +40,7 @@ export const useHomeHeader = () => {
       value: String(libraryStats.value?.trackCount ?? 0),
       unit: t("home.stats.unitSong"),
       label: t("home.stats.localTracks"),
-      to: "/songs",
+      to: "/albums/local",
     },
   ]);
 

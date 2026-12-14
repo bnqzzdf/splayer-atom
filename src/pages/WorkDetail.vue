@@ -47,6 +47,7 @@ const sortOrder = ref<SortOrder>("asc");
 const conductorFilter = ref("");
 const formatFilter = ref("");
 const expandedIds = ref<Set<string>>(new Set());
+const excerptsExpanded = ref(false);
 let loadSeq = 0;
 
 const sortOptions = computed<SSelectOption[]>(() => [
@@ -84,6 +85,7 @@ watch(
   () => {
     conductorFilter.value = "";
     formatFilter.value = "";
+    excerptsExpanded.value = false;
     void loadDetail();
   },
   { immediate: true },
@@ -167,6 +169,76 @@ const visibleRecordings = computed<WorkRecordingItem[]>(() => {
   });
 });
 
+const excerptRecordingIds = computed<Set<string>>(() => {
+  const recs = detail.value?.recordings ?? [];
+  if (recs.length < 2) return new Set();
+  const maxTrackCount = Math.max(...recs.map((r) => r.trackCount));
+  if (maxTrackCount < 2) return new Set();
+
+  const maxDuration = Math.max(...recs.map((r) => r.durationMs));
+  const fullLengthCandidates = recs.filter(
+    (r) => r.trackCount >= 2 && (maxDuration <= 0 || r.durationMs >= maxDuration * 0.5),
+  );
+  if (fullLengthCandidates.length === 0) return new Set();
+
+  const freq = new Map<number, number>();
+  for (const r of fullLengthCandidates) {
+    freq.set(r.trackCount, (freq.get(r.trackCount) ?? 0) + 1);
+  }
+  let modeTrackCount = fullLengthCandidates[0]!.trackCount;
+  let bestCount = -1;
+  for (const [tc, count] of freq) {
+    if (count > bestCount || (count === bestCount && tc > modeTrackCount)) {
+      modeTrackCount = tc;
+      bestCount = count;
+    }
+  }
+  const minFullTracks = Math.min(...fullLengthCandidates.map((r) => r.trackCount));
+  const refTracks = fullLengthCandidates.length >= 3 ? modeTrackCount : minFullTracks;
+
+  const refSet = fullLengthCandidates.filter((r) => r.trackCount >= refTracks);
+  const durations = (refSet.length > 0 ? refSet : fullLengthCandidates)
+    .map((r) => r.durationMs)
+    .filter((d) => d > 0)
+    .sort((a, b) => a - b);
+  const refDuration = durations.length > 0 ? durations[Math.floor(durations.length / 2)]! : 0;
+
+  const excerpts = new Set<string>();
+  for (const r of recs) {
+    if (
+      r.trackCount < refTracks &&
+      (r.trackCount === 1 || (refDuration > 0 && r.durationMs > 0 && r.durationMs < refDuration * 0.78))
+    ) {
+      excerpts.add(r.id);
+    }
+  }
+  if (excerpts.size === recs.length) return new Set();
+  return excerpts;
+});
+
+const totalExcerptCount = computed(() => excerptRecordingIds.value.size);
+const totalCompleteCount = computed(() =>
+  Math.max(0, (detail.value?.recordings.length ?? 0) - excerptRecordingIds.value.size),
+);
+
+const completeRecordings = computed(() =>
+  visibleRecordings.value.filter((rec) => !excerptRecordingIds.value.has(rec.id)),
+);
+const excerptRecordings = computed(() =>
+  visibleRecordings.value.filter((rec) => excerptRecordingIds.value.has(rec.id)),
+);
+
+const recordingDisplayGroups = computed(() => {
+  const groups: Array<{ kind: "complete" | "excerpt"; recordings: WorkRecordingItem[] }> = [];
+  if (completeRecordings.value.length > 0) {
+    groups.push({ kind: "complete", recordings: completeRecordings.value });
+  }
+  if (excerptRecordings.value.length > 0) {
+    groups.push({ kind: "excerpt", recordings: excerptRecordings.value });
+  }
+  return groups;
+});
+
 const toggleExpanded = (id: string): void => {
   const next = new Set(expandedIds.value);
   if (next.has(id)) next.delete(id);
@@ -209,6 +281,33 @@ const playRecording = async (
 
 const movementLabel = (track: Track, index: number): string =>
   track.movementTitle?.trim() || track.title || `#${index + 1}`;
+
+const formatRecordingDate = (rec: WorkRecordingItem): string => {
+  const raw = rec.recordingDate?.trim();
+  if (raw) {
+    const cleaned = raw.replace(/[T\s]00:00:00(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?$/, "").trim();
+    if (cleaned) return cleaned;
+  }
+  return rec.year ? String(rec.year) : "";
+};
+
+const recordingDiscLabel = (rec: WorkRecordingItem): string => {
+  const discs = rec.tracks
+    .map((track) => track.disc ?? rec.disc ?? 1)
+    .filter((disc) => Number.isFinite(disc) && disc > 0);
+  if (discs.length > 0) {
+    const minDisc = Math.min(...discs);
+    const maxDisc = Math.max(...discs);
+    if (minDisc !== maxDisc) {
+      return t("classical.works.discRange", { from: minDisc, to: maxDisc });
+    }
+  }
+  if (rec.disc > 1 || rec.discSubtitle) {
+    const base = t("songList.disc", { number: rec.disc });
+    return rec.discSubtitle ? `${base} (${rec.discSubtitle})` : base;
+  }
+  return "";
+};
 
 const favoriteBusyKey = ref<string | null>(null);
 const isWorkFavorite = computed(() =>
@@ -359,7 +458,14 @@ onMounted(() => {
                 </span>
                 <span>·</span>
                 <span>
-                  {{ t("classical.works.recordingsBadge", { count: detail.recordings.length }) }}
+                  {{
+                    totalExcerptCount > 0 && totalCompleteCount > 0
+                      ? t("classical.works.completeAndExcerptsSummary", {
+                          complete: totalCompleteCount,
+                          excerpts: totalExcerptCount,
+                        })
+                      : t("classical.works.recordingsBadge", { count: detail.recordings.length })
+                  }}
                 </span>
               </div>
 
@@ -390,60 +496,89 @@ onMounted(() => {
           </header>
 
           <div class="flex flex-col gap-3">
-            <article
-              v-for="rec in visibleRecordings"
-              :key="rec.id"
-              class="rounded-2xl border border-solid border-primary/14 bg-surface-panel p-4 transition-colors hover:border-primary/30"
-            >
-              <div class="flex flex-col gap-4 sm:flex-row sm:items-start">
-                <button
-                  type="button"
-                  class="relative size-20 sm:size-24 shrink-0 overflow-hidden rounded-xl bg-on-surface/6"
-                  :title="t('classical.works.openAlbum')"
-                  @click="openRecordingAlbum(rec)"
-                >
-                  <SImg v-if="rec.cover" :src="rec.cover" :alt="rec.albumName" class="size-full" />
-                  <div
-                    v-else
-                    class="flex size-full items-center justify-center text-on-surface-variant/35"
-                  >
-                    <IconDisc3 class="size-8" />
-                  </div>
-                </button>
+            <template v-for="group in recordingDisplayGroups" :key="group.kind">
+              <button
+                v-if="group.kind === 'excerpt' && completeRecordings.length > 0"
+                type="button"
+                class="mt-2 flex items-center justify-between rounded-xl border border-dashed border-on-surface/15 bg-on-surface/[0.025] px-4 py-2.5 text-sm font-medium text-on-surface-variant transition-colors hover:border-primary/30 hover:text-on-surface"
+                @click="excerptsExpanded = !excerptsExpanded"
+              >
+                <span>
+                  {{ t("classical.works.excerptsSection", { count: group.recordings.length }) }}
+                </span>
+                <IconChevronDown
+                  class="size-4 transition-transform duration-200"
+                  :class="excerptsExpanded ? 'rotate-180' : ''"
+                />
+              </button>
 
-                <div class="min-w-0 flex-1">
-                  <div class="flex flex-wrap items-center gap-1.5">
-                    <STag v-if="rec.formatBadge" type="primary" size="small" round>
-                      {{ rec.formatBadge }}
-                    </STag>
-                    <STag
-                      v-for="fmt in rec.formats.filter((f) => f !== rec.formatBadge).slice(0, 2)"
-                      :key="fmt"
-                      type="default"
-                      size="small"
-                      round
+              <template
+                v-if="
+                  group.kind === 'complete' ||
+                  completeRecordings.length === 0 ||
+                  excerptsExpanded
+                "
+              >
+                <article
+                  v-for="rec in group.recordings"
+                  :key="rec.id"
+                  class="rounded-2xl border border-solid border-primary/14 bg-surface-panel p-4 transition-colors hover:border-primary/30"
+                >
+                  <div class="flex flex-col gap-4 sm:flex-row sm:items-start">
+                    <button
+                      type="button"
+                      class="relative size-20 sm:size-24 shrink-0 overflow-hidden rounded-xl bg-on-surface/6"
+                      :title="t('classical.works.openAlbum')"
+                      @click="openRecordingAlbum(rec)"
                     >
-                      {{ fmt }}
-                    </STag>
-                    <STag v-if="rec.isBoxSet" type="default" size="small" round>
-                      {{ t("classical.works.boxSetTag") }}
-                    </STag>
-                    <span
-                      v-if="rec.recordingDate || rec.year"
-                      class="text-xs font-medium tabular-nums text-on-surface-variant/75"
-                    >
-                      {{ rec.recordingDate || rec.year }}
-                    </span>
-                    <span v-if="rec.label" class="text-xs text-on-surface-variant/70">
-                      · {{ rec.label }}
-                    </span>
-                    <span
-                      v-if="rec.durationMs > 0"
-                      class="text-xs font-semibold tabular-nums text-on-surface"
-                    >
-                      · {{ formatTime(rec.durationMs) }}
-                    </span>
-                  </div>
+                      <SImg v-if="rec.cover" :src="rec.cover" :alt="rec.albumName" class="size-full" />
+                      <div
+                        v-else
+                        class="flex size-full items-center justify-center text-on-surface-variant/35"
+                      >
+                        <IconDisc3 class="size-8" />
+                      </div>
+                    </button>
+
+                    <div class="min-w-0 flex-1">
+                      <div class="flex flex-wrap items-center gap-1.5">
+                        <STag v-if="rec.formatBadge" type="primary" size="small" round>
+                          {{ rec.formatBadge }}
+                        </STag>
+                        <STag
+                          v-for="fmt in rec.formats.filter((f) => f !== rec.formatBadge).slice(0, 2)"
+                          :key="fmt"
+                          type="default"
+                          size="small"
+                          round
+                        >
+                          {{ fmt }}
+                        </STag>
+                        <STag v-if="group.kind === 'excerpt'" type="default" size="small" round>
+                          {{ t("classical.works.excerptTag") }}
+                        </STag>
+                        <STag v-if="rec.isBoxSet" type="default" size="small" round>
+                          {{ t("classical.works.boxSetTag") }}
+                        </STag>
+                        <span
+                          v-if="formatRecordingDate(rec)"
+                          class="text-xs font-medium tabular-nums text-on-surface-variant/75"
+                        >
+                          {{ formatRecordingDate(rec) }}
+                        </span>
+                        <span v-if="rec.label" class="text-xs text-on-surface-variant/70">
+                          · {{ rec.label }}
+                        </span>
+                        <span
+                          v-if="rec.durationMs > 0"
+                          class="text-xs font-semibold tabular-nums text-on-surface"
+                        >
+                          · {{ formatTime(rec.durationMs) }}
+                        </span>
+                        <span class="text-xs text-on-surface-variant/70">
+                          · {{ t("classical.works.trackCount", { count: rec.trackCount }) }}
+                        </span>
+                      </div>
 
                   <div class="mt-2 flex flex-col gap-1 text-sm">
                     <div
@@ -477,9 +612,8 @@ onMounted(() => {
                     <IconDisc3 class="size-3.5 shrink-0" />
                     <span class="truncate">
                       {{ rec.albumName }}
-                      <template v-if="rec.disc > 1 || rec.discSubtitle">
-                        · {{ t("songList.disc", { number: rec.disc }) }}
-                        <template v-if="rec.discSubtitle"> ({{ rec.discSubtitle }})</template>
+                      <template v-if="recordingDiscLabel(rec)">
+                        · {{ recordingDiscLabel(rec) }}
                       </template>
                     </span>
                   </button>
@@ -593,7 +727,9 @@ onMounted(() => {
                   </span>
                 </button>
               </div>
-            </article>
+                </article>
+              </template>
+            </template>
           </div>
         </div>
       </div>

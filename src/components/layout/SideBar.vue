@@ -4,7 +4,7 @@ import type { SSelectOption } from "@/components/ui/SSelect.vue";
 import type { DropdownMenuItem } from "@/components/ui/SDropdownMenu.vue";
 import type { ContentScope } from "@/types/collection";
 import { SIDEBAR_GROUP_MY_PLAYLISTS, SIDEBAR_GROUP_SUBSCRIBED } from "@/types/settings";
-import { SIDEBAR_NAV_META, applySavedOrder } from "@/components/layout/sidebarNav";
+import { SIDEBAR_NAV_META, applySavedOrder, resolveSidebarActiveKey } from "@/components/layout/sidebarNav";
 import { useSettingsStore } from "@/stores/settings";
 import { useStatusStore } from "@/stores/status";
 import { usePlaylistStore } from "@/stores/playlist";
@@ -12,6 +12,7 @@ import { useUserStore } from "@/stores/user";
 import { useProviderSessionsStore } from "@/stores/providerSessions";
 import { ALL_PLATFORMS } from "@shared/types/platform";
 import { useDownloadStore } from "@/stores/download";
+import { useStreamingStore } from "@/stores/streaming";
 import { useHeartMode } from "@/composables/useHeartMode";
 import { useSettingsDialog } from "@/settings/useSettingsDialog";
 import * as player from "@/core/player";
@@ -58,6 +59,7 @@ const hasAuthenticatedPlatform = computed(() =>
   ALL_PLATFORMS.some((platform) => providerSessions.isAuthenticated(platform)),
 );
 const downloadStore = useDownloadStore();
+const streamingStore = useStreamingStore();
 const { enterHeartMode } = useHeartMode();
 const settingsDialog = useSettingsDialog();
 
@@ -203,8 +205,9 @@ const navItems = computed<SMenuItem[]>(() => {
       const entry = SIDEBAR_NAV_META[key];
       if (!entry) continue;
       if (key === "/platforms" && !hasAuthenticatedPlatform.value) continue;
+      if (key === "/cloud" && !userStore.isLoggedIn) continue;
       if (key === "/download" && !systemSettings.download.enabled) continue;
-      if (key === "/streaming" && !systemSettings.streaming.enabled) continue;
+      if (key === "/streaming" && !streamingStore.hasServer) continue;
       if (key === "/stats" && !appearance.showStatsInSidebar) continue;
       const item: SMenuItem = { key, label: t(entry.labelKey), icon: markRaw(entry.icon) };
       if (key === "/liked") item.trailing = renderHeartModeTrailing;
@@ -295,17 +298,10 @@ const onContextMenuSelect = (key: string): void => {
 };
 
 const activeKey = computed(() => {
-  if (route.path.startsWith("/streaming")) return "/streaming";
-  if (route.path.startsWith("/collection/streaming/")) return "/streaming";
-  if (route.path.startsWith("/artist/streaming/")) return "/streaming";
-  if (route.path.startsWith("/collection/local/album/")) return "/albums/local";
-  if (route.path.startsWith("/collection/") && !route.path.includes("/playlist/")) return "/songs";
-  if (route.path.startsWith("/artist/local/")) return "/artists/local";
-  const items = menuItems.value.filter((item) => !item.type || item.type === "item");
-  return (
-    items.find((item) => route.path === item.key || route.path.startsWith(item.key + "/"))?.key ??
-    "/"
-  );
+  const keys = menuItems.value
+    .filter((item) => !item.type || item.type === "item")
+    .map((item) => item.key);
+  return resolveSidebarActiveKey(route.path, keys);
 });
 
 const onSelect = (key: string) => {
@@ -350,6 +346,7 @@ watch(
 onMounted(() => {
   if (!playlistStore.initialized) playlistStore.load();
   void downloadStore.init();
+  void streamingStore.init();
 });
 </script>
 

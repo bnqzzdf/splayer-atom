@@ -26,13 +26,11 @@ import { normalizeSongSortPreferences } from "@/types/list";
 const WEB_CONTROL_CONFIG_KEY = "splayer/web-control-system";
 const WEB_CONTROL_SETTING_PATHS = new Set(["system.onboardingCompleted", "system.uiZoom"]);
 const LEGACY_FOLDER_VIEW_MODE_KEY = "atom-folder-view-mode";
-const LEGACY_LIBRARY_NAV_KEY = "/library";
-const SONGS_NAV_KEY = "/songs";
 const PLATFORMS_NAV_KEY = "/platforms";
 const HOME_NAV_KEY = "/";
 const LEGACY_DEFAULT_FIRST_NAV_GROUP = [
   "/",
-  LEGACY_LIBRARY_NAV_KEY,
+  "/library",
   "/artists/local",
   "/albums/local",
   "/folders",
@@ -93,7 +91,7 @@ export const reconcileNavGroups = (stored: unknown): SidebarNavGroup[] => {
       record.keys.length === LEGACY_DEFAULT_FIRST_NAV_GROUP.length &&
       record.keys.every((key, keyIndex) => key === LEGACY_DEFAULT_FIRST_NAV_GROUP[keyIndex])
         ? DEFAULT_SIDEBAR_NAV_GROUPS[0].keys
-        : record.keys.map((key) => (key === LEGACY_LIBRARY_NAV_KEY ? SONGS_NAV_KEY : key));
+        : record.keys;
     const keys: string[] = [];
     for (const key of keysSource) {
       if (!all.includes(key) || seen.has(key)) continue;
@@ -126,9 +124,7 @@ export const reconcileHiddenKeys = (stored: string[]): string[] => {
     SIDEBAR_GROUP_MY_PLAYLISTS,
     SIDEBAR_GROUP_SUBSCRIBED,
   ]);
-  return stored
-    .map((key) => (key === LEGACY_LIBRARY_NAV_KEY ? SONGS_NAV_KEY : key))
-    .filter((key) => key !== "/" && (valid.has(key) || key.startsWith("/collection/")));
+  return stored.filter((key) => key !== "/" && (valid.has(key) || key.startsWith("/collection/")));
 };
 
 const reconcilePlaylistOrder = (stored: unknown): SidebarPlaylistOrder => {

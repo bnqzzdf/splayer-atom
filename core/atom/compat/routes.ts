@@ -123,6 +123,7 @@ const VALID_FORMATS = new Set<AudioFormatBucket>(["dsd", "hires", "cd", "lossy"]
 const VALID_CONTAINERS = new Set<ContainerFilter>(["single", "multidisc", "boxset", "sacd", "cue"]);
 const VALID_AUDIT_ISSUES = new Set<MetadataAuditIssue | "all">([
   "all",
+  "missing_any",
   "missing_composer",
   "missing_work",
   "missing_performer",

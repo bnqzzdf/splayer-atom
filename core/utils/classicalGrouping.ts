@@ -688,6 +688,10 @@ const splitTitlePrefixAndMovement = (
       const idx = trimmed.indexOf(delimiter, searchFrom);
       if (idx <= 0) break;
       const prefix = trimmed.slice(0, idx).trim();
+      if (lookupComposerInfo(prefix)) {
+        searchFrom = idx + delimiter.length;
+        continue;
+      }
       const movement = trimmed.slice(idx + delimiter.length).trim();
       const structural =
         ROMAN_MOVEMENT_MARKER.test(movement) || STRUCTURAL_MOVEMENT_MARKER.test(movement);
@@ -703,6 +707,126 @@ const splitTitlePrefixAndMovement = (
     }
   }
   return best;
+};
+
+export const splitGenericTitlePrefix = (
+  title: string,
+): { prefix: string; movement: string } | null => {
+  const trimmed = title.trim();
+  const delimiterGroups = [
+    [": ", "："],
+    [" - ", " – ", " — "],
+  ];
+
+  for (const group of delimiterGroups) {
+    let best: { idx: number; prefix: string; movement: string } | null = null;
+    for (const delimiter of group) {
+      let searchFrom = 0;
+      while (searchFrom < trimmed.length) {
+        const idx = trimmed.indexOf(delimiter, searchFrom);
+        if (idx <= 0) break;
+        const prefix = trimmed.slice(0, idx).trim();
+        if (lookupComposerInfo(prefix)) {
+          searchFrom = idx + delimiter.length;
+          continue;
+        }
+        const movement = trimmed.slice(idx + delimiter.length).trim();
+        if (prefix.length >= 4 && movement.length >= 2) {
+          if (!best || idx < best.idx) {
+            best = { idx, prefix, movement };
+          }
+          break;
+        }
+        searchFrom = idx + delimiter.length;
+      }
+    }
+    if (best) return { prefix: best.prefix, movement: best.movement };
+  }
+  return null;
+};
+
+export const cleanCanonicalWorkTitle = (
+  rawTitle: string,
+  composerName?: string,
+  source?: "tag" | "heuristic",
+): string => {
+  const original = rawTitle.trim();
+  if (!original) return "";
+  let working = original;
+
+  const composerColonIdx = [": ", "：", ":"]
+    .map((delim) => ({ delim, idx: working.indexOf(delim) }))
+    .filter((item) => item.idx > 0 && item.idx < 48)
+    .sort((a, b) => a.idx - b.idx)[0];
+  if (composerColonIdx) {
+    const prefix = working.slice(0, composerColonIdx.idx).trim();
+    const remainder = working.slice(composerColonIdx.idx + composerColonIdx.delim.length).trim();
+    const isComposerPrefix =
+      Boolean(lookupComposerInfo(prefix)) ||
+      (Boolean(composerName) && normalizeSearchText(prefix) === normalizeSearchText(composerName!));
+    if (isComposerPrefix && remainder.length >= 3) {
+      working = remainder;
+    }
+  }
+
+  if (source !== "tag") {
+    const colonSplit = [": ", "："]
+      .map((delim) => ({ delim, idx: working.indexOf(delim) }))
+      .filter((item) => item.idx > 0)
+      .sort((a, b) => a.idx - b.idx)[0];
+    if (colonSplit) {
+      const left = working.slice(0, colonSplit.idx).trim();
+      if (
+        left.length >= 6 &&
+        !lookupComposerInfo(left) &&
+        (extractCatalogToken(left) !== undefined || splitTitlePrefixAndMovement(working, true) !== null)
+      ) {
+        working = left;
+      }
+    } else {
+      const split = splitTitlePrefixAndMovement(working, true);
+      if (split) working = split.prefix;
+    }
+
+    const actMatch = /,?\s*(?:[-–—]\s*)?(?:Act|Akt|Atto|Acte)\s+(?:[IVX]+|\d+)\s*$/i.exec(
+      working,
+    );
+    if (actMatch) {
+      const base = working.slice(0, actMatch.index).trim();
+      if (base.length >= 4) working = base;
+    }
+  }
+
+  return working.trim() || original;
+};
+
+export const extractMovementOrderNumber = (
+  track: Pick<Track, "title" | "movementTitle" | "movementNumber">,
+): number | undefined => {
+  if (track.movementNumber != null && track.movementNumber > 0) {
+    return track.movementNumber;
+  }
+  const candidate =
+    track.movementTitle?.trim() ??
+    splitTitlePrefixAndMovement(track.title, true)?.movement ??
+    splitGenericTitlePrefix(track.title)?.movement;
+  if (!candidate) return undefined;
+
+  const romanMatch = /^(I|II|III|IV|V|VI|VII|VIII|IX|X|XI|XII)(?:\.(?:\s|$)|\s)/.exec(candidate);
+  if (romanMatch) {
+    return romanToIntSafe(romanMatch[1]!);
+  }
+  const arabicMatch = /^(\d{1,2})\.(?:\s|$)/.exec(candidate);
+  if (arabicMatch) {
+    return Number(arabicMatch[1]);
+  }
+  const prefixedMatch = /^(?:No|Nr|Mov|Movement|Mvt|Part|Satz|Var|Variation)\.?\s*(\d{1,2})\b/i.exec(
+    candidate,
+  );
+  if (prefixedMatch) {
+    return Number(prefixedMatch[1]);
+  }
+  return undefined;
 };
 
 export const normalizeWorkTitleForMerge = (rawTitle: string, composerName?: string): string => {
@@ -802,6 +926,20 @@ export const groupAlbumWorks = (
   const works: AlbumWorkGroup[] = [];
   let groupSeq = 0;
 
+  const canonicalConductorKey = (track: Track): string => {
+    const raw = track.conductor?.trim();
+    if (!raw) return "";
+    return lookupConductorInfo(raw)?.name ?? normalizeSearchText(raw);
+  };
+
+  const movementDedupeKey = (movement: string): string =>
+    normalizeSearchText(
+      movement.replace(
+        /\s*\((?:[^)]*(?:live|remaster|version|mono|stereo|\b(?:19|20)\d{2}\b)[^)]*)\)\s*$/i,
+        "",
+      ),
+    );
+
   let index = 0;
   while (index < tracks.length) {
     const first = tracks[index]!;
@@ -813,6 +951,12 @@ export const groupAlbumWorks = (
       const normComposer = normalizeSearchText(
         canonicalizeComposer(first.composer) ?? first.composer ?? "",
       );
+      let groupConductor = canonicalConductorKey(first);
+      const seenMovements = new Set<string>();
+      const firstMov = first.movementTitle?.trim()
+        ? movementDedupeKey(first.movementTitle)
+        : "";
+      if (firstMov) seenMovements.add(firstMov);
       const groupTracks: Track[] = [first];
       let cursor = index + 1;
       while (cursor < tracks.length) {
@@ -824,6 +968,14 @@ export const groupAlbumWorks = (
           canonicalizeComposer(candidate.composer) ?? candidate.composer ?? "",
         );
         if (normComposer && candidateComposer && candidateComposer !== normComposer) break;
+        const candidateConductor = canonicalConductorKey(candidate);
+        if (groupConductor && candidateConductor && candidateConductor !== groupConductor) break;
+        const candMov = candidate.movementTitle?.trim()
+          ? movementDedupeKey(candidate.movementTitle)
+          : "";
+        if (candMov && seenMovements.has(candMov)) break;
+        if (!groupConductor && candidateConductor) groupConductor = candidateConductor;
+        if (candMov) seenMovements.add(candMov);
         groupTracks.push(candidate);
         cursor++;
       }
@@ -848,6 +1000,24 @@ export const groupAlbumWorks = (
       continue;
     }
 
+    const emitHeuristicMultiGroup = (prefix: string, groupTracks: Track[]): void => {
+      const catalog = extractCatalogToken(prefix);
+      const composer = groupTracks.map(extractTrackComposer).find(Boolean);
+      const workId = computeWorkId(composer, prefix, catalog);
+      groupSeq++;
+      works.push({
+        id: `${workId}_d${disc}_${groupSeq}`,
+        workId,
+        disc,
+        composer,
+        title: prefix,
+        catalogNumber: catalog,
+        trackIds: groupTracks.map((t) => t.id),
+        durationMs: groupTracks.reduce((sum, t) => sum + t.duration, 0),
+        source: "heuristic",
+      });
+    };
+
     const parsedFirst = splitTitlePrefixAndMovement(
       first.title,
       albumHasClassicalSignal || extractCatalogToken(first.title) !== undefined,
@@ -856,37 +1026,79 @@ export const groupAlbumWorks = (
       const normPrefix = normalizeSearchText(parsedFirst.prefix);
       const allowTempo =
         albumHasClassicalSignal || extractCatalogToken(parsedFirst.prefix) !== undefined;
+      const firstComposer = canonicalizeComposer(extractTrackComposer(first));
+      let groupConductor = canonicalConductorKey(first);
+      const seenMovements = new Set<string>();
+      const firstMov = movementDedupeKey(parsedFirst.movement);
+      if (firstMov) seenMovements.add(firstMov);
       const groupTracks: Track[] = [first];
       let allStructural = parsedFirst.structural;
       let cursor = index + 1;
       while (cursor < tracks.length) {
         const candidate = tracks[cursor]!;
         if ((candidate.disc ?? 1) !== disc || candidate.workTitle?.trim()) break;
-        const parsedCandidate = splitTitlePrefixAndMovement(candidate.title, allowTempo);
+        const parsedCandidate =
+          splitTitlePrefixAndMovement(candidate.title, allowTempo) ??
+          (allowTempo ? splitGenericTitlePrefix(candidate.title) : null);
         if (!parsedCandidate || normalizeSearchText(parsedCandidate.prefix) !== normPrefix) break;
-        allStructural = allStructural && parsedCandidate.structural;
+        const candidateComposer = canonicalizeComposer(extractTrackComposer(candidate));
+        if (firstComposer && candidateComposer && candidateComposer !== firstComposer) break;
+        const candidateConductor = canonicalConductorKey(candidate);
+        if (groupConductor && candidateConductor && candidateConductor !== groupConductor) break;
+        const candMov = movementDedupeKey(parsedCandidate.movement);
+        if (candMov && seenMovements.has(candMov)) break;
+        if (!groupConductor && candidateConductor) groupConductor = candidateConductor;
+        if (candMov) seenMovements.add(candMov);
+        allStructural =
+          allStructural &&
+          "structural" in parsedCandidate &&
+          Boolean(parsedCandidate.structural);
         groupTracks.push(candidate);
         cursor++;
       }
 
       const runHasClassicalContext = allowTempo || allStructural;
       if (groupTracks.length >= 2 && runHasClassicalContext) {
-        const catalog = extractCatalogToken(parsedFirst.prefix);
-        const composer =
-          groupTracks.map(extractTrackComposer).find(Boolean);
-        const workId = computeWorkId(composer, parsedFirst.prefix, catalog);
-        groupSeq++;
-        works.push({
-          id: `${workId}_d${disc}_${groupSeq}`,
-          workId,
-          disc,
-          composer,
-          title: parsedFirst.prefix,
-          catalogNumber: catalog,
-          trackIds: groupTracks.map((t) => t.id),
-          durationMs: groupTracks.reduce((sum, t) => sum + t.duration, 0),
-          source: "heuristic",
-        });
+        emitHeuristicMultiGroup(parsedFirst.prefix, groupTracks);
+        index = cursor;
+        continue;
+      }
+    }
+
+    const genericFirst =
+      albumHasClassicalSignal || extractCatalogToken(first.title) !== undefined
+        ? splitGenericTitlePrefix(first.title)
+        : null;
+    if (genericFirst) {
+      const normPrefix = normalizeSearchText(genericFirst.prefix);
+      const firstComposer = canonicalizeComposer(extractTrackComposer(first));
+      let groupConductor = canonicalConductorKey(first);
+      const seenMovements = new Set<string>();
+      const firstMov = movementDedupeKey(genericFirst.movement);
+      if (firstMov) seenMovements.add(firstMov);
+      const groupTracks: Track[] = [first];
+      let cursor = index + 1;
+      while (cursor < tracks.length) {
+        const candidate = tracks[cursor]!;
+        if ((candidate.disc ?? 1) !== disc || candidate.workTitle?.trim()) break;
+        const parsedCandidate =
+          splitTitlePrefixAndMovement(candidate.title, true) ??
+          splitGenericTitlePrefix(candidate.title);
+        if (!parsedCandidate || normalizeSearchText(parsedCandidate.prefix) !== normPrefix) break;
+        const candidateComposer = canonicalizeComposer(extractTrackComposer(candidate));
+        if (firstComposer && candidateComposer && candidateComposer !== firstComposer) break;
+        const candidateConductor = canonicalConductorKey(candidate);
+        if (groupConductor && candidateConductor && candidateConductor !== groupConductor) break;
+        const candMov = movementDedupeKey(parsedCandidate.movement);
+        if (candMov && seenMovements.has(candMov)) break;
+        if (!groupConductor && candidateConductor) groupConductor = candidateConductor;
+        if (candMov) seenMovements.add(candMov);
+        groupTracks.push(candidate);
+        cursor++;
+      }
+
+      if (groupTracks.length >= 2) {
+        emitHeuristicMultiGroup(genericFirst.prefix, groupTracks);
         index = cursor;
         continue;
       }

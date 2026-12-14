@@ -575,3 +575,306 @@ test("classical indexing merges multilingual composers, cross-album & box-set wo
     rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+test("deduplicates cross-disc opera acts and interleaved movements while preserving distinct takes on the same album", async () => {
+  const dataDir = mkdtempSync(path.join(tmpdir(), "splayer-classical-dedup-"));
+  const previousDataDir = process.env.ATOM_DATA_DIR;
+  process.env.ATOM_DATA_DIR = dataDir;
+
+  const database = await import("./index");
+  const { createLocalAlbumId } = await import("@main/utils/localAlbum");
+
+  try {
+    database.initDatabase();
+
+    const tristanAlbumId = createLocalAlbumId(
+      "Wagner: Tristan und Isolde",
+      "/music/Wagner/Tristan/CD1/01.flac",
+    );
+    const mravinskyAlbumId = createLocalAlbumId(
+      "Mravinsky Edition, Vol. 4",
+      "/music/Mravinsky/01.flac",
+    );
+    const historicalAlbumId = createLocalAlbumId(
+      "Beethoven Historical Recordings",
+      "/music/Historical/01.flac",
+    );
+    const langAlbumId = createLocalAlbumId(
+      "The Greatest Piano Music by Lang Lang",
+      "/music/LangLang/40.flac",
+    );
+
+    database.upsertTracks([
+      // 1. 跨碟多幕歌剧 + 同幕内前后两段均为 Prelude
+      {
+        id: "tr-a1-1",
+        path: "/music/Wagner/Tristan/CD1/01.flac",
+        title: "Tristan und Isolde, WWV 90, Act I: Prelude",
+        track: 1,
+        disc: 1,
+        artists: [{ name: "Carlos Kleiber" }, { name: "Staatskapelle Dresden" }],
+        album: { id: tristanAlbumId, name: "Wagner: Tristan und Isolde", year: 1982 },
+        duration: 600_000,
+        codec: "flac",
+        sampleRate: 44_100,
+        bitsPerSample: 16,
+        channels: 2,
+        fileSize: 100,
+        mtime: 10,
+        ctime: 10,
+        composer: "Richard Wagner",
+        conductor: "Carlos Kleiber",
+        ensemble: "Staatskapelle Dresden",
+        genre: "Opera",
+      },
+      {
+        id: "tr-a1-2",
+        path: "/music/Wagner/Tristan/CD1/02.flac",
+        title: "Tristan und Isolde, WWV 90, Act I: Westwärts schweift der Blick",
+        track: 2,
+        disc: 1,
+        artists: [{ name: "Carlos Kleiber" }, { name: "Staatskapelle Dresden" }],
+        album: { id: tristanAlbumId, name: "Wagner: Tristan und Isolde", year: 1982 },
+        duration: 300_000,
+        codec: "flac",
+        sampleRate: 44_100,
+        bitsPerSample: 16,
+        channels: 2,
+        fileSize: 100,
+        mtime: 10,
+        ctime: 10,
+        composer: "Richard Wagner",
+        conductor: "Carlos Kleiber",
+        ensemble: "Staatskapelle Dresden",
+        genre: "Opera",
+      },
+      {
+        id: "tr-a2-1",
+        path: "/music/Wagner/Tristan/CD2/01.flac",
+        title: "Tristan und Isolde, WWV 90, Act II: Prelude",
+        track: 1,
+        disc: 2,
+        artists: [{ name: "Carlos Kleiber" }, { name: "Staatskapelle Dresden" }],
+        album: { id: tristanAlbumId, name: "Wagner: Tristan und Isolde", year: 1982 },
+        duration: 240_000,
+        codec: "flac",
+        sampleRate: 44_100,
+        bitsPerSample: 16,
+        channels: 2,
+        fileSize: 100,
+        mtime: 10,
+        ctime: 10,
+        composer: "Richard Wagner",
+        conductor: "Carlos Kleiber",
+        ensemble: "Staatskapelle Dresden",
+        genre: "Opera",
+      },
+      // 2. 同专辑轨道号交错的两部交响曲
+      {
+        id: "mr-3-1",
+        path: "/music/Mravinsky/01-3.flac",
+        title: "Symphony No. 3 in E-Flat Major, Op. 55: I. Allegro con brio",
+        track: 1,
+        disc: 1,
+        artists: [{ name: "Evgeny Mravinsky" }],
+        album: { id: mravinskyAlbumId, name: "Mravinsky Edition, Vol. 4", year: 1961 },
+        duration: 500_000,
+        codec: "flac",
+        sampleRate: 44_100,
+        bitsPerSample: 16,
+        channels: 2,
+        fileSize: 100,
+        mtime: 10,
+        ctime: 10,
+        composer: "Ludwig van Beethoven",
+        conductor: "Evgeny Mravinsky",
+        genre: "Classical",
+      },
+      {
+        id: "mr-5-1",
+        path: "/music/Mravinsky/01-5.flac",
+        title: "Symphony No. 5 in C Minor, Op. 67: I. Allegro con brio",
+        track: 1,
+        disc: 1,
+        artists: [{ name: "Evgeny Mravinsky" }],
+        album: { id: mravinskyAlbumId, name: "Mravinsky Edition, Vol. 4", year: 1961 },
+        duration: 420_000,
+        codec: "flac",
+        sampleRate: 44_100,
+        bitsPerSample: 16,
+        channels: 2,
+        fileSize: 100,
+        mtime: 10,
+        ctime: 10,
+        composer: "Ludwig van Beethoven",
+        conductor: "Evgeny Mravinsky",
+        genre: "Classical",
+      },
+      {
+        id: "mr-3-2",
+        path: "/music/Mravinsky/02-3.flac",
+        title: "Symphony No. 3 in E-Flat Major, Op. 55: II. Marcia funebre",
+        track: 2,
+        disc: 1,
+        artists: [{ name: "Evgeny Mravinsky" }],
+        album: { id: mravinskyAlbumId, name: "Mravinsky Edition, Vol. 4", year: 1961 },
+        duration: 480_000,
+        codec: "flac",
+        sampleRate: 44_100,
+        bitsPerSample: 16,
+        channels: 2,
+        fileSize: 100,
+        mtime: 10,
+        ctime: 10,
+        composer: "Ludwig van Beethoven",
+        conductor: "Evgeny Mravinsky",
+        genre: "Classical",
+      },
+      {
+        id: "mr-5-2",
+        path: "/music/Mravinsky/02-5.flac",
+        title: "Symphony No. 5 in C Minor, Op. 67: II. Andante con moto",
+        track: 2,
+        disc: 1,
+        artists: [{ name: "Evgeny Mravinsky" }],
+        album: { id: mravinskyAlbumId, name: "Mravinsky Edition, Vol. 4", year: 1961 },
+        duration: 540_000,
+        codec: "flac",
+        sampleRate: 44_100,
+        bitsPerSample: 16,
+        channels: 2,
+        fileSize: 100,
+        mtime: 10,
+        ctime: 10,
+        composer: "Ludwig van Beethoven",
+        conductor: "Evgeny Mravinsky",
+        genre: "Classical",
+      },
+      // 3. 同一合辑中的两版完整贝多芬第五交响曲不得误合并
+      {
+        id: "hist-f-1",
+        path: "/music/Historical/01.flac",
+        title: "Symphony No. 5 in C Minor, Op. 67: I. Allegro con brio (Live 1943)",
+        track: 1,
+        disc: 1,
+        artists: [{ name: "Wilhelm Furtwängler" }],
+        album: { id: historicalAlbumId, name: "Beethoven Historical Recordings", year: 1943 },
+        duration: 430_000,
+        codec: "flac",
+        sampleRate: 44_100,
+        bitsPerSample: 16,
+        channels: 2,
+        fileSize: 100,
+        mtime: 10,
+        ctime: 10,
+        composer: "Ludwig van Beethoven",
+        conductor: "Wilhelm Furtwängler",
+        genre: "Classical",
+      },
+      {
+        id: "hist-k-1",
+        path: "/music/Historical/02.flac",
+        title: "Symphony No. 5 in C Minor, Op. 67: I. Allegro con brio",
+        track: 2,
+        disc: 1,
+        artists: [{ name: "Herbert von Karajan" }],
+        album: { id: historicalAlbumId, name: "Beethoven Historical Recordings", year: 1954 },
+        duration: 410_000,
+        codec: "flac",
+        sampleRate: 44_100,
+        bitsPerSample: 16,
+        channels: 2,
+        fileSize: 100,
+        mtime: 10,
+        ctime: 10,
+        composer: "Ludwig van Beethoven",
+        conductor: "Herbert von Karajan",
+        genre: "Classical",
+      },
+      // 4. 精选辑内非连续且倒序的乐章应合并并按乐章号重排，同时补充主要演奏者到 soloists
+      {
+        id: "lang-op18-2",
+        path: "/music/LangLang/40.flac",
+        title: "Piano Concerto No. 2 in C Minor, Op. 18: II. Adagio sostenuto (Live)",
+        track: 40,
+        disc: 1,
+        artists: [{ name: "Lang Lang, Mariinsky Orchestra & Valery Gergiev" }],
+        album: { id: langAlbumId, name: "The Greatest Piano Music by Lang Lang", year: 2024 },
+        duration: 747_000,
+        codec: "alac",
+        sampleRate: 44_100,
+        bitsPerSample: 16,
+        channels: 2,
+        fileSize: 100,
+        mtime: 10,
+        ctime: 10,
+        composer: "Sergei Rachmaninoff",
+        genre: "Classical",
+      },
+      {
+        id: "lang-op18-1",
+        path: "/music/LangLang/44.flac",
+        title: "Piano Concerto No. 2 in C Minor, Op. 18: I. Moderato (Live)",
+        track: 44,
+        disc: 1,
+        artists: [{ name: "Lang Lang, Mariinsky Orchestra & Valery Gergiev" }],
+        album: { id: langAlbumId, name: "The Greatest Piano Music by Lang Lang", year: 2024 },
+        duration: 694_000,
+        codec: "alac",
+        sampleRate: 44_100,
+        bitsPerSample: 16,
+        channels: 2,
+        fileSize: 100,
+        mtime: 10,
+        ctime: 10,
+        composer: "Sergei Rachmaninoff",
+        genre: "Classical",
+      },
+    ]);
+
+    database.rebuildClassicalIndexes();
+
+    const works = database.getWorks();
+    const tristan = works.find((w) => w.catalogNumber === "WWV 90");
+    assert.ok(tristan);
+    assert.equal(tristan.title, "Tristan und Isolde, WWV 90");
+    assert.equal(tristan.recordingCount, 1);
+    const tristanDetail = database.getWorkDetail(tristan.id)!;
+    assert.equal(tristanDetail.recordings.length, 1);
+    assert.deepEqual(
+      tristanDetail.recordings[0]!.tracks.map((t) => t.id),
+      ["tr-a1-1", "tr-a1-2", "tr-a2-1"],
+    );
+
+    const op55 = works.find((w) => w.catalogNumber === "Op. 55");
+    assert.ok(op55);
+    assert.equal(op55.recordingCount, 1);
+    const op55Detail = database.getWorkDetail(op55.id)!;
+    assert.deepEqual(
+      op55Detail.recordings[0]!.tracks.map((t) => t.id),
+      ["mr-3-1", "mr-3-2"],
+    );
+
+    const op67 = works.find((w) => w.catalogNumber === "Op. 67");
+    assert.ok(op67);
+    assert.equal(op67.recordingCount, 3, "1 Mravinsky + 2 distinct Historical performances");
+
+    const op18 = works.find((w) => w.catalogNumber === "Op. 18");
+    assert.ok(op18);
+    assert.equal(op18.recordingCount, 1);
+    const op18Detail = database.getWorkDetail(op18.id)!;
+    assert.deepEqual(
+      op18Detail.recordings[0]!.tracks.map((t) => t.id),
+      ["lang-op18-1", "lang-op18-2"],
+    );
+    assert.ok(op18Detail.recordings[0]!.conductors.includes("Valery Gergiev"));
+    assert.ok(op18Detail.recordings[0]!.ensembles.includes("Mariinsky Orchestra"));
+    assert.ok(op18Detail.recordings[0]!.soloists.includes("Lang Lang"));
+    assert.equal(op18Detail.recordings[0]!.soloists.includes("Valery Gergiev"), false);
+  } finally {
+    database.closeDatabase();
+    if (previousDataDir === undefined) delete process.env.ATOM_DATA_DIR;
+    else process.env.ATOM_DATA_DIR = previousDataDir;
+    rmSync(dataDir, { recursive: true, force: true });
+  }
+});

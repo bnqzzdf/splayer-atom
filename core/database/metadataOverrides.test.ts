@@ -374,6 +374,10 @@ test("metadata_overrides batch edit, rescan persistence, read-only skipping, res
     const auditBody = (await auditRes.json()) as {
       data: {
         summary: {
+          totalTracks: number;
+          missingAny: number;
+          completeTracks: number;
+          autoGroupedTracks: number;
           missingComposer: number;
           missingWork: number;
           missingPerformer: number;
@@ -387,6 +391,16 @@ test("metadata_overrides batch edit, rescan persistence, read-only skipping, res
         }>;
       };
     };
+    assert.equal(auditBody.data.summary.totalTracks, 4);
+    assert.equal(auditBody.data.summary.missingAny, 1);
+    assert.equal(auditBody.data.summary.autoGroupedTracks, 2);
+    assert.equal(auditBody.data.summary.completeTracks, 1);
+    assert.equal(
+      auditBody.data.summary.completeTracks +
+        auditBody.data.summary.autoGroupedTracks +
+        auditBody.data.summary.missingAny,
+      auditBody.data.summary.totalTracks,
+    );
     assert.equal(auditBody.data.summary.missingComposer, 1);
     assert.equal(auditBody.data.summary.missingWork, 1);
     assert.equal(auditBody.data.summary.missingPerformer, 1);
@@ -399,6 +413,13 @@ test("metadata_overrides batch edit, rescan persistence, read-only skipping, res
     assert.ok(cueAudit);
     assert.equal(cueAudit.isReadOnlySource, true);
     assert.ok(cueAudit.issues.includes("heuristic_only"));
+
+    const missingAnyRes = await app.request("/library/audit/missing-metadata?issue=missing_any");
+    const missingAnyBody = (await missingAnyRes.json()) as {
+      data: { albums: Array<{ albumId: string; issues: string[] }> };
+    };
+    assert.ok(!missingAnyBody.data.albums.some((item) => item.albumId === cueAlbum.id));
+    assert.ok(missingAnyBody.data.albums.every((item) => !item.issues.includes("heuristic_only")));
 
     const heuristicRes = await app.request("/library/audit/missing-metadata?issue=heuristic_only");
     const heuristicBody = (await heuristicRes.json()) as {

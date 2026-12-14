@@ -4,8 +4,10 @@ import type { Track } from "@shared/types/player";
 import {
   canonicalizeComposer,
   classifyEnsembleHeuristic,
+  cleanCanonicalWorkTitle,
   computeWorkId,
   extractCatalogToken,
+  extractMovementOrderNumber,
   foldDiacritics,
   groupAlbumWorks,
   isClassicalGenre,
@@ -333,4 +335,145 @@ test("splitClassicalCreditList splits Apple Music compound credits while protect
   assert.equal(lookupConductorInfo("Sir Neville Marriner")?.name, "Neville Marriner");
   assert.equal(classifyEnsembleHeuristic("维也纳爱乐"), "orchestra");
   assert.equal(classifyEnsembleHeuristic("古乐学会"), "ensemble");
+});
+
+test("groupAlbumWorks groups opera scenes, tone poems, and fugues while blocking bare composer works", () => {
+  const tristanTracks: Track[] = [
+    makeTrack({
+      id: "tr-1",
+      disc: 1,
+      track: 1,
+      composer: "Richard Wagner",
+      title: "Tristan und Isolde, WWV 90, Act I: Prelude",
+    }),
+    makeTrack({
+      id: "tr-2",
+      disc: 1,
+      track: 2,
+      composer: "Richard Wagner",
+      title: "Tristan und Isolde, WWV 90, Act I: Westwärts schweift der Blick",
+    }),
+    makeTrack({
+      id: "tr-3",
+      disc: 1,
+      track: 3,
+      composer: "Richard Wagner",
+      title: "Tristan und Isolde, WWV 90, Act I: Frisch weht der Wind der Heimat zu",
+    }),
+  ];
+  const tristanGrouped = groupAlbumWorks(tristanTracks);
+  assert.equal(tristanGrouped.works.length, 1);
+  assert.deepEqual(tristanGrouped.works[0]!.trackIds, ["tr-1", "tr-2", "tr-3"]);
+
+  const alpineTracks: Track[] = [
+    makeTrack({
+      id: "alp-1",
+      disc: 1,
+      track: 1,
+      composer: "Richard Strauss",
+      title: "An Alpine Symphony, Op. 64, TrV 233: Nacht (Night) -",
+    }),
+    makeTrack({
+      id: "alp-2",
+      disc: 1,
+      track: 2,
+      composer: "Richard Strauss",
+      title: "An Alpine Symphony, Op. 64, TrV 233: Sonnenaufgang (Sunrise) -",
+    }),
+  ];
+  const alpineGrouped = groupAlbumWorks(alpineTracks);
+  assert.equal(alpineGrouped.works.length, 1);
+  assert.deepEqual(alpineGrouped.works[0]!.trackIds, ["alp-1", "alp-2"]);
+
+  const fugueTracks: Track[] = [
+    makeTrack({
+      id: "fug-1",
+      disc: 1,
+      track: 1,
+      composer: "J.S. Bach",
+      title: "The Art of the Fugue, BWV 1080: Contrapunctus I (2015 Remastered Version)",
+    }),
+    makeTrack({
+      id: "fug-2",
+      disc: 1,
+      track: 2,
+      composer: "J.S. Bach",
+      title: "The Art of the Fugue, BWV 1080: Contrapunctus II (2015 Remastered Version)",
+    }),
+  ];
+  const fugueGrouped = groupAlbumWorks(fugueTracks);
+  assert.equal(fugueGrouped.works.length, 1);
+  assert.deepEqual(fugueGrouped.works[0]!.trackIds, ["fug-1", "fug-2"]);
+
+  // 禁止将纯作曲家名前缀切分成为作品名（如 "Mozart"）
+  const mozartSingles: Track[] = [
+    makeTrack({
+      id: "mz-1",
+      disc: 1,
+      track: 1,
+      composer: "Wolfgang Amadeus Mozart",
+      title: "Mozart: Adagio in E Major, K. 261",
+    }),
+    makeTrack({
+      id: "mz-2",
+      disc: 1,
+      track: 2,
+      composer: "Wolfgang Amadeus Mozart",
+      title: "Mozart: Rondo in A Minor, K. 511",
+    }),
+  ];
+  const mozartGrouped = groupAlbumWorks(mozartSingles);
+  assert.equal(mozartGrouped.works.length, 2);
+  assert.ok(mozartGrouped.works.every((w) => w.title !== "Mozart"));
+  assert.notEqual(mozartGrouped.works[0]!.workId, mozartGrouped.works[1]!.workId);
+
+  assert.equal(
+    cleanCanonicalWorkTitle("Tristan und Isolde, WWV 90, Act I", "Richard Wagner", "heuristic"),
+    "Tristan und Isolde, WWV 90",
+  );
+  assert.equal(
+    cleanCanonicalWorkTitle(
+      'Leonore, Op. 72, Act I: Dialogue. Es wahr, in Wahrheit',
+      "Ludwig van Beethoven",
+      "heuristic",
+    ),
+    "Leonore, Op. 72",
+  );
+  assert.equal(
+    cleanCanonicalWorkTitle(
+      "Haydn: Die Jahreszeiten - Hob. XXI:3 - Der Frühling: Einleitung - aria",
+      "Joseph Haydn",
+      "heuristic",
+    ),
+    "Die Jahreszeiten - Hob. XXI:3 - Der Frühling",
+  );
+  assert.equal(
+    cleanCanonicalWorkTitle("Mozart: Adagio in E Major, K. 261", "Wolfgang Amadeus Mozart", "heuristic"),
+    "Adagio in E Major, K. 261",
+  );
+
+  assert.equal(
+    extractMovementOrderNumber({ title: "Piano Concerto No. 2, Op. 18: I. Moderato" }),
+    1,
+  );
+  assert.equal(
+    extractMovementOrderNumber({ title: "Piano Concerto No. 2, Op. 18: II. Adagio sostenuto" }),
+    2,
+  );
+  assert.equal(
+    extractMovementOrderNumber({ title: "Rachmaninoff: Piano Concerto No. 2: 2. Adagio sostenuto" }),
+    2,
+  );
+  assert.equal(
+    extractMovementOrderNumber({ title: "Movement", movementNumber: 3 }),
+    3,
+  );
+  assert.equal(
+    extractMovementOrderNumber({ title: "Cello Sonata, Op. 5 No. 1: Ia. Adagio" }),
+    undefined,
+  );
+  assert.equal(
+    extractMovementOrderNumber({ title: "Tristan und Isolde, WWV 90, Act I: Prelude" }),
+    undefined,
+  );
 });

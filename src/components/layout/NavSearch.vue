@@ -111,7 +111,6 @@ const localQuickNav = computed(() => [
   { key: "/performers", label: t("classical.nav.performers"), icon: IconLucideUsers },
   { key: "/box-sets", label: t("classical.nav.boxSets"), icon: IconLucidePackage },
   { key: "/albums/local", label: t("album.label"), icon: IconLucideDisc3 },
-  { key: "/songs", label: t("nav.songs"), icon: IconLucideMusic },
   { key: "/folders", label: t("folder.label"), icon: IconLucideFolder },
 ]);
 

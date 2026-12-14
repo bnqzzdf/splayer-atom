@@ -25,10 +25,12 @@ import type {
 } from "@shared/types/library";
 import {
   classifyEnsembleHeuristic,
+  cleanCanonicalWorkTitle,
   computeCanonicalPersonId,
   computePersonSortName,
   computeWorkId,
   extractCatalogToken,
+  extractMovementOrderNumber,
   groupAlbumWorks,
   inferWorkFormGenre,
   lookupComposerInfo,
@@ -138,6 +140,7 @@ interface WorkRecord {
   formGenre?: string;
   period?: string;
   source: "tag" | "heuristic";
+  titleScore: number;
 }
 
 interface WorkRecordingRecord {
@@ -543,12 +546,78 @@ export const rebuildClassicalIndexes = (): void => {
 
   const albumWorkCounts = new Map<string, number>();
 
+  const computeWorkTitleScore = (
+    source: "tag" | "heuristic",
+    cleanedTitle: string,
+    trackCount: number,
+  ): number => {
+    if (source === "tag") return 4;
+    const hasColon = cleanedTitle.includes(": ") || cleanedTitle.includes("：");
+    if (trackCount >= 2) return hasColon ? 2 : 3;
+    return hasColon ? 0 : 1;
+  };
+
+  const extractMovementKey = (
+    track: Track,
+    groupTitle: string,
+    composerName?: string,
+  ): string => {
+    const hasExplicitMovement = Boolean(track.movementTitle?.trim());
+    let text = track.movementTitle?.trim() || track.title.trim();
+    const colon = [": ", "：", ":"]
+      .map((delim) => ({ delim, idx: text.indexOf(delim) }))
+      .filter((item) => item.idx > 0 && item.idx < 48)
+      .sort((a, b) => a.idx - b.idx)[0];
+    if (colon) {
+      const prefix = text.slice(0, colon.idx).trim();
+      const rest = text.slice(colon.idx + colon.delim.length).trim();
+      const isComposer =
+        Boolean(lookupComposerInfo(prefix)) ||
+        (Boolean(composerName) && normalizeSearchText(prefix) === normalizeSearchText(composerName!));
+      if (isComposer && rest.length >= 2) text = rest;
+    }
+    text = text
+      .replace(
+        /\s*\((?:[^)]*(?:live|remaster|version|mono|stereo|\b(?:19|20)\d{2}\b)[^)]*)\)\s*$/i,
+        "",
+      )
+      .trim();
+    if (hasExplicitMovement) {
+      const actMatch =
+        /\b(?:Act|Akt|Atto|Acte)\s+(?:[IVX]+|\d+)\b/i.exec(track.title) ??
+        /\b(?:Act|Akt|Atto|Acte)\s+(?:[IVX]+|\d+)\b/i.exec(groupTitle);
+      if (actMatch && !normalizeSearchText(text).includes(normalizeSearchText(actMatch[0]))) {
+        text = `${actMatch[0]} ${text}`;
+      }
+    }
+    return normalizeSearchText(text) || track.id;
+  };
+
   for (const [albumId, bucket] of byAlbum) {
     bucket.items.sort((a, b) => compareAlbumTracks(a.track, b.track));
     const orderedTracks = bucket.items.map((item) => item.track);
     const isBoxSet = bucket.discs.size >= 4;
     const { works: albumWorks } = groupAlbumWorks(orderedTracks);
     albumWorkCounts.set(albumId, albumWorks.length);
+
+    interface RecordingDraft {
+      workId: string;
+      disc: number;
+      discSubtitle?: string;
+      year?: number;
+      recordingDate?: string;
+      label?: string;
+      catalogNumber?: string;
+      cover?: string;
+      formats: Set<string>;
+      conductors: Set<string>;
+      ensembles: Set<string>;
+      soloists: Set<string>;
+      performers: Set<string>;
+      movementKeys: Set<string>;
+      trackItems: Array<(typeof parsedTracks)[number]>;
+    }
+    const draftsByWork = new Map<string, RecordingDraft[]>();
 
     for (const group of albumWorks) {
       const groupItems = group.trackIds
@@ -588,7 +657,9 @@ export const rebuildClassicalIndexes = (): void => {
         trackCanonicalWorkId.set(gi.track.id, canonicalWorkId);
       }
 
-      const formGenre = inferWorkFormGenre(group.title);
+      const cleanedTitle = cleanCanonicalWorkTitle(group.title, composerPerson?.name, group.source);
+      const titleScore = computeWorkTitleScore(group.source, cleanedTitle, groupItems.length);
+      const formGenre = inferWorkFormGenre(cleanedTitle) ?? inferWorkFormGenre(group.title);
       const period =
         composerPerson?.period ??
         groupItems.map((gi) => inferPeriodFromGenre(gi.track.genre)).find(Boolean);
@@ -598,19 +669,32 @@ export const rebuildClassicalIndexes = (): void => {
         works.set(canonicalWorkId, {
           id: canonicalWorkId,
           composerId: composerPerson?.id,
-          title: group.title,
-          normalizedTitle: normalizeWorkTitleForMerge(group.title, composerPerson?.name),
+          title: cleanedTitle,
+          normalizedTitle: normalizeWorkTitleForMerge(cleanedTitle, composerPerson?.name),
           catalogType: catalogParts?.catalogType,
           catalogNumber: catalogParts?.catalogNumber,
           catalogSortKey: catalogParts?.catalogSortKey,
           formGenre,
           period,
           source: group.source,
+          titleScore,
         });
       } else {
         if (existingWork.source === "heuristic" && group.source === "tag") {
           existingWork.source = "tag";
-          existingWork.title = group.title;
+        }
+        const shouldReplaceTitle =
+          titleScore > existingWork.titleScore ||
+          (titleScore === existingWork.titleScore &&
+            cleanedTitle.length >= 4 &&
+            cleanedTitle.length < existingWork.title.length);
+        if (shouldReplaceTitle) {
+          existingWork.title = cleanedTitle;
+          existingWork.normalizedTitle = normalizeWorkTitleForMerge(
+            cleanedTitle,
+            composerPerson?.name,
+          );
+          existingWork.titleScore = titleScore;
         }
         if (!existingWork.composerId && composerPerson?.id) {
           existingWork.composerId = composerPerson.id;
@@ -627,7 +711,9 @@ export const rebuildClassicalIndexes = (): void => {
       const conductors = new Set<string>();
       const ensembles = new Set<string>();
       const soloists = new Set<string>();
+      const performers = new Set<string>();
       const formats = new Set<string>();
+      const movementKeys = new Set<string>();
       let discSubtitle: string | undefined;
       let year: number | undefined;
       let recordingDate: string | undefined;
@@ -636,6 +722,7 @@ export const rebuildClassicalIndexes = (): void => {
       let cover: string | undefined;
 
       for (const gi of groupItems) {
+        movementKeys.add(extractMovementKey(gi.track, group.title, composerPerson?.name));
         const trackCredits = trackCreditsByTrack.get(gi.track.id) ?? [];
         for (const credit of trackCredits) {
           const person = people.get(credit.personId);
@@ -645,6 +732,8 @@ export const rebuildClassicalIndexes = (): void => {
             ensembles.add(person.name);
           } else if (credit.role === "soloist") {
             soloists.add(credit.instrument ? `${person.name} (${credit.instrument})` : person.name);
+          } else if (credit.role === "performer" && person.id !== composerPerson?.id) {
+            performers.add(person.name);
           }
         }
         const badge = formatQualityBadge(gi.track);
@@ -658,33 +747,130 @@ export const rebuildClassicalIndexes = (): void => {
         if (!cover && gi.track.cover) cover = gi.track.cover;
       }
 
-      const formatList = [...formats];
-      const recId = `rec_${createHash("sha256")
-        .update(`${canonicalWorkId}\0${albumId}\0${group.disc}\0${group.trackIds[0]}`)
-        .digest("hex")
-        .slice(0, 16)}`;
-      recordings.push({
-        id: recId,
-        workId: canonicalWorkId,
-        albumId,
-        albumName: bucket.albumName,
-        disc: group.disc,
-        discSubtitle,
-        year,
-        recordingDate,
-        label,
-        catalogNumber,
-        cover,
-        trackCount: group.trackIds.length,
-        durationMs: group.durationMs,
-        formatSummary: formatList[0],
-        formats: formatList,
-        isBoxSet,
-        conductors: [...conductors],
-        ensembles: [...ensembles],
-        soloists: [...soloists],
-        trackIds: group.trackIds,
+      const workDrafts = draftsByWork.get(canonicalWorkId) ?? [];
+      const mergeTarget = workDrafts.find((existing) => {
+        const conductorCompatible =
+          existing.conductors.size === 0 ||
+          conductors.size === 0 ||
+          [...conductors].some((c) => existing.conductors.has(c));
+        if (!conductorCompatible) return false;
+        const hasOverlap = [...movementKeys].some((key) => existing.movementKeys.has(key));
+        return !hasOverlap;
       });
+
+      if (mergeTarget) {
+        const seenTrackIds = new Set(mergeTarget.trackItems.map((it) => it.track.id));
+        for (const gi of groupItems) {
+          if (!seenTrackIds.has(gi.track.id)) {
+            mergeTarget.trackItems.push(gi);
+            seenTrackIds.add(gi.track.id);
+          }
+        }
+        mergeTarget.trackItems.sort((a, b) => compareAlbumTracks(a.track, b.track));
+        mergeTarget.disc = Math.min(mergeTarget.disc, group.disc);
+        if (!mergeTarget.discSubtitle && discSubtitle) mergeTarget.discSubtitle = discSubtitle;
+        if (mergeTarget.year == null && year != null) mergeTarget.year = year;
+        if (!mergeTarget.recordingDate && recordingDate) mergeTarget.recordingDate = recordingDate;
+        if (!mergeTarget.label && label) mergeTarget.label = label;
+        if (!mergeTarget.catalogNumber && catalogNumber) mergeTarget.catalogNumber = catalogNumber;
+        if (!mergeTarget.cover && cover) mergeTarget.cover = cover;
+        for (const c of conductors) mergeTarget.conductors.add(c);
+        for (const e of ensembles) mergeTarget.ensembles.add(e);
+        for (const s of soloists) mergeTarget.soloists.add(s);
+        for (const p of performers) mergeTarget.performers.add(p);
+        for (const f of formats) mergeTarget.formats.add(f);
+        for (const k of movementKeys) mergeTarget.movementKeys.add(k);
+      } else {
+        workDrafts.push({
+          workId: canonicalWorkId,
+          disc: group.disc,
+          discSubtitle,
+          year,
+          recordingDate,
+          label,
+          catalogNumber,
+          cover,
+          formats,
+          conductors,
+          ensembles,
+          soloists,
+          performers,
+          movementKeys,
+          trackItems: [...groupItems],
+        });
+        draftsByWork.set(canonicalWorkId, workDrafts);
+      }
+    }
+
+    for (const workDrafts of draftsByWork.values()) {
+      for (const draft of workDrafts) {
+        if (draft.trackItems.length >= 2) {
+          const singleDisc =
+            new Set(draft.trackItems.map((it) => it.track.disc ?? 1)).size === 1;
+          if (singleDisc) {
+            const nums = draft.trackItems.map((it) => extractMovementOrderNumber(it.track));
+            if (
+              nums.every((n): n is number => n !== undefined) &&
+              new Set(nums).size === nums.length
+            ) {
+              draft.trackItems.sort(
+                (a, b) =>
+                  extractMovementOrderNumber(a.track)! - extractMovementOrderNumber(b.track)! ||
+                  compareAlbumTracks(a.track, b.track),
+              );
+            }
+          }
+        }
+
+        const resolvedSoloists = [...draft.soloists];
+        const occupiedNames = new Set<string>([
+          ...[...draft.conductors].map((n) => normalizeSearchText(n)),
+          ...[...draft.ensembles].map((n) => normalizeSearchText(n)),
+          ...resolvedSoloists.map((s) =>
+            normalizeSearchText(s.replace(/\s*\([^()]+\)\s*$/, "")),
+          ),
+        ]);
+        const remainingSlots = Math.max(0, 6 - resolvedSoloists.length);
+        if (remainingSlots > 0) {
+          for (const perfName of draft.performers) {
+            if (resolvedSoloists.length >= 6) break;
+            const normPerf = normalizeSearchText(perfName);
+            if (!normPerf || occupiedNames.has(normPerf)) continue;
+            occupiedNames.add(normPerf);
+            resolvedSoloists.push(perfName);
+          }
+        }
+
+        const trackIds = draft.trackItems.map((it) => it.track.id);
+        const durationMs = draft.trackItems.reduce((sum, it) => sum + it.track.duration, 0);
+        const formatList = [...draft.formats];
+        const recId = `rec_${createHash("sha256")
+          .update(`${draft.workId}\0${albumId}\0${draft.disc}\0${trackIds[0]}`)
+          .digest("hex")
+          .slice(0, 16)}`;
+        recordings.push({
+          id: recId,
+          workId: draft.workId,
+          albumId,
+          albumName: bucket.albumName,
+          disc: draft.disc,
+          discSubtitle: draft.discSubtitle,
+          year: draft.year,
+          recordingDate: draft.recordingDate,
+          label: draft.label,
+          catalogNumber: draft.catalogNumber,
+          cover: draft.cover,
+          trackCount: trackIds.length,
+          durationMs,
+          formatSummary: formatList[0],
+          formats: formatList,
+          isBoxSet,
+          conductors: [...draft.conductors],
+          ensembles: [...draft.ensembles],
+          soloists: resolvedSoloists,
+          trackIds,
+        });
+      }
     }
   }
 

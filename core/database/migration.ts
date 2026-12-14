@@ -1,6 +1,6 @@
 import type Database from "better-sqlite3";
 
-export const DATABASE_SCHEMA_VERSION = 14;
+export const DATABASE_SCHEMA_VERSION = 16;
 
 export interface MigrationResult {
   previousVersion: number;

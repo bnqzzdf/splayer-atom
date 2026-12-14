@@ -25,7 +25,7 @@ const { t } = useI18n();
 const libraryStore = useLibraryStore();
 const { isFloatingBar } = useFloatingPlayerBar();
 
-const selectedIssue = ref<MetadataAuditIssue>("all");
+const selectedIssue = ref<MetadataAuditIssue>("missing_any");
 const searchQuery = ref("");
 const audit = shallowRef<MetadataAuditResult | null>(null);
 const loadState = ref<LibraryLoadState>("idle");
@@ -41,43 +41,63 @@ const editorAlbumId = ref<string | undefined>(undefined);
 const editorAlbumName = ref<string | undefined>(undefined);
 const loadingAlbumId = ref<string | null>(null);
 
-const summaryCards = computed(() => {
+const overviewSegments = computed(() => {
+  const s = audit.value?.summary;
+  const total = s?.totalTracks ?? 0;
+  const complete = s?.completeTracks ?? 0;
+  const autoGrouped = s?.autoGroupedTracks ?? 0;
+  const ready = complete + autoGrouped;
+  const missing = s?.missingAny ?? 0;
+  const pct = (value: number): number => (total > 0 ? Math.round((value / total) * 1000) / 10 : 0);
+  return {
+    total,
+    complete,
+    autoGrouped,
+    ready,
+    missing,
+    readyPct: pct(ready),
+    missingPct: pct(missing),
+  };
+});
+
+const missingCards = computed(() => {
   const s = audit.value?.summary;
   return [
     {
-      issue: "all" as const,
-      label: t("classical.audit.allIssues"),
-      count: s ? audit.value?.albums.length ?? 0 : 0,
-      isAlbumCount: true,
+      issue: "missing_any" as const,
+      label: t("classical.audit.missingAny"),
+      hint: t("classical.audit.missingAnyHint"),
+      count: s?.missingAny ?? 0,
     },
     {
       issue: "missing_composer" as const,
       label: t("classical.audit.missingComposer"),
+      hint: t("classical.audit.missingComposerHint"),
       count: s?.missingComposer ?? 0,
-      isAlbumCount: false,
     },
     {
       issue: "missing_work" as const,
       label: t("classical.audit.missingWork"),
+      hint: t("classical.audit.missingWorkHint"),
       count: s?.missingWork ?? 0,
-      isAlbumCount: false,
     },
     {
       issue: "missing_performer" as const,
       label: t("classical.audit.missingPerformer"),
+      hint: t("classical.audit.missingPerformerHint"),
       count: s?.missingPerformer ?? 0,
-      isAlbumCount: false,
-    },
-    {
-      issue: "heuristic_only" as const,
-      label: t("classical.audit.heuristicOnly"),
-      count: s?.heuristicOnly ?? 0,
-      isAlbumCount: false,
     },
   ];
 });
 
-const issueLabel = (issue: Exclude<MetadataAuditIssue, "all">): string => {
+const autoCard = computed(() => ({
+  issue: "heuristic_only" as const,
+  label: t("classical.audit.heuristicOnly"),
+  hint: t("classical.audit.heuristicOnlyHint"),
+  count: audit.value?.summary.heuristicOnly ?? 0,
+}));
+
+const issueLabel = (issue: Exclude<MetadataAuditIssue, "all" | "missing_any">): string => {
   switch (issue) {
     case "missing_composer":
       return t("classical.audit.missingComposer");
@@ -201,33 +221,120 @@ onDeactivated(() => {
           </SInput>
           <SButton variant="secondary" round :loading="loadState === 'loading'" @click="loadAudit">
             <template #icon><IconRefreshCw class="size-3.5" /></template>
-            {{ t("common.retry") }}
+            {{ t("classical.audit.refresh") }}
           </SButton>
         </div>
       </div>
 
-      <div class="grid grid-cols-2 gap-2 sm:grid-cols-5">
-        <button
-          v-for="card in summaryCards"
-          :key="card.issue"
-          type="button"
-          class="flex flex-col items-start rounded-xl border border-solid px-3.5 py-2.5 text-left transition-colors"
-          :class="
-            selectedIssue === card.issue
-              ? 'border-primary/45 bg-primary/12 text-on-surface'
-              : 'border-on-surface/10 bg-surface-panel text-on-surface-variant hover:border-primary/25 hover:bg-on-surface/4'
-          "
-          @click="selectedIssue = card.issue"
-        >
-          <span class="text-xs opacity-75">{{ card.label }}</span>
-          <span class="mt-1 text-xl font-bold tabular-nums text-on-surface">
-            {{
-              card.issue === "all" && selectedIssue !== "all"
-                ? audit?.summary.totalTracks ?? 0
-                : card.count
-            }}
+      <div
+        v-if="audit && overviewSegments.total > 0"
+        class="mb-3 rounded-xl border border-solid border-on-surface/10 bg-surface-panel px-3.5 py-2.5"
+      >
+        <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <span class="inline-flex flex-wrap items-center gap-1.5 text-on-surface-variant">
+              <span class="size-2 rounded-full bg-emerald-500" />
+              <span>{{ t("classical.audit.overviewReady") }}</span>
+              <strong class="tabular-nums text-on-surface">
+                {{ overviewSegments.ready }}
+              </strong>
+              <span class="opacity-65 tabular-nums">({{ overviewSegments.readyPct }}%)</span>
+              <span class="text-[11px] opacity-60 tabular-nums">
+                ({{
+                  t("classical.audit.overviewReadyBreakdown", {
+                    explicit: overviewSegments.complete,
+                    auto: overviewSegments.autoGrouped,
+                  })
+                }})
+              </span>
+            </span>
+            <span class="inline-flex items-center gap-1.5 text-on-surface-variant">
+              <span class="size-2 rounded-full bg-amber-500" />
+              <span>{{ t("classical.audit.overviewPending") }}</span>
+              <strong class="tabular-nums text-on-surface">
+                {{ overviewSegments.missing }}
+              </strong>
+              <span class="opacity-65 tabular-nums">({{ overviewSegments.missingPct }}%)</span>
+            </span>
+          </div>
+          <span class="text-on-surface-variant/65 tabular-nums">
+            {{ t("classical.audit.overviewTotal", { count: overviewSegments.total }) }}
           </span>
-        </button>
+        </div>
+        <div class="mt-2 flex h-1.5 w-full overflow-hidden rounded-full bg-on-surface/8">
+          <div
+            v-if="overviewSegments.ready > 0"
+            class="h-full bg-emerald-500/85 transition-all duration-300"
+            :style="{ width: `${overviewSegments.readyPct}%` }"
+          />
+          <div
+            v-if="overviewSegments.missing > 0"
+            class="h-full bg-amber-500/85 transition-all duration-300"
+            :style="{ width: `${overviewSegments.missingPct}%` }"
+          />
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 gap-3 lg:grid-cols-[4fr_auto_1.25fr] lg:items-stretch">
+        <section class="flex flex-col gap-1.5">
+          <div class="px-0.5 text-[11px] font-medium text-amber-600 dark:text-amber-400">
+            {{ t("classical.audit.groupMissing") }}
+          </div>
+          <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <button
+              v-for="card in missingCards"
+              :key="card.issue"
+              type="button"
+              class="flex flex-col items-start rounded-xl border border-solid px-3.5 py-2.5 text-left transition-colors"
+              :class="
+                selectedIssue === card.issue
+                  ? 'border-amber-500/55 bg-amber-500/12 text-on-surface'
+                  : 'border-on-surface/10 bg-surface-panel text-on-surface-variant hover:border-amber-500/30 hover:bg-on-surface/4'
+              "
+              @click="selectedIssue = card.issue"
+            >
+              <span class="text-xs font-medium opacity-85">{{ card.label }}</span>
+              <div class="mt-1 flex items-baseline gap-1">
+                <span class="text-xl font-bold tabular-nums text-on-surface">
+                  {{ card.count }}
+                </span>
+                <span class="text-[11px] opacity-60">{{ t("classical.audit.tracksUnit") }}</span>
+              </div>
+              <span class="mt-1 line-clamp-1 text-[11px] opacity-60" :title="card.hint">
+                {{ card.hint }}
+              </span>
+            </button>
+          </div>
+        </section>
+
+        <div class="hidden lg:block w-px self-stretch bg-on-surface/10 my-1" />
+
+        <section class="flex flex-col gap-1.5">
+          <div class="px-0.5 text-[11px] font-medium text-sky-600 dark:text-sky-400">
+            {{ t("classical.audit.groupAuto") }}
+          </div>
+          <button
+            type="button"
+            class="flex flex-1 flex-col items-start rounded-xl border border-solid px-3.5 py-2.5 text-left transition-colors"
+            :class="
+              selectedIssue === autoCard.issue
+                ? 'border-sky-500/50 bg-sky-500/12 text-on-surface'
+                : 'border-on-surface/10 bg-surface-panel text-on-surface-variant hover:border-sky-500/30 hover:bg-on-surface/4'
+            "
+            @click="selectedIssue = autoCard.issue"
+          >
+            <span class="text-xs font-medium opacity-85">{{ autoCard.label }}</span>
+            <div class="mt-1 flex items-baseline gap-1">
+              <span class="text-xl font-bold tabular-nums text-on-surface">
+                {{ autoCard.count }}
+              </span>
+              <span class="text-[11px] opacity-60">{{ t("classical.audit.tracksUnit") }}</span>
+            </div>
+            <span class="mt-1 line-clamp-1 text-[11px] opacity-60" :title="autoCard.hint">
+              {{ autoCard.hint }}
+            </span>
+          </button>
+        </section>
       </div>
     </div>
 
@@ -239,7 +346,7 @@ onDeactivated(() => {
         class="flex flex-1 flex-col items-center justify-center gap-3 px-5 text-sm text-on-surface-variant"
       >
         <span>{{ t("library.loadFailed") }}</span>
-        <SButton variant="secondary" @click="loadAudit">{{ t("common.retry") }}</SButton>
+        <SButton variant="secondary" @click="loadAudit">{{ t("classical.audit.refresh") }}</SButton>
       </div>
 
       <div
@@ -293,7 +400,7 @@ onDeactivated(() => {
                 <STag
                   v-for="issue in album.issues"
                   :key="issue"
-                  type="warning"
+                  :type="issue === 'heuristic_only' ? 'info' : 'warning'"
                   size="small"
                   round
                 >
@@ -340,9 +447,11 @@ onDeactivated(() => {
           <IconCheckCircle2 class="mx-auto mb-3 size-12 text-primary/60" />
           <div class="text-sm">
             {{
-              selectedIssue === "all" && !searchQuery.trim()
-                ? t("classical.audit.empty")
-                : t("classical.audit.noFilterMatch")
+              selectedIssue === "missing_any" && !searchQuery.trim()
+                ? t("classical.audit.emptyMissing")
+                : selectedIssue === "all" && !searchQuery.trim()
+                  ? t("classical.audit.empty")
+                  : t("classical.audit.noFilterMatch")
             }}
           </div>
         </div>

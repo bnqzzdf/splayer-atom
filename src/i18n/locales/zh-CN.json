@@ -17,8 +17,8 @@
           "desc": "原生音频引擎，支持多种无损格式"
         },
         "streaming": {
-          "title": "流媒体服务器",
-          "desc": "Subsonic / Jellyfin / Emby 等"
+          "title": "自建媒体源",
+          "desc": "Navidrome / Jellyfin / Emby / Subsonic 等"
         },
         "lyrics": {
           "title": "丰富歌词体验",
@@ -31,9 +31,9 @@
       "subtitle": "添加要扫描的音乐文件夹，SPlayer Atom 会自动建立曲库索引。可以添加多个目录，也可以之后再添加"
     },
     "streaming": {
-      "title": "流媒体服务器",
-      "subtitle": "SPlayer Atom 支持连接 Subsonic 兼容服务和 Jellyfin / Emby，让你的家庭音乐服务器与播放器无缝集成",
-      "hint": "完成引导后，前往「设置 → 媒体源配置 → 流媒体管理」即可添加服务器并测试连接",
+      "title": "自建媒体源",
+      "subtitle": "SPlayer Atom 支持连接自建 Subsonic 兼容服务与 Jellyfin / Emby，与你的家庭私有媒体库无缝集成",
+      "hint": "完成引导后，前往「设置 → 媒体源配置 → 媒体源管理」即可添加自建服务器并测试连接",
       "servers": {
         "subsonic": "Subsonic 兼容",
         "navidrome": "Navidrome",
@@ -323,8 +323,8 @@
     }
   },
   "streaming": {
-    "hint": "连接到媒体源",
-    "hintDetail": "添加个人流媒体服务器，配置内容全程加密",
+    "hint": "连接到自建媒体源",
+    "hintDetail": "添加 Navidrome / Jellyfin / Emby / Subsonic 等自建媒体服务器，配置内容全程加密；添加后将在左侧导航显示媒体源入口",
     "errorCode": {
       "auth": "鉴权失败",
       "network": "网络错误",
@@ -338,7 +338,7 @@
       "playlists": "歌单"
     },
     "empty": {
-      "noServer": "尚未配置流媒体服务器",
+      "noServer": "尚未配置自建媒体源",
       "addHint": "点击右上角添加一个开始使用",
       "goToSettings": "前往设置添加",
       "notConnected": "未连接到服务器",
@@ -376,7 +376,7 @@
       }
     },
     "actions": {
-      "settings": "流媒体配置"
+      "settings": "媒体源配置"
     }
   },
   "player": {
@@ -1335,10 +1335,6 @@
       "legacy": "原版日志接口",
       "ncbl": "NCBL 加密接口"
     },
-    "streamingEnabled": {
-      "label": "启用流媒体",
-      "description": "关闭后将隐藏侧边栏的媒体源入口"
-    },
     "plugins": {
       "securityWarningTitle": "安装前请注意安全风险",
       "securityWarning": "插件为第三方代码，软件已尽可能做了沙箱隔离，但仍无法完全杜绝风险，恶意插件可能访问你的数据或执行危险操作。请仅安装来自可信来源的插件。",
@@ -1466,8 +1462,8 @@
       "description": "播放在线歌曲时缓存至本地，提升加载速度"
     },
     "cacheStreaming": {
-      "label": "缓存流媒体",
-      "description": "播放个人流媒体服务器歌曲时缓存至本地"
+      "label": "缓存自建媒体源",
+      "description": "播放自建媒体源服务器曲目时缓存至本地"
     },
     "songCacheSizeLimit": {
       "label": "缓存上限",
@@ -2051,7 +2047,12 @@
       "openAlbum": "查看所在专辑",
       "conductorLabel": "指挥",
       "ensembleLabel": "乐团",
-      "soloistLabel": "独奏 / 演唱"
+      "soloistLabel": "独奏 / 演唱",
+      "trackCount": "{count} 轨",
+      "discRange": "Disc {from}–{to}",
+      "excerptTag": "选段",
+      "excerptsSection": "选段与节选 ({count})",
+      "completeAndExcerptsSummary": "{complete} 个完整录音 · {excerpts} 个选段"
     },
     "performers": {
       "title": "演绎者",
@@ -2150,17 +2151,35 @@
     "audit": {
       "title": "元数据巡检",
       "entryButton": "元数据巡检",
-      "subtitle": "定位缺少作曲家、作品、演绎者或仅靠启发式分组的本机专辑，一键修复",
+      "subtitle": "清晰区分确实缺失、无法自动识别作品与已自动归组的本机专辑",
+      "refresh": "刷新",
+      "tracksUnit": "首",
+      "overviewTotal": "总计 {count} 首",
+      "overviewReady": "已就绪",
+      "overviewReadyBreakdown": "显式标签 {explicit} · 自动识别 {auto}",
+      "overviewPending": "待补全",
+      "overviewComplete": "标签完整",
+      "overviewAutoGrouped": "已自动识别",
+      "overviewMissing": "确实缺失",
+      "groupMissing": "待补全 · 确实缺失",
+      "groupAuto": "已自动归组 · 仅供参考",
       "allIssues": "全部待补全",
+      "missingAny": "全部缺失",
+      "missingAnyHint": "缺作曲家 / 无法识别作品 / 缺演绎者",
       "missingComposer": "缺作曲家",
-      "missingWork": "缺作品",
+      "missingComposerHint": "缺少 COMPOSER 字段",
+      "missingWork": "无法识别作品",
+      "missingWorkHint": "无 WORK 标签且规则无法自动归组",
       "missingPerformer": "缺演绎者",
-      "heuristicOnly": "启发式推断",
+      "missingPerformerHint": "无指挥 / 乐团 / 艺术家",
+      "heuristicOnly": "自动识别作品",
+      "heuristicOnlyHint": "无显式 WORK 标签，已按规则自动分组",
       "overriddenTracks": "已有覆盖层",
       "affectedCount": "{affected} / {total} 首受影响",
       "readOnlyBadge": "只读/容器（覆盖层安全编辑）",
       "empty": "本机曲库古典元数据非常完整，没有待补全项",
-      "noFilterMatch": "当前筛选条件下没有待补全专辑"
+      "emptyMissing": "没有确实缺失关键字段的专辑，曲库核心字段很完整",
+      "noFilterMatch": "当前筛选条件下没有匹配专辑"
     },
     "favorites": {
       "tabLocal": "本机收藏",
@@ -2212,6 +2231,7 @@
       "dissolveSuccess": "已解散该套装分组",
       "overrideFailed": "更新套装分组失败",
       "collapseInAlbums": "折叠套装内单碟",
+      "collapseInAlbumsHint": "开启后在专辑列表中隐藏已归入「套装」的单张子专辑，方便只浏览独立专辑；完整套装可在左侧「套装」页查看",
       "boxSetTag": "套装",
       "belongsTo": "所属套装：{title}",
       "discOrder": "第 {order} 碟"

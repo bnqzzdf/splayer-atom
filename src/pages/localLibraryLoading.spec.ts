@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
-import { h, KeepAlive, ref, type Component } from "vue";
+import { defineComponent, h, KeepAlive, ref, type Component } from "vue";
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { createI18n } from "vue-i18n";
 import type { AlbumSummary, LibraryApi } from "@shared/types/library";
@@ -11,7 +11,33 @@ import { useLibraryTracks } from "@/composables/useLibraryTracks";
 import type { subscribeCoreControlEvent } from "@/core/controlEventClient";
 import LocalLibrarySettings from "@/components/settings/custom/LocalLibrarySettings.vue";
 import LocalList from "./LocalList.vue";
-import Songs from "./Songs.vue";
+
+const TracksHost = defineComponent({
+  name: "TracksHost",
+  setup() {
+    const library = useLibraryStore();
+    useLibraryTracks(true);
+    return { library };
+  },
+  template: `
+    <div>
+      <div v-if="library.tracksLoadState === 'error'" role="alert">
+        加载失败
+        <button @click="library.load()">重试</button>
+      </div>
+      <div v-if="library.tracks.length > 0" data-list>{{ library.tracks }}</div>
+      <div
+        v-else-if="library.tracksLoadState === 'idle' || library.tracksLoadState === 'loading'"
+        role="status"
+      >
+        加载中
+      </div>
+      <div v-else-if="library.tracksLoadState === 'success'">
+        暂无本地歌曲 打开本地曲库设置
+      </div>
+    </div>
+  `,
+});
 
 const mocks = vi.hoisted(() => ({
   route: { name: "album-list" },
@@ -72,7 +98,6 @@ const mountPage = (component: Component) => {
       stubs: {
         CoverList: false,
         SongList: false,
-        Songs: false,
         LocalList: false,
         SButton: {
           props: { disabled: Boolean, loading: Boolean },
@@ -138,12 +163,6 @@ describe.each([
     empty: "暂无本地专辑",
     api: mocks.getAlbums,
     item: { id: "album:1", name: "测试专辑", artist: "艺术家", trackCount: 1, addedAt: 1 },
-  },
-  {
-    route: "artist-list",
-    empty: "暂无本地艺术家",
-    api: mocks.getArtists,
-    item: { id: "album:1", name: "测试艺术家", artist: "艺术家", trackCount: 1, addedAt: 1 },
   },
 ])("本地列表 $route", ({ route, empty, api, item }) => {
   beforeEach(() => {
@@ -229,7 +248,7 @@ describe("歌曲列表加载", () => {
     const response = deferred<IpcResponse<Track[]>>();
     mocks.getItem.mockReturnValue(cache.promise);
     mocks.getTracks.mockReturnValue(response.promise);
-    const wrapper = mountPage(Songs);
+    const wrapper = mountPage(TracksHost);
     expectLoading(wrapper);
     cache.resolve(null);
     await flushPromises();
@@ -241,7 +260,7 @@ describe("歌曲列表加载", () => {
   });
 
   it("成功返回空列表后才显示暂无本地歌曲", async () => {
-    const wrapper = mountPage(Songs);
+    const wrapper = mountPage(TracksHost);
     expectLoading(wrapper);
     await flushPromises();
     expect(wrapper.text()).toContain("暂无本地歌曲");
@@ -250,7 +269,7 @@ describe("歌曲列表加载", () => {
 
   it("首次请求失败后，即使 initialized 已置位仍能重试", async () => {
     mocks.getTracks.mockResolvedValueOnce({ success: false, error: "offline" });
-    const wrapper = mountPage(Songs);
+    const wrapper = mountPage(TracksHost);
     await flushPromises();
     expect(useLibraryStore().initialized).toBe(true);
     expect(wrapper.find('[role="alert"]').text()).toContain("加载失败");
@@ -263,11 +282,11 @@ describe("歌曲列表加载", () => {
 
   it("重新进入失败页面会重新加载", async () => {
     mocks.getTracks.mockResolvedValueOnce({ success: false, error: "offline" });
-    const first = mountPage(Songs);
+    const first = mountPage(TracksHost);
     await flushPromises();
     first.unmount();
     mocks.getTracks.mockResolvedValueOnce({ success: true, data: [track] });
-    const wrapper = mountPage(Songs);
+    const wrapper = mountPage(TracksHost);
     await flushPromises();
     expect(wrapper.find("[data-list]").text()).toContain(track.title);
   });
@@ -276,7 +295,7 @@ describe("歌曲列表加载", () => {
     const response = deferred<IpcResponse<Track[]>>();
     mocks.getItem.mockImplementation(async (key) => (key === "tracks" ? [track] : null));
     mocks.getTracks.mockReturnValueOnce(response.promise);
-    const wrapper = mountPage(Songs);
+    const wrapper = mountPage(TracksHost);
     await flushPromises();
     expect(wrapper.find("[data-list]").text()).toContain(track.title);
     expect(wrapper.text()).not.toContain("暂无本地歌曲");
@@ -292,7 +311,7 @@ describe("歌曲列表加载", () => {
 
   it("Core 成功返回空数组会替换非空缓存", async () => {
     mocks.getItem.mockImplementation(async (key) => (key === "tracks" ? [track] : null));
-    const wrapper = mountPage(Songs);
+    const wrapper = mountPage(TracksHost);
     await flushPromises();
     expect(wrapper.find("[data-list]").exists()).toBe(false);
     expect(wrapper.text()).toContain("暂无本地歌曲");
@@ -302,7 +321,7 @@ describe("歌曲列表加载", () => {
   it("缓存损坏不阻止 Core 成功加载", async () => {
     mocks.getItem.mockRejectedValue(new Error("IndexedDB unavailable"));
     mocks.getTracks.mockResolvedValueOnce({ success: true, data: [track] });
-    const wrapper = mountPage(Songs);
+    const wrapper = mountPage(TracksHost);
     await flushPromises();
     expect(wrapper.find("[data-list]").text()).toContain(track.title);
     expect(wrapper.find('[role="alert"]').exists()).toBe(false);
@@ -310,7 +329,7 @@ describe("歌曲列表加载", () => {
 
   it("曲目成功与否不由红心结果决定，且无需读取目录或扫描状态", async () => {
     mocks.getLikedTrackIds.mockResolvedValueOnce({ success: false, error: "likes failed" });
-    const wrapper = mountPage(Songs);
+    const wrapper = mountPage(TracksHost);
     await flushPromises();
     expect(useLibraryStore().tracksLoadState).toBe("success");
     expect(wrapper.text()).toContain("暂无本地歌曲");
@@ -319,7 +338,7 @@ describe("歌曲列表加载", () => {
   });
 
   it("扫描完成后的刷新也区分加载、失败和恢复", async () => {
-    const wrapper = mountPage(Songs);
+    const wrapper = mountPage(TracksHost);
     await flushPromises();
     const scanListener = mocks.subscribe.mock.calls.find(
       ([type]) => type === "libraryScanProgress",
@@ -348,11 +367,7 @@ describe("歌曲列表加载", () => {
   });
 });
 
-describe.each([
-  { route: "album-list", component: LocalList, api: mocks.getAlbums },
-  { route: "artist-list", component: LocalList, api: mocks.getArtists },
-  { route: "songs", component: Songs, api: mocks.getTracks },
-])("页面缓存 $route", ({ route, component, api }) => {
+describe.each([{ route: "album-list", component: LocalList, api: mocks.getAlbums }])("页面缓存 $route", ({ route, component, api }) => {
   it("首次挂载不重复请求，失败后从 KeepAlive 返回可重新加载", async () => {
     mocks.route.name = route;
     api.mockResolvedValueOnce({ success: false, error: "offline" });
@@ -395,39 +410,11 @@ describe("聚合结果与头像调用点", () => {
     expect(await store.getArtistList()).toEqual(failure);
   });
 
-  it("艺术家查询失败不触发头像预取", async () => {
-    mocks.route.name = "artist-list";
-    mocks.getArtists.mockResolvedValueOnce({ success: false, error: "offline" });
-    mountPage(LocalList);
-    await flushPromises();
-    expect(mocks.prefetchArtistAvatars).not.toHaveBeenCalled();
-  });
-
-  it("头像预取失败不影响已经成功加载的艺术家列表", async () => {
-    mocks.route.name = "artist-list";
-    mocks.getArtists.mockResolvedValueOnce({
-      success: true,
-      data: [{ name: "艺术家", trackCount: 1 }],
-    });
-    const wrapper = mountPage(LocalList);
-    await flushPromises();
-    expect(mocks.getArtists).toHaveBeenCalledTimes(1);
+  it("头像预取失败不影响 Store 返回且不抛出未处理异常", async () => {
+    mocks.prefetchArtistAvatars.mockRejectedValueOnce(new Error("HTTP 500"));
+    const store = useLibraryStore();
+    await expect(store.loadArtistAvatars(["艺术家"])).resolves.toBeUndefined();
     expect(mocks.prefetchArtistAvatars).toHaveBeenCalledWith(["艺术家"]);
-    expect(wrapper.find("[data-list]").text()).toContain("艺术家");
-    expect(wrapper.find('[role="alert"]').exists()).toBe(false);
-  });
-
-  it("头像 HTTP 请求拒绝也不影响艺术家列表或产生未处理的异常", async () => {
-    mocks.route.name = "artist-list";
-    mocks.getArtists.mockResolvedValue({
-      success: true,
-      data: [{ name: "艺术家", trackCount: 1 }],
-    });
-    mocks.prefetchArtistAvatars.mockRejectedValue(new Error("HTTP 500"));
-    const wrapper = mountPage(LocalList);
-    await flushPromises();
-    expect(wrapper.find("[data-list]").text()).toContain("艺术家");
-    expect(wrapper.find('[role="alert"]').exists()).toBe(false);
   });
 });
 
@@ -469,7 +456,7 @@ describe("扫描后的按需刷新", () => {
   });
 
   it("无变化扫描不下载曲库、不写缓存，也不请求艺术家列表", async () => {
-    mountPage(Songs);
+    mountPage(TracksHost);
     await flushPromises();
     mocks.getTracks.mockClear();
     mocks.setItem.mockClear();
@@ -485,7 +472,7 @@ describe("扫描后的按需刷新", () => {
   it("歌曲页隐藏时仅作废缓存，返回后才读取一次最新曲库", async () => {
     const active = ref(true);
     const wrapper = mountPage({
-      setup: () => () => h(KeepAlive, null, { default: () => (active.value ? h(Songs) : null) }),
+      setup: () => () => h(KeepAlive, null, { default: () => (active.value ? h(TracksHost) : null) }),
     });
     await flushPromises();
     active.value = false;
@@ -507,7 +494,7 @@ describe("扫描后的按需刷新", () => {
   });
 
   it("可见歌曲页只在变更扫描完成后刷新一次", async () => {
-    mountPage(Songs);
+    mountPage(TracksHost);
     await flushPromises();
     mocks.getTracks.mockClear();
     const { scan, changed } = listeners();
@@ -562,7 +549,7 @@ describe("扫描后的按需刷新", () => {
   it("读取曲目期间的变更不会被旧响应清除", async () => {
     const response = deferred<IpcResponse<Track[]>>();
     mocks.getTracks.mockReturnValueOnce(response.promise);
-    const wrapper = mountPage(Songs);
+    const wrapper = mountPage(TracksHost);
     await flushPromises();
     listeners().changed({ revision: 1 });
     mocks.getTracks.mockResolvedValueOnce({ success: true, data: [track] });

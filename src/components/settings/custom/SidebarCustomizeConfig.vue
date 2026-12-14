@@ -15,6 +15,7 @@ import { useSettingsStore } from "@/stores/settings";
 import { useStatusStore } from "@/stores/status";
 import { usePlaylistStore } from "@/stores/playlist";
 import { useUserStore } from "@/stores/user";
+import { useStreamingStore } from "@/stores/streaming";
 import { dialog } from "@/composables/useDialog";
 
 defineOptions({ inheritAttrs: false });
@@ -27,6 +28,7 @@ const settings = useSettingsStore();
 const status = useStatusStore();
 const playlistStore = usePlaylistStore();
 const userStore = useUserStore();
+const streamingStore = useStreamingStore();
 const open = ref(false);
 
 interface EditorGroup {
@@ -197,8 +199,9 @@ const editorGroups = computed(() =>
         icon: entry?.icon,
         hideable: entry?.hideable ?? true,
         featureOff:
+          (key === "/cloud" && !userStore.isLoggedIn) ||
           (key === "/download" && !settings.system.download.enabled) ||
-          (key === "/streaming" && !settings.system.streaming.enabled) ||
+          (key === "/streaming" && !streamingStore.hasServer) ||
           (key === "/stats" && !settings.appearance.showStatsInSidebar),
       };
     }),

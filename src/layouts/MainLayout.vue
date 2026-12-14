@@ -31,7 +31,6 @@ const routeKey = computed(() => {
 
 const cachedViews = [
   "Home",
-  "Songs",
   "Liked",
   "History",
   "Download",

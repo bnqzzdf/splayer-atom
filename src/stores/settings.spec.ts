@@ -90,7 +90,7 @@ describe("browser presentation persistence migration", () => {
 });
 
 describe("sidebar navigation migration", () => {
-  it("将旧默认本地浏览顺序升级为首页、专辑、艺术家、歌曲", () => {
+  it("将旧默认本地浏览顺序升级为古典曲库与专辑浏览结构", () => {
     const result = reconcileNavGroups([
       {
         name: "",
@@ -107,7 +107,7 @@ describe("sidebar navigation migration", () => {
     expect(result[0].keys).toEqual(DEFAULT_SIDEBAR_NAV_GROUPS[0].keys);
   });
 
-  it("自定义布局只原位替换旧音乐库入口，并把新引入的在线平台放到首页之后", () => {
+  it("自定义布局自动清理已退役的旧艺术家/歌曲入口，并把新引入的在线平台放到首页之后", () => {
     const result = reconcileNavGroups([
       {
         name: "本地",
@@ -133,7 +133,7 @@ describe("sidebar navigation migration", () => {
     expect(result[0]).toEqual({
       name: "本地",
       showName: true,
-      keys: ["/", "/platforms", "/artists/local", "/songs", "/albums/local"],
+      keys: ["/", "/platforms", "/albums/local"],
     });
   });
 
@@ -142,16 +142,18 @@ describe("sidebar navigation migration", () => {
       {
         name: "",
         showName: false,
-        keys: ["/", "/albums/local", "/songs", "/platforms"],
+        keys: ["/", "/albums/local", "/folders", "/platforms"],
       },
-      { name: "", showName: false, keys: ["/folders", "/stats"] },
+      { name: "", showName: false, keys: ["/stats"] },
     ]);
 
     expect(result[0].keys.indexOf("/platforms")).toBe(3);
-    expect(result[0].keys.indexOf("/songs")).toBe(2);
+    expect(result[0].keys.indexOf("/folders")).toBe(2);
   });
 
-  it("隐藏状态同步把旧音乐库入口迁移到歌曲", () => {
-    expect(reconcileHiddenKeys(["/library", "/stats"])).toEqual(["/songs", "/stats"]);
+  it("隐藏状态自动过滤已退役入口并保留有效条目", () => {
+    expect(reconcileHiddenKeys(["/library", "/songs", "/artists/local", "/stats"])).toEqual([
+      "/stats",
+    ]);
   });
 });

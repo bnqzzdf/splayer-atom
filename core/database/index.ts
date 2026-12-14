@@ -427,8 +427,8 @@ export const initDatabase = (): void => {
     CREATE INDEX IF NOT EXISTS idx_box_set_discs_album ON box_set_discs(album_id);
     CREATE INDEX IF NOT EXISTS idx_box_set_discs_order ON box_set_discs(box_set_id, disc_order);
   `);
-  // 从 v13 及以前升级到 v14 时重建古典索引，立即生效新作品切分、演绎者拆分与大盒装识别
-  if (migration.previousVersion > 0 && migration.previousVersion < 14) {
+  // 从 v15 及以前升级到 v16 时重建古典索引，生效乐章正序重排与独奏家补充归集
+  if (migration.previousVersion > 0 && migration.previousVersion < 16) {
     rebuildClassicalIndexes();
   } else {
     ensureClassicalIndexes();

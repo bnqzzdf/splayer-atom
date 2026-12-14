@@ -7,17 +7,6 @@ const mediaSourceCategory: SettingCategory = {
   icon: IconLucideLibrary,
   sections: [
     {
-      id: "streaming",
-      items: [
-        {
-          key: "streamingEnabled",
-          type: "switch",
-          binding: { store: "settings", path: "system.streaming.enabled" },
-          defaultValue: true,
-        },
-      ],
-    },
-    {
       id: "mediaServerManagement",
       items: [
         {

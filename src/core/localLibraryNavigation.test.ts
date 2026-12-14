@@ -6,17 +6,17 @@ const read = (relativePath: string): string =>
   readFileSync(new URL(`../${relativePath}`, import.meta.url), "utf8");
 
 const routerSource = read("router/index.ts");
-const songsSource = read("pages/Songs.vue");
 const localListSource = read("pages/LocalList.vue");
 const localLibrarySettingsSource = read("components/settings/custom/LocalLibrarySettings.vue");
 
-test("local browsing uses Home Albums Artists Songs with /library compatibility only", () => {
-  assert.match(routerSource, /path: "songs"[\s\S]*name: "songs"[\s\S]*pages\/Songs\.vue/);
-  assert.match(routerSource, /path: "library",\s*redirect: "\/songs"/);
+test("legacy /library, /songs, and /artists/local routes redirect cleanly to classical views", () => {
+  assert.match(routerSource, /path: "songs",\s*redirect: "\/albums\/local"/);
+  assert.match(routerSource, /path: "library",\s*redirect: "\/albums\/local"/);
+  assert.match(routerSource, /path: "artists\/local",\s*redirect: "\/performers"/);
 });
 
-test("Songs is a pure browsing page while local library maintenance lives in Settings", () => {
-  assert.doesNotMatch(songsSource, /FolderManager|startScan\(|cancelScan\(|scanProgress|scanDirs/);
+test("LocalList is a pure album browsing page while local library maintenance lives in Settings", () => {
+  assert.doesNotMatch(localListSource, /FolderManager|startScan\(|cancelScan\(|scanProgress|scanDirs/);
   assert.match(localLibrarySettingsSource, /FolderManager/);
   assert.match(localLibrarySettingsSource, /libraryStore\.syncScanProgress\(\)/);
   assert.match(localLibrarySettingsSource, /libraryStore\.startScan\(true\)/);
@@ -24,8 +24,7 @@ test("Songs is a pure browsing page while local library maintenance lives in Set
   assert.match(localLibrarySettingsSource, /libraryStore\.cancelScan\(\)/);
 });
 
-test("album and artist local lists own page-local search instead of adding a Core search path", () => {
+test("album local list owns page-local search instead of adding a Core search path", () => {
   assert.match(localListSource, /const searchQuery = ref\(""\)/);
   assert.match(localListSource, /`\$\{album\.name\}\\n\$\{album\.artist\}`/);
-  assert.match(localListSource, /ArtistSummary\)\.name\.toLocaleLowerCase\(\)\.includes\(query\)/);
 });

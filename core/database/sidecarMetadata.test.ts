@@ -101,7 +101,7 @@ test("v13 -> v14 migration creates box_sets & sidecar_metadata tables and auto-r
   const res = migrate(migrated);
   assert.equal(res.previousVersion, 13);
   assert.equal(res.currentVersion, DATABASE_SCHEMA_VERSION);
-  assert.equal(migrated.pragma("user_version", { simple: true }), 14);
+  assert.equal(migrated.pragma("user_version", { simple: true }), DATABASE_SCHEMA_VERSION);
   const tables = (
     migrated.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as {
       name: string;
