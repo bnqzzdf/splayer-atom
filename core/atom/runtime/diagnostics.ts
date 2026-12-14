@@ -21,6 +21,11 @@ import {
   getUpnpOutputStatus,
   type UpnpOutputStatus,
 } from "@main/atom/upnp/output";
+import {
+  getSelectedSqueezeliteOutput,
+  getSqueezeliteOutputStatus,
+} from "@main/atom/squeezelite/output";
+import { getSqueezeliteServerSnapshot } from "@main/atom/squeezelite/server";
 import { getDb, getLibraryStats, isDbOpen } from "@main/database";
 import { getAlsaPlaybackMode } from "@main/services/alsaPlaybackMode";
 import { getCacheStats } from "@main/services/cache";
@@ -61,6 +66,7 @@ export interface DiagnosticsSnapshotSources {
   cachedUpnpRenderers: CoreDiagnosticsSnapshot["output"]["cachedUpnpRenderers"];
   selectedUpnpDeviceId: string | null;
   upnpStatus: UpnpOutputStatus;
+  squeezelite?: CoreDiagnosticsSnapshot["output"]["squeezelite"];
   databaseOpen: boolean;
   schemaVersion: number | null;
   libraryStats: LibraryStats | null;
@@ -116,6 +122,7 @@ export const buildCoreDiagnosticsSnapshot = (
         durationMs: sources.upnpStatus.duration,
         isFinished: sources.upnpStatus.isFinished,
       },
+      ...(sources.squeezelite ? { squeezelite: sources.squeezelite } : {}),
     },
     playback: {
       state: sources.playbackStatus.state,
@@ -248,6 +255,24 @@ export const collectCoreDiagnostics = async (): Promise<CoreDiagnosticsSnapshot>
       duration: 0,
       isFinished: false,
     }),
+    squeezelite: safeCall(() => {
+      const server = getSqueezeliteServerSnapshot();
+      const status = getSqueezeliteOutputStatus();
+      return {
+        enabled: server.enabled,
+        port: server.port,
+        listening: server.listening,
+        lastError: server.lastError ? redactDiagnosticText(server.lastError) : null,
+        selectedDeviceId: getSelectedSqueezeliteOutput(),
+        connectedClients: server.clients,
+        status: {
+          state: status.state,
+          positionMs: status.position,
+          durationMs: status.duration,
+          isFinished: status.isFinished,
+        },
+      };
+    }, undefined),
     databaseOpen: dbOpen,
     schemaVersion,
     libraryStats,

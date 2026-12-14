@@ -224,6 +224,33 @@ export interface JsTrackTags {
 
 export declare function makeImageThumbnail(data: Buffer, maxSize: number): Promise<Buffer>
 
+export interface JsMediaStreamMeta {
+  kind: string
+  sampleRate: number
+  channels: number
+  validBits: number
+  storageBits: number
+  startOffsetMs: number
+  durationMs: number
+  lossless: boolean
+}
+
+export declare class MediaStreamHandle {
+  get meta(): JsMediaStreamMeta
+  readChunk(maxBytes: number): Promise<Buffer | null>
+  close(): void
+}
+
+export declare function openPcmStream(path: string, seekMs: number, allowLossy: boolean): Promise<MediaStreamHandle>
+
+export declare function openCuePcmStream(cuePath: string, trackNum: number, seekMs: number, allowLossy: boolean): Promise<MediaStreamHandle>
+
+export declare function openSacdDsfStream(isoPath: string, trackNum: number, seekMs: number): Promise<MediaStreamHandle>
+
+export declare function openDsdDsfStream(path: string, seekMs: number): Promise<MediaStreamHandle>
+
+export declare function openCueDsdDsfStream(cuePath: string, trackNum: number, seekMs: number): Promise<MediaStreamHandle>
+
 export declare function probeMediaQuality(path: string): Promise<JsMediaQuality>
 
 export declare function probeSacdTracks(isoPath: string): Promise<Array<JsScannedTrack>>

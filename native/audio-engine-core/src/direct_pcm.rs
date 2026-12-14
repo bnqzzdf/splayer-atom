@@ -583,6 +583,10 @@ impl DirectPcmDecoder {
         Self::open_local_with_policy(path, false)
     }
 
+    pub fn open_local_integer(path: &Path) -> Result<Self> {
+        Self::open_local_with_policy(path, true)
+    }
+
     fn open_diretta(path: &Path) -> Result<Self> {
         Self::open_local_with_policy(path, true)
     }
@@ -728,8 +732,17 @@ impl DirectPcmDecoder {
         unsafe { self.codec_context.as_ref().frame_size.max(0) as usize }
     }
 
-    fn lossless_codec(&self) -> bool {
+    pub(crate) fn lossless_codec(&self) -> bool {
         self.lossless_codec
+    }
+
+    pub(crate) fn duration_ms(&self) -> u64 {
+        let raw = unsafe { self.format_context.as_ref().duration };
+        if raw <= 0 || raw == sys::AV_NOPTS_VALUE {
+            0
+        } else {
+            u64::try_from(raw).unwrap_or(0) / 1000
+        }
     }
 
     pub(crate) fn sample_rate(&self) -> Result<u32> {
@@ -818,7 +831,7 @@ impl DirectPcmDecoder {
         }
     }
 
-    fn seek_accurate(&mut self, position_secs: f64, frame: &mut DirectPcmFrame) -> Result<f64> {
+    pub(crate) fn seek_accurate(&mut self, position_secs: f64, frame: &mut DirectPcmFrame) -> Result<f64> {
         ensure!(
             position_secs.is_finite() && position_secs >= 0.0,
             "Source Direct seek 位置无效"

@@ -10,6 +10,8 @@ export const defaultSystemConfig: SystemConfig = {
     outputDevice: null,
     alsaPlaybackMode: "direct",
     sacdUpnpFormat: "dff",
+    squeezeliteEnabled: false,
+    squeezelitePort: 3483,
     volume: 1,
     songLevel: "hq",
     allowTrialPlay: false,

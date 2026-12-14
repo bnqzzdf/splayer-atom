@@ -1,12 +1,13 @@
 import type { AudioDevice } from "@shared/types/player";
 import { isDirectAlsaHardwareOutput } from "@shared/utils/outputDevice";
 
-export type OutputKind = "alsa" | "diretta" | "upnp";
+export type OutputKind = "alsa" | "diretta" | "upnp" | "squeezelite";
 
 export const getOutputKind = (deviceId: string | null | undefined): OutputKind | null => {
   if (!deviceId) return null;
   if (deviceId.startsWith("diretta:")) return "diretta";
   if (deviceId.startsWith("upnp:")) return "upnp";
+  if (deviceId.startsWith("squeezelite:")) return "squeezelite";
   if (deviceId.startsWith("alsa:")) return "alsa";
   return null;
 };
@@ -60,5 +61,6 @@ export const projectOutputDevices = (
   }));
   const diretta = projected.filter((device) => device.id.startsWith("diretta:"));
   const upnp = projected.filter((device) => device.id.startsWith("upnp:"));
-  return [...filterWebSystemOutputs(projected, selectedOutputId), ...diretta, ...upnp];
+  const squeezelite = projected.filter((device) => device.id.startsWith("squeezelite:"));
+  return [...filterWebSystemOutputs(projected, selectedOutputId), ...diretta, ...upnp, ...squeezelite];
 };

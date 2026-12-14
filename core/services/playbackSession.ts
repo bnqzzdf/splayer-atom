@@ -35,6 +35,7 @@ import {
   consumeDirectPlaybackBoundary,
   consumeProcessedPlaybackBoundary,
   consumePlaybackPreload,
+  consumeSqueezelitePlaybackBoundary,
   consumeUpnpPlaybackBoundary,
   invalidatePlaybackPreload,
   schedulePlaybackPreload,
@@ -61,6 +62,7 @@ import { ErrorCode } from "@shared/types/errors";
 import { shouldSkipDjTrack } from "@shared/utils/djMode";
 import {
   isDirectAlsaHardwareOutput,
+  isSqueezeliteOutput,
   isUpnpOutput,
   selectInitialHeadlessOutput,
 } from "@shared/utils/outputDevice";
@@ -101,6 +103,32 @@ import {
   upnpCueTrackNumber,
   type PreparedUpnpMedia,
 } from "@main/atom/upnp/media";
+import {
+  discardPreparedSqueezeliteMedia,
+  getSelectedSqueezeliteOutput,
+  getSqueezeliteOutputStatus,
+  loadSqueezeliteTrack,
+  pauseSqueezeliteOutput,
+  playSqueezeliteOutput,
+  prepareSqueezeliteOutput,
+  releaseSqueezeliteOutput,
+  scanSqueezeliteDevices,
+  seekSqueezeliteOutput,
+  selectSqueezeliteOutput,
+  setSqueezeliteOutputObserver,
+  stopSqueezeliteOutput,
+  type SqueezeliteOutputObservation,
+  type SqueezeliteOutputStatus,
+} from "@main/atom/squeezelite/output";
+import {
+  getSqueezeliteClient,
+  shutdownSqueezeliteServer,
+  syncSqueezeliteServerConfig,
+} from "@main/atom/squeezelite/server";
+import {
+  assertSqueezeliteTrackSupported,
+  type PreparedSqueezeliteStream,
+} from "@main/atom/squeezelite/stream";
 import * as neteaseScrobble from "@main/services/neteaseScrobble";
 import * as listenbrainz from "@main/services/listenbrainz";
 import { beginCorePlayStats, onCorePlayerState } from "@main/services/headlessPlayStats";
@@ -139,12 +167,17 @@ let autoCloseTimer: NodeJS.Timeout | null = null;
 let upnpEndedGeneration = -1;
 let upnpLoadedGeneration = -1;
 let upnpPlayingGeneration = -1;
+let squeezeliteEndedGeneration = -1;
+let squeezeliteLoadedGeneration = -1;
+let squeezelitePlayingGeneration = -1;
 
 const MAX_CONSECUTIVE_LOAD_FAILURES = 5;
 
 const selectedOutputId = (): string | null => store.get("player.outputDevice") ?? null;
 
 const isUpnpSelected = (): boolean => isUpnpOutput(selectedOutputId());
+
+const isSqueezeliteSelected = (): boolean => isSqueezeliteOutput(selectedOutputId());
 
 class CorePlaybackLoadError extends Error {
   constructor(
@@ -312,6 +345,10 @@ const onAutoCloseDeadline = (): void => {
   if (isUpnpSelected()) {
     void pauseUpnpOutput().catch((error) =>
       playerLog.warn(`[upnp] auto-close pause failed: ${String(error)}`),
+    );
+  } else if (isSqueezeliteSelected()) {
+    void pauseSqueezeliteOutput().catch((error) =>
+      playerLog.warn(`[squeezelite] auto-close pause failed: ${String(error)}`),
     );
   } else {
     getPlayer().pause();
@@ -495,6 +532,12 @@ const stopCurrentOutputBestEffort = (): void => {
     void stopUpnpOutput().catch((error) => playerLog.warn(`[upnp] stop failed: ${String(error)}`));
     return;
   }
+  if (isSqueezeliteSelected()) {
+    void stopSqueezeliteOutput().catch((error) =>
+      playerLog.warn(`[squeezelite] stop failed: ${String(error)}`),
+    );
+    return;
+  }
   getPlayer().stop();
 };
 
@@ -602,6 +645,11 @@ const scheduleNextPlaybackPreload = (): void => {
     const { state } = getUpnpOutputStatus();
     if (state !== "playing" && state !== "paused") return;
   }
+  const squeezelite = isSqueezeliteSelected();
+  if (squeezelite) {
+    const { state } = getSqueezeliteOutputStatus();
+    if (state !== "playing" && state !== "paused") return;
+  }
   const effectiveRepeat = mode === "personalFm" ? "list" : repeat;
   const shouldSkip = (candidate: number): boolean =>
     store.get("player.fuckDjMode") === true && shouldSkipDjTrack(queue[candidate].track);
@@ -611,13 +659,210 @@ const scheduleNextPlaybackPreload = (): void => {
     effectiveRepeat,
     shuffle,
     shouldSkip,
-    upnp && mode === "queue",
+    (upnp || squeezelite) && mode === "queue",
   );
   if (targetIndex === null) {
     invalidatePlaybackPreload();
     return;
   }
   schedulePlaybackPreload(targetIndex, queue[targetIndex]);
+};
+
+const buildSqueezeliteOutputStatus = (deviceId: string | null) => {
+  const current = nowPlaying.snapshot();
+  const remote = getSqueezeliteOutputStatus();
+  const signalPath = buildPlayerSignalPath({
+    deviceId,
+    path: remote.outputPath,
+    track: current.track,
+    detail: current.detail,
+  });
+  return {
+    deviceId,
+    path: remote.outputPath,
+    sampleProcessingAvailable: false,
+    ...(signalPath ? { signalPath } : {}),
+  };
+};
+
+const publishSqueezeliteObservedStatus = (
+  remote: SqueezeliteOutputStatus = getSqueezeliteOutputStatus(),
+): void => {
+  const playing = remote.state === "playing";
+  onCorePlayerState(remote.state);
+  nowPlaying.onPlayStateChange(remote.state);
+  nowPlaying.onPosition(remote.position, playing);
+  neteaseScrobble.onState(playing);
+  neteaseScrobble.onPosition(remote.position);
+  listenbrainz.onState(playing);
+  publishCoreControlEvent({
+    type: "status",
+    data: {
+      state: remote.state,
+      position: remote.position,
+      duration: remote.duration,
+      volume: 1,
+      speed: 1,
+      isFinished: remote.isFinished,
+      output: buildSqueezeliteOutputStatus(getSelectedOutputDevice()),
+    },
+  });
+  publishCoreControlEvent({
+    type: "position",
+    data: { position: remote.position, duration: remote.duration },
+  });
+};
+
+const handleSqueezeliteNaturalEnd = (): void => {
+  if (!ownsPlayback()) return;
+  if (shouldAutoCloseStopAtTrackEnd(autoClose, queue, index)) {
+    stopCurrentOutputBestEffort();
+    resetAutoClose();
+    publish();
+    scheduleNextPlaybackPreload();
+    return;
+  }
+  const repeatTarget =
+    mode !== "personalFm" ? resolveNaturalEndTargetIndex(queue, index, repeat) : null;
+  const advance =
+    repeatTarget !== null ? selectIndex(repeatTarget, true, true).then(() => true) : next();
+  void advance.catch((error) => playerLog.error("[session] Squeezelite automatic next failed", error));
+};
+
+const cacheSqueezeliteMedia = (
+  resolved: ResolvedPlaybackSource,
+  materializedPath?: string,
+): void => {
+  if (!/^https?:\/\//i.test(resolved.source) || !resolved.cacheAfterLoad) return;
+  void resolved
+    .cacheAfterLoad(materializedPath)
+    .catch((error) => playerLog.warn(`[squeezelite] source cache failed: ${String(error)}`));
+};
+
+const beginSqueezeliteTrack = (
+  item: PlaybackQueueItem,
+  quality: AudioQuality | undefined,
+  duration: number,
+  playing: boolean,
+  preserveListenBrainzSession = false,
+): MediaInfo => {
+  const track = item.track;
+  neteaseScrobble.onTrackLoaded(track, item.context, duration, playing);
+  if (!preserveListenBrainzSession) listenbrainz.onTrackLoaded(track, duration, playing);
+  beginCorePlayStats({ ...track, duration, quality: quality ?? track.quality }, playing);
+  return {
+    title: track.title,
+    artists: track.artists,
+    album: track.album,
+    duration,
+    cover: track.cover,
+    quality: quality ?? track.quality,
+  };
+};
+
+const handleSqueezeliteObservation = (observation: SqueezeliteOutputObservation): void => {
+  if (!isSqueezeliteSelected() || getSelectedSqueezeliteOutput() !== selectedOutputId()) return;
+  const remote = observation.status;
+  if (observation.boundary !== undefined) {
+    if (squeezeliteLoadedGeneration !== loadGeneration || !ownsPlayback()) return;
+    const prepared = consumeSqueezelitePlaybackBoundary(observation.boundary, queue);
+    if (!prepared) {
+      handleSqueezeliteNaturalEnd();
+      return;
+    }
+    squeezeliteLoadedGeneration = ++loadGeneration;
+    const { item, source, stream } = prepared;
+    const duration = Math.max(stream.durationMs, remote.duration);
+    cacheSqueezeliteMedia(source, stream.materializedPath);
+    const mediaInfo = beginSqueezeliteTrack(
+      item,
+      stream.quality,
+      duration,
+      remote.state === "playing",
+    );
+    const track = mediaInfo.quality ? { ...item.track, quality: mediaInfo.quality } : item.track;
+    const detail = mediaInfo.quality
+      ? { quality: mediaInfo.quality, externalLyrics: [] }
+      : undefined;
+    commitGaplessSessionProjection(
+      prepared.queueIndex,
+      { ...item, track },
+      source.source,
+      duration,
+      detail,
+      mediaInfo,
+      remote,
+    );
+  }
+  publishSqueezeliteObservedStatus(remote);
+  if (
+    remote.state === "playing" &&
+    observation.generation !== squeezelitePlayingGeneration &&
+    squeezeliteLoadedGeneration === loadGeneration
+  ) {
+    squeezelitePlayingGeneration = observation.generation;
+    scheduleNextPlaybackPreload();
+  }
+  if (
+    remote.isFinished &&
+    observation.generation !== squeezeliteEndedGeneration &&
+    squeezeliteLoadedGeneration === loadGeneration
+  ) {
+    squeezeliteEndedGeneration = observation.generation;
+    handleSqueezeliteNaturalEnd();
+  }
+};
+
+const classifySqueezeliteError = (error: unknown): ErrorCode => {
+  const msg = error instanceof Error ? error.message : String(error);
+  if (/离线|未连接|未选择 Squeezelite/i.test(msg)) return ErrorCode.DEVICE_NOT_FOUND;
+  if (/不支持|stereo only|CUE requires|CUE track number|SACD track identity/i.test(msg)) {
+    return ErrorCode.OUTPUT_FORMAT_UNSUPPORTED;
+  }
+  return ErrorCode.UNKNOWN;
+};
+
+const loadSqueezeliteResolvedTrack = async (
+  item: PlaybackQueueItem,
+  resolved: ResolvedPlaybackSource,
+  preparedStream: PreparedSqueezeliteStream | undefined,
+  preserveListenBrainzSession: boolean,
+  expectedGeneration: number,
+): Promise<MediaInfo | null> => {
+  try {
+    const clientId = selectedOutputId();
+    const client = clientId ? getSqueezeliteClient(clientId) : null;
+    if (!client) throw new Error(`Squeezelite 端点离线或未连接: ${clientId ?? ""}`);
+    assertSqueezeliteTrackSupported(client, item, resolved);
+  } catch (error) {
+    await discardPreparedSqueezeliteMedia(preparedStream);
+    const message = error instanceof Error ? error.message : String(error);
+    throw new CorePlaybackLoadError(classifySqueezeliteError(error), message, { cause: error });
+  }
+  let loadedMeta: { durationMs: number; quality?: AudioQuality; materializedPath?: string };
+  try {
+    loadedMeta = await loadSqueezeliteTrack({
+      item,
+      resolved,
+      preparedStream,
+      autoPlay: false,
+    });
+  } catch (error) {
+    await discardPreparedSqueezeliteMedia(preparedStream);
+    const message = error instanceof Error ? error.message : String(error);
+    throw new CorePlaybackLoadError(classifySqueezeliteError(error), message, { cause: error });
+  }
+  if (expectedGeneration !== loadGeneration) return null;
+  cacheSqueezeliteMedia(resolved, loadedMeta.materializedPath ?? preparedStream?.materializedPath);
+  const observed = getSqueezeliteOutputStatus();
+  const duration = Math.max(loadedMeta.durationMs || 0, observed.duration || 0);
+  return beginSqueezeliteTrack(
+    item,
+    loadedMeta.quality,
+    duration,
+    false,
+    preserveListenBrainzSession,
+  );
 };
 
 interface LoadIndexRuntimeOptions {
@@ -686,6 +931,36 @@ const loadIndex = async (
     upnpLoadedGeneration = generation;
     if (autoPlay) await playUpnpOutput();
     else publishUpnpObservedStatus();
+    scheduleNextPlaybackPreload();
+    return;
+  }
+
+  if (isSqueezeliteSelected()) {
+    const mediaInfo = await loadSqueezeliteResolvedTrack(
+      item,
+      resolved,
+      preloaded?.squeezeliteMedia,
+      runtime.preserveListenBrainzSession === true,
+      generation,
+    );
+    if (!mediaInfo || generation !== loadGeneration) return;
+    if (mode === "personalFm") {
+      queue = alignPersonalFmPool(targetIndex).map((fmTrack) => ({ track: fmTrack }));
+      originalQueue = null;
+      index = queue.length > 0 ? 0 : -1;
+    } else {
+      index = targetIndex;
+    }
+    active = index >= 0;
+    if (mediaInfo.quality) item.track = { ...item.track, quality: mediaInfo.quality };
+    const duration = Math.max(item.track.duration || 0, mediaInfo.duration);
+    const detail = mediaInfo.quality ? { quality: mediaInfo.quality, externalLyrics: [] } : null;
+    nowPlaying.update({ ...item.track, duration }, detail);
+    publish();
+    publishTrackLoaded(item, resolved.source, autoPlay, detail ?? undefined, mediaInfo);
+    squeezeliteLoadedGeneration = generation;
+    if (autoPlay) await playSqueezeliteOutput();
+    else publishSqueezeliteObservedStatus();
     scheduleNextPlaybackPreload();
     return;
   }
@@ -784,10 +1059,25 @@ const loadIndexWithPolicy = async (targetIndex: number, autoPlay = true): Promis
   return false;
 };
 
+export const syncSqueezeliteServerFromSettings = async (): Promise<void> => {
+  const enabled = store.get("player.squeezeliteEnabled") === true;
+  const port = store.get("player.squeezelitePort");
+  if (!enabled && isSqueezeliteSelected()) {
+    try {
+      await stopSqueezeliteOutput();
+    } catch (error) {
+      playerLog.warn(`[squeezelite] stop on disable failed: ${String(error)}`);
+    }
+  }
+  await syncSqueezeliteServerConfig(enabled, port);
+};
+
 export const initPlaybackSession = async (): Promise<void> => {
   if (initialized) return;
   initialized = true;
   setUpnpOutputObserver(handleUpnpObservation);
+  setSqueezeliteOutputObserver(handleSqueezeliteObservation);
+  await syncSqueezeliteServerFromSettings();
   const persisted = loadPlaybackSession();
   if (persisted) {
     queue = cloneQueue(persisted.queue);
@@ -812,6 +1102,8 @@ export const initPlaybackSession = async (): Promise<void> => {
     try {
       if (isUpnpOutput(output)) {
         selectUpnpOutput(output);
+      } else if (isSqueezeliteOutput(output)) {
+        selectSqueezeliteOutput(output);
       } else {
         assertCoreDirettaPrivilege(output);
         await player.setOutputDevice(output);
@@ -838,13 +1130,24 @@ export const shutdownPlaybackSession = async (): Promise<void> => {
   invalidatePlaybackPreload();
   clearAutoCloseTimer();
   setUpnpOutputObserver(null);
-  if (!getSelectedUpnpOutput()) return;
-  try {
-    await stopUpnpOutput();
-  } catch (error) {
-    playerLog.warn(`[upnp] shutdown stop failed: ${String(error)}`);
+  setSqueezeliteOutputObserver(null);
+  if (getSelectedUpnpOutput()) {
+    try {
+      await stopUpnpOutput();
+    } catch (error) {
+      playerLog.warn(`[upnp] shutdown stop failed: ${String(error)}`);
+    }
+    await releaseUpnpOutput();
   }
-  await releaseUpnpOutput();
+  if (getSelectedSqueezeliteOutput()) {
+    try {
+      await stopSqueezeliteOutput();
+    } catch (error) {
+      playerLog.warn(`[squeezelite] shutdown stop failed: ${String(error)}`);
+    }
+    await releaseSqueezeliteOutput();
+  }
+  await shutdownSqueezeliteServer();
 };
 
 export const getPlaybackSession = (): PlaybackSessionSnapshot => snapshot();
@@ -1072,13 +1375,22 @@ export const clearQueue = async (stop = false): Promise<void> => {
 };
 
 export const play = async (): Promise<void> => {
-  const state = isUpnpSelected() ? getUpnpOutputStatus().state : getPlayer().getStatus().state;
+  const state = isUpnpSelected()
+    ? getUpnpOutputStatus().state
+    : isSqueezeliteSelected()
+      ? getSqueezeliteOutputStatus().state
+      : getPlayer().getStatus().state;
   if (queue.length > 0 && (index < 0 || state === "stopped" || state === "idle")) {
     await loadIndexWithPolicy(Math.max(0, index), true);
     return;
   }
   if (isUpnpSelected()) {
     await playUpnpOutput();
+    scheduleNextPlaybackPreload();
+    return;
+  }
+  if (isSqueezeliteSelected()) {
+    await playSqueezeliteOutput();
     scheduleNextPlaybackPreload();
     return;
   }
@@ -1089,6 +1401,12 @@ export const pause = (): void => {
   if (isUpnpSelected()) {
     void pauseUpnpOutput().catch((error) =>
       playerLog.warn(`[upnp] pause failed: ${String(error)}`),
+    );
+    return;
+  }
+  if (isSqueezeliteSelected()) {
+    void pauseSqueezeliteOutput().catch((error) =>
+      playerLog.warn(`[squeezelite] pause failed: ${String(error)}`),
     );
     return;
   }
@@ -1103,7 +1421,9 @@ export const stop = (): void => {
 export const seek = (positionMs: number): Promise<void> =>
   isUpnpSelected()
     ? seekUpnpOutput(Math.max(0, positionMs))
-    : getPlayer().seek(toEnginePositionMs(Math.max(0, positionMs)) / 1000);
+    : isSqueezeliteSelected()
+      ? seekSqueezeliteOutput(Math.max(0, positionMs))
+      : getPlayer().seek(toEnginePositionMs(Math.max(0, positionMs)) / 1000);
 
 export const reloadCurrent = async (forcePlay?: boolean): Promise<boolean> => {
   if (!ownsPlayback() || index < 0 || index >= queue.length) return false;
@@ -1126,7 +1446,7 @@ export const reloadCurrent = async (forcePlay?: boolean): Promise<boolean> => {
 };
 
 export const reinitOutput = async (): Promise<void> => {
-  if (isUpnpSelected() || !ownsPlayback() || index < 0 || index >= queue.length) return;
+  if (isUpnpSelected() || isSqueezeliteSelected() || !ownsPlayback() || index < 0 || index >= queue.length) return;
   const currentStatus = getPlaybackStatus();
   const shouldPlay = currentStatus.state === "playing";
   const resumePositionMs = currentStatus.position;
@@ -1593,7 +1913,7 @@ const commitGaplessSessionProjection = (
   duration: number,
   detail?: TrackDetail,
   mediaInfo?: MediaInfo,
-  upnpStatus?: UpnpOutputStatus,
+  remoteStatus?: { state: PlayerStatus["state"]; position: number },
 ): void => {
   const track = item.track;
   if (mode === "personalFm") {
@@ -1611,10 +1931,10 @@ const commitGaplessSessionProjection = (
   }
   active = index >= 0;
   sourceRecoveryAttempts = 0;
-  const playing = !upnpStatus || upnpStatus.state === "playing";
+  const playing = !remoteStatus || remoteStatus.state === "playing";
   nowPlaying.update({ ...track, duration }, detail ?? null);
-  nowPlaying.onPosition(upnpStatus?.position ?? 0, playing);
-  nowPlaying.onPlayStateChange(upnpStatus?.state ?? "playing");
+  nowPlaying.onPosition(remoteStatus?.position ?? 0, playing);
+  nowPlaying.onPlayStateChange(remoteStatus?.state ?? "playing");
   publish();
   publishTrackLoaded(item, source, playing, detail, {
     ...mediaInfo,
@@ -1696,7 +2016,7 @@ const advanceAfterNaturalEnd = (): void => {
 };
 
 export const onNativePosition = (enginePositionMs: number): boolean => {
-  if (!ownsPlayback() || isUpnpSelected()) return false;
+  if (!ownsPlayback() || isUpnpSelected() || isSqueezeliteSelected()) return false;
   if (isActiveDirectCueSegment()) return false;
   const track = queue[index]?.track;
   const cueEndMs = track?.cueEndMs;
@@ -1773,11 +2093,25 @@ export const scanUpnpOutputDevices = (): Promise<AudioDevice[]> =>
     return [];
   });
 
+export const scanSqueezeliteOutputDevices = (): Promise<AudioDevice[]> =>
+  scanSqueezeliteDevices().catch((error) => {
+    playerLog.debug(`[squeezelite] discovery skipped: ${String(error)}`);
+    return [];
+  });
+
 const stopUpnpOutputForSwitch = async (): Promise<void> => {
   try {
     await stopUpnpOutput();
   } catch (error) {
     playerLog.warn(`[upnp] previous output stop failed during switch: ${String(error)}`);
+  }
+};
+
+const stopSqueezeliteOutputForSwitch = async (): Promise<void> => {
+  try {
+    await stopSqueezeliteOutput();
+  } catch (error) {
+    playerLog.warn(`[squeezelite] previous output stop failed during switch: ${String(error)}`);
   }
 };
 
@@ -1870,14 +2204,19 @@ export const setOutputDevice = async (deviceId: string | null): Promise<void> =>
       return;
     }
     const previousWasUpnp = isUpnpOutput(previousPreference);
+    const previousWasSqueezelite = isSqueezeliteOutput(previousPreference);
     const state = previousWasUpnp
       ? getUpnpOutputStatus().state
-      : (player.getStatus().state as PlayerStatus["state"]);
+      : previousWasSqueezelite
+        ? getSqueezeliteOutputStatus().state
+        : (player.getStatus().state as PlayerStatus["state"]);
     const shouldReloadCurrent = shouldReloadOnOutputSwitch(state);
     const resumePositionMs = shouldReloadCurrent
       ? previousWasUpnp
         ? getUpnpOutputStatus().position
-        : toDisplayPositionMs(toMs(player.getPosition()))
+        : previousWasSqueezelite
+          ? getSqueezeliteOutputStatus().position
+          : toDisplayPositionMs(toMs(player.getPosition()))
       : 0;
     const shouldResumePlaying =
       state === "playing" &&
@@ -1897,7 +2236,10 @@ export const setOutputDevice = async (deviceId: string | null): Promise<void> =>
 
     try {
       if (previousWasUpnp) await stopUpnpOutputForSwitch();
-      else if (shouldReloadCurrent) player.stop();
+      else if (previousWasSqueezelite) {
+        await stopSqueezeliteOutputForSwitch();
+        await releaseSqueezeliteOutput();
+      } else if (shouldReloadCurrent) player.stop();
 
       selectUpnpOutput(deviceId!);
       store.set("player.outputDevice", deviceId);
@@ -1914,6 +2256,10 @@ export const setOutputDevice = async (deviceId: string | null): Promise<void> =>
         if (previousWasUpnp && previousPreference) {
           selectUpnpOutput(previousPreference);
           store.set("player.outputDevice", previousPreference);
+        } else if (previousWasSqueezelite && previousPreference) {
+          await releaseUpnpOutput();
+          selectSqueezeliteOutput(previousPreference);
+          store.set("player.outputDevice", previousPreference);
         } else {
           store.set("player.outputDevice", previousPreference ?? null);
           await releaseUpnpOutput();
@@ -1924,6 +2270,93 @@ export const setOutputDevice = async (deviceId: string | null): Promise<void> =>
         }
       } catch (rollbackError) {
         playerLog.error(`[session] UPnP output rollback failed: ${String(rollbackError)}`);
+      }
+      throw switchError;
+    } finally {
+      scheduleNextPlaybackPreload();
+    }
+    return;
+  }
+
+  if (isSqueezeliteOutput(deviceId)) {
+    await prepareSqueezeliteOutput(deviceId!);
+    if (deviceId === previousPreference) {
+      selectSqueezeliteOutput(deviceId!);
+      scheduleNextPlaybackPreload();
+      return;
+    }
+    const previousWasUpnp = isUpnpOutput(previousPreference);
+    const previousWasSqueezelite = isSqueezeliteOutput(previousPreference);
+    const state = previousWasUpnp
+      ? getUpnpOutputStatus().state
+      : previousWasSqueezelite
+        ? getSqueezeliteOutputStatus().state
+        : (player.getStatus().state as PlayerStatus["state"]);
+    const shouldReloadCurrent = shouldReloadOnOutputSwitch(state);
+    const resumePositionMs = shouldReloadCurrent
+      ? previousWasUpnp
+        ? getUpnpOutputStatus().position
+        : previousWasSqueezelite
+          ? getSqueezeliteOutputStatus().position
+          : toDisplayPositionMs(toMs(player.getPosition()))
+      : 0;
+    const shouldResumePlaying =
+      state === "playing" &&
+      store.get("player.pauseOnDeviceSwitch") !== true &&
+      !isLocalDirectOutput(deviceId);
+    const playbackGeneration = loadGeneration;
+    const currentTrackId = shouldReloadCurrent ? (queue[index]?.track.id ?? null) : null;
+    let previousResolved: ResolvedPlaybackSource | null = null;
+
+    if (shouldReloadCurrent) {
+      previousResolved = await resolvePlaybackSource(queue[index].track);
+      const targetClient = getSqueezeliteClient(deviceId!);
+      if (!targetClient) throw new Error(`Squeezelite 端点离线或未连接: ${deviceId}`);
+      assertSqueezeliteTrackSupported(targetClient, queue[index], previousResolved);
+      if (loadGeneration !== playbackGeneration || queue[index]?.track.id !== currentTrackId) {
+        throw new Error("playback changed while preparing Squeezelite output switch");
+      }
+    }
+
+    try {
+      if (previousWasUpnp) {
+        await stopUpnpOutputForSwitch();
+        await releaseUpnpOutput();
+      } else if (previousWasSqueezelite) {
+        await stopSqueezeliteOutputForSwitch();
+      } else if (shouldReloadCurrent) {
+        player.stop();
+      }
+
+      selectSqueezeliteOutput(deviceId!);
+      store.set("player.outputDevice", deviceId);
+      publishCoreControlEvent({
+        type: "deviceChanged",
+        data: { defaultDevice: null },
+      });
+
+      if (previousResolved) {
+        await reloadOutputTrack(previousResolved, resumePositionMs, shouldResumePlaying);
+      }
+    } catch (switchError) {
+      try {
+        if (previousWasSqueezelite && previousPreference) {
+          selectSqueezeliteOutput(previousPreference);
+          store.set("player.outputDevice", previousPreference);
+        } else if (previousWasUpnp && previousPreference) {
+          await releaseSqueezeliteOutput();
+          selectUpnpOutput(previousPreference);
+          store.set("player.outputDevice", previousPreference);
+        } else {
+          store.set("player.outputDevice", previousPreference ?? null);
+          await releaseSqueezeliteOutput();
+          await player.setOutputDevice(previousPreference ?? undefined);
+        }
+        if (previousResolved) {
+          await reloadOutputTrack(previousResolved, resumePositionMs, state === "playing");
+        }
+      } catch (rollbackError) {
+        playerLog.error(`[session] Squeezelite output rollback failed: ${String(rollbackError)}`);
       }
       throw switchError;
     } finally {
@@ -1981,6 +2414,63 @@ export const setOutputDevice = async (deviceId: string | null): Promise<void> =>
         }
       } catch (rollbackError) {
         playerLog.error(`[session] UPnP output rollback failed: ${String(rollbackError)}`);
+      }
+      throw switchError;
+    } finally {
+      scheduleNextPlaybackPreload();
+    }
+    return;
+  }
+
+  if (isSqueezeliteOutput(previousPreference)) {
+    const remote = getSqueezeliteOutputStatus();
+    const state = remote.state;
+    const shouldReloadCurrent = shouldReloadOnOutputSwitch(state);
+    const resumePositionMs = shouldReloadCurrent ? remote.position : 0;
+    const shouldResumePlaying =
+      state === "playing" &&
+      store.get("player.pauseOnDeviceSwitch") !== true &&
+      !isLocalDirectOutput(deviceId);
+    const playbackGeneration = loadGeneration;
+    const currentTrackId = shouldReloadCurrent ? (queue[index]?.track.id ?? null) : null;
+    let previousResolved: ResolvedPlaybackSource | null = null;
+    let targetResolved: ResolvedPlaybackSource | null = null;
+    let managedDirectInput: string | null = null;
+
+    if (shouldReloadCurrent) {
+      ({ previousResolved, targetResolved, managedDirectInput } =
+        await prepareNativeOutputSwitch(deviceId));
+      assertOutputSwitchTrackUnchanged(
+        playbackGeneration,
+        currentTrackId,
+        managedDirectInput,
+        "native output",
+      );
+    }
+
+    try {
+      await stopSqueezeliteOutputForSwitch();
+      syncNativeAlsaModeForTarget(player, deviceId);
+      await player.setOutputDevice(deviceId ?? undefined);
+      store.set("player.outputDevice", deviceId);
+      await releaseSqueezeliteOutput();
+      publishCoreControlEvent({
+        type: "deviceChanged",
+        data: { defaultDevice: null },
+      });
+      if (targetResolved) {
+        await reloadOutputTrack(targetResolved, resumePositionMs, shouldResumePlaying);
+      }
+    } catch (switchError) {
+      if (managedDirectInput) void discardDirectInput(managedDirectInput);
+      try {
+        selectSqueezeliteOutput(previousPreference!);
+        store.set("player.outputDevice", previousPreference);
+        if (previousResolved) {
+          await reloadOutputTrack(previousResolved, resumePositionMs, state === "playing");
+        }
+      } catch (rollbackError) {
+        playerLog.error(`[session] Squeezelite output rollback failed: ${String(rollbackError)}`);
       }
       throw switchError;
     } finally {
@@ -2133,7 +2623,9 @@ export const setAlsaPlaybackMode = async (requested: AlsaPlaybackMode): Promise<
 export const getSelectedOutputDevice = (): string | null =>
   isUpnpOutput(store.get("player.outputDevice"))
     ? (getSelectedUpnpOutput() ?? store.get("player.outputDevice") ?? null)
-    : (getPlayer().getSelectedDeviceName() ?? null);
+    : isSqueezeliteOutput(store.get("player.outputDevice"))
+      ? (getSelectedSqueezeliteOutput() ?? store.get("player.outputDevice") ?? null)
+      : (getPlayer().getSelectedDeviceName() ?? null);
 
 export const getPlaybackStatus = (): PlayerStatus => {
   const player = getPlayer();
@@ -2148,6 +2640,19 @@ export const getPlaybackStatus = (): PlayerStatus => {
       speed: 1,
       isFinished: remote.isFinished,
       output: buildUpnpOutputStatus(deviceId),
+    };
+  }
+  if (isSqueezeliteSelected()) {
+    const remote = getSqueezeliteOutputStatus();
+    const deviceId = getSelectedOutputDevice();
+    return {
+      state: remote.state,
+      position: remote.position,
+      duration: remote.duration,
+      volume: 1,
+      speed: 1,
+      isFinished: remote.isFinished,
+      output: buildSqueezeliteOutputStatus(deviceId),
     };
   }
   const raw = player.getStatus();

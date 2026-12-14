@@ -153,6 +153,23 @@ const playerCategory: SettingCategory = {
           visible: isUpnpOutputSelected,
         },
         {
+          key: "squeezeliteEnabled",
+          type: "switch",
+          binding: { store: "settings", path: "system.player.squeezeliteEnabled" },
+          defaultValue: false,
+          children: [
+            {
+              key: "squeezelitePort",
+              type: "number",
+              binding: { store: "settings", path: "system.player.squeezelitePort" },
+              min: 1024,
+              max: 65535,
+              step: 1,
+              defaultValue: 3483,
+            },
+          ],
+        },
+        {
           key: "pauseOnDeviceSwitch",
           type: "switch",
           binding: { store: "settings", path: "system.player.pauseOnDeviceSwitch" },

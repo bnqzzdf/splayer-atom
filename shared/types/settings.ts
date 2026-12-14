@@ -39,6 +39,8 @@ export interface PlayerSettings {
   outputDevice: string | null;
   alsaPlaybackMode: AlsaPlaybackMode;
   sacdUpnpFormat: SacdUpnpFormat;
+  squeezeliteEnabled: boolean;
+  squeezelitePort: number;
   volume: number;
   songLevel: PluginQuality;
   allowTrialPlay: boolean;

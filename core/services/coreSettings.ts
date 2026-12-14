@@ -11,6 +11,7 @@ import {
 import {
   assertSampleProcessingAvailable,
   refreshPlaybackPreload,
+  syncSqueezeliteServerFromSettings,
 } from "@main/services/playbackSession";
 import { applyListenBrainzSettingChange } from "@main/services/listenbrainz";
 import { isCoreSettingPath, type CoreSettingsSnapshot } from "@shared/types/settings";
@@ -58,6 +59,10 @@ const applyCoreSettingChange = (keyPath: string): void => {
     case "player.preloadNextTrack":
     case "player.sacdUpnpFormat":
       refreshPlaybackPreload();
+      break;
+    case "player.squeezeliteEnabled":
+    case "player.squeezelitePort":
+      void syncSqueezeliteServerFromSettings();
       break;
     case "listenbrainz.enabled":
     case "listenbrainz.sendNowPlaying":

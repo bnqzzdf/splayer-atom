@@ -11,6 +11,7 @@ import type { AlsaPlaybackMode } from "@shared/types/settings";
 import {
   isDirectAlsaHardwareOutput,
   isDirettaOutput,
+  isSqueezeliteOutput,
   isUpnpOutput,
 } from "@shared/utils/outputDevice";
 import * as nowPlaying from "@main/services/nowPlaying";
@@ -53,6 +54,7 @@ const resolveSignalPathTransport = (
 ): PlayerSignalPathTransport => {
   if (isDirettaOutput(deviceId)) return "diretta";
   if (isUpnpOutput(deviceId)) return "upnp";
+  if (isSqueezeliteOutput(deviceId)) return "squeezelite";
   if (isDirectAlsaHardwareOutput(deviceId)) {
     if (path === "processed-pcm") return "alsa-processed";
     if (path === "exact-pcm" || path === "native-dsd" || path === "decoded-pcm") {

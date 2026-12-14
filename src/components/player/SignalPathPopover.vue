@@ -98,6 +98,8 @@ const transportShortLabel = (transport: PlayerSignalPathTransport): string => {
       return "ALSA";
     case "upnp":
       return "UPnP";
+    case "squeezelite":
+      return "Squeezelite";
   }
 };
 
@@ -111,6 +113,8 @@ const transportFullLabel = (transport: PlayerSignalPathTransport): string => {
       return t("classical.signalPath.transportAlsaProcessed");
     case "upnp":
       return t("classical.signalPath.transportUpnp");
+    case "squeezelite":
+      return t("classical.signalPath.transportSqueezelite");
   }
 };
 

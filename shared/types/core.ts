@@ -87,6 +87,27 @@ export interface CoreDiagnosticsSnapshot {
       durationMs: number;
       isFinished: boolean;
     };
+    squeezelite?: {
+      enabled: boolean;
+      port: number;
+      listening: boolean;
+      lastError: string | null;
+      selectedDeviceId: string | null;
+      connectedClients: Array<{
+        id: string;
+        name: string;
+        modelName: string;
+        firmware?: string;
+        maxSampleRate: number;
+        codecs: string[];
+      }>;
+      status: {
+        state: PlayerStatus["state"];
+        positionMs: number;
+        durationMs: number;
+        isFinished: boolean;
+      };
+    };
   };
   playback: {
     state: PlayerStatus["state"];

@@ -21,6 +21,7 @@ pub mod logger;
 pub mod loudness;
 pub mod media_extract;
 pub mod media_probe;
+pub mod media_stream;
 pub mod metadata;
 pub mod playback;
 pub mod player;

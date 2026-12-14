@@ -1,5 +1,6 @@
 
 mod atom_media_extract;
+mod atom_media_stream;
 mod bindings;
 
 pub use audio_engine_core::alsa;
@@ -24,4 +25,5 @@ pub use audio_engine_core::shared;
 pub use audio_engine_core::tempo;
 
 pub use atom_media_extract::*;
+pub use atom_media_stream::*;
 pub use bindings::*;

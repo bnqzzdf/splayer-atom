@@ -114,6 +114,7 @@ pub struct DsfReader {
     pub sample_rate: u32,
     pub channels: u16,
     pub block_size: u32,
+    pub bits_per_sample: u32,
     pub sample_count: u64,
     pub duration_seconds: f64,
     pub dsd_rate: DsdRate,
@@ -158,7 +159,7 @@ impl DsfReader {
 
         let channels = u32::from_le_bytes(fmt_header[24..28].try_into().unwrap()) as u16;
         let sample_rate = u32::from_le_bytes(fmt_header[28..32].try_into().unwrap());
-        let _bits_per_sample = u32::from_le_bytes(fmt_header[32..36].try_into().unwrap());
+        let bits_per_sample = u32::from_le_bytes(fmt_header[32..36].try_into().unwrap());
         let sample_count = u64::from_le_bytes(fmt_header[36..44].try_into().unwrap());
         let block_size = u32::from_le_bytes(fmt_header[44..48].try_into().unwrap());
 
@@ -225,6 +226,7 @@ impl DsfReader {
             sample_rate,
             channels,
             block_size,
+            bits_per_sample,
             sample_count,
             duration_seconds,
             dsd_rate,

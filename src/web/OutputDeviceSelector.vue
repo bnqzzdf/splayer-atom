@@ -7,12 +7,14 @@ import {
   getOutputInterfaceName,
   type OutputKind,
 } from "@/core/outputDevices";
+import { useSettingsStore } from "@/stores/settings";
 import { useStatusStore } from "@/stores/status";
 import AlsaPlaybackModeSelector from "@/components/settings/custom/AlsaPlaybackModeSelector.vue";
 import IconLucideCheck from "~icons/lucide/check";
 import IconLucideRefreshCw from "~icons/lucide/refresh-cw";
 
 const { t } = useI18n();
+const settings = useSettingsStore();
 const status = useStatusStore();
 const emit = defineEmits<{ selected: [] }>();
 
@@ -46,7 +48,12 @@ interface OutputGroup {
 }
 
 const groups = computed<OutputGroup[]>(() => {
-  const byKind: Record<OutputKind, AudioDevice[]> = { alsa: [], diretta: [], upnp: [] };
+  const byKind: Record<OutputKind, AudioDevice[]> = {
+    alsa: [],
+    diretta: [],
+    upnp: [],
+    squeezelite: [],
+  };
   for (const device of status.outputDevices) {
     const kind = getOutputKind(device.id);
     if (kind) byKind[kind].push(device);
@@ -70,6 +77,16 @@ const groups = computed<OutputGroup[]>(() => {
       devices: byKind.upnp,
       refreshable: true,
     },
+    ...(settings.system.player.squeezeliteEnabled || byKind.squeezelite.length > 0
+      ? [
+          {
+            kind: "squeezelite" as const,
+            label: t("settings.outputDevice.groups.squeezelite"),
+            devices: byKind.squeezelite,
+            refreshable: true,
+          },
+        ]
+      : []),
   ];
   return allGroups.filter((group) => group.kind !== "diretta" || group.devices.length > 0);
 });

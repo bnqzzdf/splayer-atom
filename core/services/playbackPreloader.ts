@@ -22,6 +22,15 @@ import {
 } from "@main/atom/upnp/media";
 import { canStageUpnpNext, cancelUpnpNext, stageUpnpNext } from "@main/atom/upnp/output";
 import {
+  canStageSqueezeliteNext,
+  cancelSqueezeliteNext,
+  discardPreparedSqueezeliteMedia,
+  prepareSqueezelitePlaybackMedia,
+  stageSqueezeliteNext,
+} from "@main/atom/squeezelite/output";
+import type { PreparedSqueezeliteStream } from "@main/atom/squeezelite/stream";
+import { isSqueezeliteOutput } from "@shared/utils/outputDevice";
+import {
   resolvePlaybackSource,
   type ResolvedPlaybackSource,
 } from "@main/services/playbackSourceResolver";
@@ -42,11 +51,14 @@ interface PreparedPlaybackSource {
   processedMediaInfo?: MediaInfo;
   upnpMedia?: PreparedUpnpMedia;
   upnpStage?: { token: number; media: PreparedUpnpMedia };
+  squeezeliteMedia?: PreparedSqueezeliteStream;
+  squeezeliteStage?: { token: number; stream: PreparedSqueezeliteStream };
 }
 
 export interface ConsumedPlaybackPreload {
   source: ResolvedPlaybackSource;
   upnpMedia?: PreparedUpnpMedia;
+  squeezeliteMedia?: PreparedSqueezeliteStream;
 }
 
 export interface PreparedDirectPlaybackBoundary {
@@ -77,7 +89,8 @@ let directStageChain: Promise<void> = Promise.resolve();
 const shouldPrepareNextInput = (): boolean =>
   store.get("player.preloadNextTrack") === true ||
   isLocalDirectOutput(store.get("player.outputDevice")) ||
-  store.get("player.outputDevice")?.startsWith("upnp:") === true;
+  store.get("player.outputDevice")?.startsWith("upnp:") === true ||
+  isSqueezeliteOutput(store.get("player.outputDevice"));
 
 const buildPreloadKey = (queueIndex: number, item: PlaybackQueueItem): string =>
   [
@@ -139,11 +152,26 @@ const cancelUpnpStage = (token: number): void => {
   );
 };
 
+const queueSqueezeliteCleanup = (stream: PreparedSqueezeliteStream | undefined): void => {
+  if (!stream) return;
+  void discardPreparedSqueezeliteMedia(stream).catch((error) =>
+    playerLog.debug(`[session] Squeezelite preload cleanup skipped: ${String(error)}`),
+  );
+};
+
+const cancelSqueezeliteStage = (token: number): void => {
+  void cancelSqueezeliteNext(token).catch((error) =>
+    playerLog.warn(`[session] Squeezelite next cancellation failed: ${String(error)}`),
+  );
+};
+
 const clearPrepared = (cleanupOwned: boolean): void => {
   const directSource = prepared?.directSource ?? null;
   const processedSource = prepared?.processedSource ?? null;
   const upnpMedia = prepared?.upnpMedia;
   const upnpStage = prepared?.upnpStage;
+  const squeezeliteMedia = prepared?.squeezeliteMedia;
+  const squeezeliteStage = prepared?.squeezeliteStage;
   pendingKey = null;
   prepared = null;
   if (cleanupOwned) {
@@ -153,6 +181,8 @@ const clearPrepared = (cleanupOwned: boolean): void => {
     queueDirectCleanup(processedSource);
     queueUpnpCleanup(upnpMedia);
     if (upnpStage) cancelUpnpStage(upnpStage.token);
+    queueSqueezeliteCleanup(squeezeliteMedia);
+    if (squeezeliteStage) cancelSqueezeliteStage(squeezeliteStage.token);
   }
 };
 
@@ -349,8 +379,14 @@ export const schedulePlaybackPreload = (queueIndex: number, item: PlaybackQueueI
     try {
       const upnp = store.get("player.outputDevice")?.startsWith("upnp:") === true;
       const stageUpnp = upnp && (await canStageUpnpNext().catch(() => false));
+      const squeezelite = isSqueezeliteOutput(store.get("player.outputDevice"));
+      const stageSqueezelite = squeezelite && canStageSqueezeliteNext();
       if (token !== preloadToken) return;
       if (upnp && !stageUpnp && store.get("player.preloadNextTrack") !== true) {
+        pendingKey = null;
+        return;
+      }
+      if (squeezelite && !stageSqueezelite && store.get("player.preloadNextTrack") !== true) {
         pendingKey = null;
         return;
       }
@@ -366,6 +402,7 @@ export const schedulePlaybackPreload = (queueIndex: number, item: PlaybackQueueI
       let processedDetail: TrackDetail | undefined;
       let processedMediaInfo: MediaInfo | undefined;
       let upnpMedia: PreparedUpnpMedia | undefined;
+      let squeezeliteMedia: PreparedSqueezeliteStream | undefined;
       const directPrepared = await prepareDirectSource(token, item.track, source);
       if (token !== preloadToken || buildPreloadKey(queueIndex, item) !== key) {
         if (directPrepared?.directSource) queueDirectCleanup(directPrepared.directSource);
@@ -401,6 +438,18 @@ export const schedulePlaybackPreload = (queueIndex: number, item: PlaybackQueueI
         }
         if (token !== preloadToken || buildPreloadKey(queueIndex, item) !== key) {
           await discardPreparedUpnpMedia(upnpMedia ?? null);
+          return;
+        }
+      } else if (squeezelite) {
+        try {
+          squeezeliteMedia = await prepareSqueezelitePlaybackMedia(item, source);
+        } catch (error) {
+          if (token === preloadToken) {
+            playerLog.debug(`[session] Squeezelite media preload skipped: ${String(error)}`);
+          }
+        }
+        if (token !== preloadToken || buildPreloadKey(queueIndex, item) !== key) {
+          await discardPreparedSqueezeliteMedia(squeezeliteMedia ?? null);
           return;
         }
       } else {
@@ -441,6 +490,9 @@ export const schedulePlaybackPreload = (queueIndex: number, item: PlaybackQueueI
         processedMediaInfo,
         upnpMedia: stageUpnp ? undefined : upnpMedia,
         upnpStage: stageUpnp && upnpMedia ? { token, media: upnpMedia } : undefined,
+        squeezeliteMedia: stageSqueezelite ? undefined : squeezeliteMedia,
+        squeezeliteStage:
+          stageSqueezelite && squeezeliteMedia ? { token, stream: squeezeliteMedia } : undefined,
       };
       if (stageUpnp && upnpMedia) {
         await stageUpnpNext(
@@ -449,6 +501,18 @@ export const schedulePlaybackPreload = (queueIndex: number, item: PlaybackQueueI
           item.track.title || upnpMedia.filePath.split("/").pop() || upnpMedia.filePath,
           () => token === preloadToken && buildPreloadKey(queueIndex, item) === key,
         ).catch((error) => playerLog.warn(`[session] UPnP next staging failed: ${String(error)}`));
+        return;
+      }
+      if (stageSqueezelite && squeezeliteMedia) {
+        await stageSqueezeliteNext(
+          token,
+          item,
+          source,
+          squeezeliteMedia,
+          () => token === preloadToken && buildPreloadKey(queueIndex, item) === key,
+        ).catch((error) =>
+          playerLog.warn(`[session] Squeezelite next staging failed: ${String(error)}`),
+        );
         return;
       }
       playerLog.debug(
@@ -485,9 +549,11 @@ export const consumePlaybackPreload = (
   const result: ConsumedPlaybackPreload = {
     source: prepared.source,
     upnpMedia: prepared.upnpMedia,
+    squeezeliteMedia: prepared.squeezeliteMedia,
   };
   preloadToken++;
   if (prepared.upnpStage) cancelUpnpStage(prepared.upnpStage.token);
+  if (prepared.squeezeliteStage) cancelSqueezeliteStage(prepared.squeezeliteStage.token);
   cancelDirectStageNow();
   cancelProcessedStageNow();
   clearPrepared(false);
@@ -505,6 +571,22 @@ export const consumeUpnpPlaybackBoundary = (token: number, queue: readonly Playb
   preloadToken++;
   clearPrepared(false);
   return { queueIndex, item, source, media: upnpStage.media };
+};
+
+export const consumeSqueezelitePlaybackBoundary = (
+  token: number,
+  queue: readonly PlaybackQueueItem[],
+) => {
+  if (!prepared || prepared.squeezeliteStage?.token !== token) return null;
+  const { queueIndex, key, source, squeezeliteStage } = prepared;
+  const item = queue[queueIndex];
+  if (!item || buildPreloadKey(queueIndex, item) !== key) {
+    invalidatePlaybackPreload();
+    return null;
+  }
+  preloadToken++;
+  clearPrepared(false);
+  return { queueIndex, item, source, stream: squeezeliteStage.stream };
 };
 
 export const consumeDirectPlaybackBoundary = (

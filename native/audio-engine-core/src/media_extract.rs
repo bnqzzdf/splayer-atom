@@ -73,14 +73,14 @@ fn write_extracted_output<T>(output: &Path, write: impl FnOnce(&Path) -> Result<
     }
 }
 
-fn cue_frame_to_sample(frame75: u64, sample_rate: u32) -> Result<u64> {
+pub(crate) fn cue_frame_to_sample(frame75: u64, sample_rate: u32) -> Result<u64> {
     let numerator = frame75
         .checked_mul(u64::from(sample_rate))
         .context("CUE sample boundary 溢出")?;
     Ok(numerator.saturating_add(37) / 75)
 }
 
-fn wav_storage_bits(valid_bits: u8) -> Result<u8> {
+pub(crate) fn wav_storage_bits(valid_bits: u8) -> Result<u8> {
     match valid_bits {
         1..=16 => Ok(16),
         17..=24 => Ok(24),
@@ -539,7 +539,7 @@ impl DsfWriter {
     }
 }
 
-fn cue_frame_to_dsd_bit(frame75: u64, sample_rate: u32) -> Result<u64> {
+pub(crate) fn cue_frame_to_dsd_bit(frame75: u64, sample_rate: u32) -> Result<u64> {
     let numerator = frame75
         .checked_mul(u64::from(sample_rate))
         .context("DSD CUE bit boundary 溢出")?;
@@ -550,7 +550,7 @@ fn cue_frame_to_dsd_bit(frame75: u64, sample_rate: u32) -> Result<u64> {
     Ok(numerator / 75)
 }
 
-fn cue_dsd_range(
+pub(crate) fn cue_dsd_range(
     track_start_frames: u32,
     track_duration_frames: Option<u32>,
     sample_rate: u32,
@@ -579,14 +579,14 @@ fn cue_dsd_range(
 }
 
 #[derive(Debug, Clone, Copy)]
-struct DffMediaInfo {
-    sample_rate: u32,
-    channels: u16,
-    data_offset: u64,
-    data_size: u64,
+pub(crate) struct DffMediaInfo {
+    pub(crate) sample_rate: u32,
+    pub(crate) channels: u16,
+    pub(crate) data_offset: u64,
+    pub(crate) data_size: u64,
 }
 
-fn parse_dff_media_info(source_path: &Path) -> Result<DffMediaInfo> {
+pub(crate) fn parse_dff_media_info(source_path: &Path) -> Result<DffMediaInfo> {
     let mut file = File::open(source_path)
         .with_context(|| format!("打开 DFF 母版失败: {}", source_path.display()))?;
     let file_len = file.metadata()?.len();

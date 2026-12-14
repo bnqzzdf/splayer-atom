@@ -193,7 +193,8 @@ export type PlayerSignalPathTransport =
   | "diretta"
   | "alsa-direct"
   | "alsa-processed"
-  | "upnp";
+  | "upnp"
+  | "squeezelite";
 
 export interface PlayerSignalPath {
   transport: PlayerSignalPathTransport;

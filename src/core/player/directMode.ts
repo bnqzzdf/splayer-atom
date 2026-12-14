@@ -3,6 +3,7 @@ import { useStatusStore } from "@/stores/status";
 import {
   isDirectAlsaHardwareOutput,
   isDirettaOutput,
+  isSqueezeliteOutput,
   isUpnpOutput,
 } from "@shared/utils/outputDevice";
 import type { AlsaPlaybackMode } from "@shared/types/settings";
@@ -31,7 +32,11 @@ export const isSampleProcessingUnavailableSelected = (): boolean => {
   ) {
     return !status.output.sampleProcessingAvailable;
   }
-  return isUpnpOutput(settings.player.outputDevice) || isDirectOutputSelected();
+  return (
+    isUpnpOutput(settings.player.outputDevice) ||
+    isSqueezeliteOutput(settings.player.outputDevice) ||
+    isDirectOutputSelected()
+  );
 };
 
 export const isAlsaHardwareOutputSelected = (): boolean => {
@@ -50,7 +55,11 @@ export const useDirectModeState = () => {
     isAlsaDirectOutput(settings.player.outputDevice, settings.system.player.alsaPlaybackMode),
   );
   const selected = computed(() => direttaSelected.value || alsaDirectSelected.value);
-  const remoteSelected = computed(() => isUpnpOutput(settings.player.outputDevice));
+  const remoteSelected = computed(
+    () =>
+      isUpnpOutput(settings.player.outputDevice) ||
+      isSqueezeliteOutput(settings.player.outputDevice),
+  );
   const sampleControlsUnavailable = computed(() => {
     if (
       status.output.deviceId === settings.player.outputDevice &&

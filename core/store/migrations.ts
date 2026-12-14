@@ -24,7 +24,8 @@ export const migrations: Migration[] = [
         output == null ||
         /^alsa:hw:CARD=[A-Za-z_][^,]*,DEV=\d+$/.test(output) ||
         output.startsWith("diretta:") ||
-        output.startsWith("upnp:");
+        output.startsWith("upnp:") ||
+        output.startsWith("squeezelite:");
       if (!canonicalOutput) {
         data.player.outputDevice = null;
       }

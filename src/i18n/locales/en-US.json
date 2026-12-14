@@ -809,13 +809,14 @@
       "label": "Output Device",
       "description": "Select audio output device",
       "required": "Output device required",
-      "requiredHint": "Select an ALSA, Diretta, or UPnP output device before playing.",
+      "requiredHint": "Select an ALSA, Diretta, UPnP, or Squeezelite output device before playing.",
       "noneInGroup": "No devices found",
       "refresh": "Refresh devices",
       "groups": {
         "alsa": "ALSA",
         "diretta": "Diretta",
-        "upnp": "UPnP"
+        "upnp": "UPnP",
+        "squeezelite": "Squeezelite"
       }
     },
     "alsaPlaybackMode": {
@@ -830,6 +831,14 @@
       "description": "DFF passes DST-compressed data directly and requires Renderer support. DSF is more compatible but the Core must decode first.",
       "dff": "DFF (DST passthrough)",
       "dsf": "DSF (compatible transcode)"
+    },
+    "squeezeliteEnabled": {
+      "label": "Enable Squeezelite (SlimProto) Server",
+      "description": "Allow Squeezelite clients on your LAN to connect as passthrough output endpoints (default port 3483)"
+    },
+    "squeezelitePort": {
+      "label": "SlimProto Port",
+      "description": "Port used for Squeezelite discovery and control (default 3483); avoid conflicts if LMS/Roon runs on the same host"
     },
     "pauseOnDeviceSwitch": {
       "label": "Pause on Device Switch",
@@ -1936,6 +1945,7 @@
       "transportAlsaDirect": "ALSA Direct",
       "transportAlsaProcessed": "ALSA PCM Output",
       "transportUpnp": "UPnP Renderer",
+      "transportSqueezelite": "Squeezelite (SlimProto)",
       "pathNativeDsd": "Native DSD (1-bit Direct)",
       "pathExactPcm": "Exact PCM (Bit-Perfect)",
       "pathDecodedPcm": "Decoded PCM",

@@ -59,7 +59,9 @@ const selectedOutputLabel = computed(() => {
 });
 const selectedOutputKind = computed(() => getOutputKind(status.selectedOutputDevice));
 const selectedOutputIcon = computed(() => {
-  if (selectedOutputKind.value === "upnp") return IconLucideCast;
+  if (selectedOutputKind.value === "upnp" || selectedOutputKind.value === "squeezelite") {
+    return IconLucideCast;
+  }
   return IconLucideSpeaker;
 });
 const processingUnavailableTitle = computed(() =>

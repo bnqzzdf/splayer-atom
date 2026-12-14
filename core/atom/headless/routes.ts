@@ -104,6 +104,7 @@ import {
   replaceQueue,
   reloadCurrent,
   scanDirettaDevices,
+  scanSqueezeliteOutputDevices,
   scanUpnpOutputDevices,
   seek,
   selectIndex,
@@ -1334,15 +1335,16 @@ export const buildHeadlessRoutes = (): Hono => {
 
   api.get("/output/devices", async (c) => {
     try {
-      const [diretta, upnp, local] = await Promise.all([
+      const [diretta, upnp, squeezelite, local] = await Promise.all([
         scanDirettaDevices(),
         scanUpnpOutputDevices(),
+        scanSqueezeliteOutputDevices(),
         Promise.resolve(getOutputDevices()),
       ]);
       return c.json({
         selected: getSelectedOutputDevice(),
         alsaPlaybackMode: getAlsaPlaybackMode(),
-        data: [...local, ...diretta, ...upnp],
+        data: [...local, ...diretta, ...upnp, ...squeezelite],
       });
     } catch (error) {
       return c.json({ error: errorText(error) }, 500);

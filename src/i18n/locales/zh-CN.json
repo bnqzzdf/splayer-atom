@@ -809,13 +809,14 @@
       "label": "输出设备",
       "description": "选择音频输出设备",
       "required": "需要选择输出设备",
-      "requiredHint": "请选择一个 ALSA、Diretta 或 UPnP 输出设备后再播放。",
+      "requiredHint": "请选择一个 ALSA、Diretta、UPnP 或 Squeezelite 输出设备后再播放。",
       "noneInGroup": "未发现设备",
       "refresh": "刷新设备",
       "groups": {
         "alsa": "ALSA",
         "diretta": "Diretta",
-        "upnp": "UPnP"
+        "upnp": "UPnP",
+        "squeezelite": "Squeezelite"
       }
     },
     "alsaPlaybackMode": {
@@ -830,6 +831,14 @@
       "description": "DFF 直接传输 DST 压缩数据，需要 Renderer 支持；DSF 兼容性更好但 Core 需要先解码。",
       "dff": "DFF（DST 直通）",
       "dsf": "DSF（兼容转码）"
+    },
+    "squeezeliteEnabled": {
+      "label": "启用 Squeezelite (SlimProto) 服务",
+      "description": "开启后允许局域网内的 Squeezelite 客户端连接并作为直通输出端点（默认端口 3483）"
+    },
+    "squeezelitePort": {
+      "label": "SlimProto 服务端口",
+      "description": "Squeezelite 发现与控制端口（默认 3483）；若同机运行 LMS/Roon 请避免端口冲突"
     },
     "pauseOnDeviceSwitch": {
       "label": "切换时暂停播放",
@@ -1936,6 +1945,7 @@
       "transportAlsaDirect": "ALSA 精确直通",
       "transportAlsaProcessed": "ALSA PCM 输出",
       "transportUpnp": "UPnP Renderer",
+      "transportSqueezelite": "Squeezelite (SlimProto)",
       "pathNativeDsd": "Native DSD（原生 1-bit 直通）",
       "pathExactPcm": "Exact PCM（无损精确直通）",
       "pathDecodedPcm": "Decoded PCM（解码输出）",
