@@ -25,7 +25,7 @@ import {
   shutdownSqueezeliteServer,
   syncSqueezeliteServerConfig,
 } from "./server";
-import { assertSqueezeliteTrackSupported } from "./stream";
+import { assertSqueezeliteTrackSupported, passthroughDescriptorFor } from "./stream";
 
 const buildHeloFrame = (mac: readonly number[], caps: string): Buffer => {
   const header = Buffer.alloc(36);
@@ -321,4 +321,30 @@ test("Squeezelite output drives load, stream fetch, pause/resume, gapless STMd->
   socket.write(buildStatFrame("STMn", 0, 1));
   await waitFor(() => getSqueezeliteOutputStatus().state === "stopped");
   assert.equal(getSqueezeliteOutputStatus().isFinished, false);
+});
+
+test("passthroughDescriptorFor disables M4A/MP4/ALAC container passthrough while preserving native passthrough formats", () => {
+  const client = {
+    id: "squeezelite:bb:00:00:00:00:01",
+    mac: "bb:00:00:00:00:01",
+    name: "Test Endpoint",
+    modelName: "Squeezelite",
+    maxSampleRate: 384000,
+    codecs: new Set(["alc", "alac", "aac", "flc", "pcm", "wav", "dsf"]),
+    socket: {} as net.Socket,
+    connectedAt: 0,
+    lastSeenAt: 0,
+    sendFrame: () => {},
+    close: () => {},
+  };
+
+  assert.equal(passthroughDescriptorFor(client, "/music/track.m4a", "alac"), null);
+  assert.equal(passthroughDescriptorFor(client, "/music/track.mp4", "alac"), null);
+  assert.equal(passthroughDescriptorFor(client, "/music/track.m4a", "aac"), null);
+  assert.equal(passthroughDescriptorFor(client, "http://example.test/song", "alac"), null);
+
+  assert.equal(passthroughDescriptorFor(client, "/music/track.flac", "flac")?.format, "f");
+  assert.equal(passthroughDescriptorFor(client, "/music/track.wav", "pcm_s24le")?.format, "p");
+  assert.equal(passthroughDescriptorFor(client, "/music/track.aac", "aac")?.format, "a");
+  assert.equal(passthroughDescriptorFor(client, "/music/track.dsf", "dsd_dsf")?.format, "d");
 });

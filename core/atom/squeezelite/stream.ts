@@ -335,7 +335,7 @@ interface PassthroughDescriptor {
   lossless: boolean;
 }
 
-const passthroughDescriptorFor = (
+export const passthroughDescriptorFor = (
   client: SqueezeliteClient,
   sourcePath: string,
   codecHint?: string,
@@ -370,19 +370,14 @@ const passthroughDescriptorFor = (
       ? { format: "m", mime: "audio/mpeg", lossless: false }
       : null;
   }
+  // MP4/M4A 容器（ALAC/MP4-AAC）依赖随机 seek 解析 moov，不可通过 SlimProto 线性流透传，统一由本地解码输出 PCM
+  if (ext === ".m4a" || ext === ".mp4" || codec === "alac") {
+    return null;
+  }
   if (ext === ".aac" || codec === "aac") {
     return client.codecs.has("aac")
       ? { format: "a", mime: "audio/aac", lossless: false }
       : null;
-  }
-  if (ext === ".m4a" || ext === ".mp4") {
-    if (codec === "alac" && (client.codecs.has("alc") || client.codecs.has("alac"))) {
-      return { format: "l", mime: "audio/mp4", lossless: true };
-    }
-    if (codec === "aac" && client.codecs.has("aac")) {
-      return { format: "a", mime: "audio/mp4", lossless: false };
-    }
-    return null;
   }
   if (ext === ".ogg" || codec === "vorbis") {
     return client.codecs.has("ogg")
