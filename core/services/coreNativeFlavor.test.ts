@@ -3,7 +3,11 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { DIRETTA_SDK_RELEASE, readDirettaSdkRelease } from "../../scripts/atom/diretta-sdk";
+import {
+  DIRETTA_SDK_RELEASE,
+  readDirettaSdkProvenance,
+  readDirettaSdkRelease,
+} from "../../scripts/atom/diretta-sdk";
 
 const shimCargoSource = readFileSync(
   new URL("../../native/audio-engine/Cargo.toml", import.meta.url),
@@ -104,6 +108,67 @@ test("Core Diretta build pins the verified SDK release from Release.hpp", () => 
   assert.match(direttaBuildSource, /-print-file-name=libstdc\+\+\.a/);
   assert.match(direttaBuildSource, /rustc-link-lib=static=stdc\+\+/);
   assert.doesNotMatch(direttaBuildSource, /rustc-link-lib=dylib=stdc\+\+/);
+});
+
+test("Core Diretta build records and validates the supported SDK provenance", () => {
+  const sdkRoot = mkdtempSync(path.join(tmpdir(), "atom-diretta-provenance-"));
+  try {
+    mkdirSync(path.join(sdkRoot, "Host", "acqua"), { recursive: true });
+    writeFileSync(
+      path.join(sdkRoot, "Host", "Release.hpp"),
+      "namespace DIRETTA { static constexpr unsigned ReleaseNo = 148; }\n",
+    );
+    writeFileSync(
+      path.join(sdkRoot, "Host", "Find.hpp"),
+      "struct Setting { std::uint16_t LimitVersion; };\n",
+    );
+    writeFileSync(
+      path.join(sdkRoot, "Host", "Sync.hpp"),
+      "class Sync { void setZeroCopy(bool); };\n",
+    );
+    writeFileSync(path.join(sdkRoot, "Host", "Connection.hpp"), "class Connection {};\n");
+    writeFileSync(path.join(sdkRoot, "Host", "acqua", "UDPV6.hpp"), "class UDPV6 {};\n");
+
+    const provenance = readDirettaSdkProvenance(sdkRoot);
+    assert.equal(provenance.release, DIRETTA_SDK_RELEASE);
+    assert.equal(provenance.profile, "blue-148-rev1");
+    assert.match(provenance.fingerprint, /^[0-9a-f]{64}$/);
+
+    writeFileSync(
+      path.join(sdkRoot, "Host", "Find.hpp"),
+      "struct Setting { std::uint16_t limitVersion; };\n",
+    );
+    assert.throws(() => readDirettaSdkProvenance(sdkRoot), /LimitVersion/);
+  } finally {
+    rmSync(sdkRoot, { recursive: true, force: true });
+  }
+
+  const legacyRoot = mkdtempSync(path.join(tmpdir(), "atom-diretta-legacy-"));
+  try {
+    mkdirSync(path.join(legacyRoot, "Host", "ACQUA"), { recursive: true });
+    writeFileSync(
+      path.join(legacyRoot, "Host", "Release.hpp"),
+      "namespace DIRETTA { static constexpr unsigned ReleaseNo = 148; }\n",
+    );
+    writeFileSync(
+      path.join(legacyRoot, "Host", "Find.hpp"),
+      "struct Setting { std::uint16_t LimitVersion; };\n",
+    );
+    writeFileSync(path.join(legacyRoot, "Host", "Sync.hpp"), "class Sync {};\n");
+    writeFileSync(path.join(legacyRoot, "Host", "Connection.hpp"), "class Connection {};\n");
+    writeFileSync(path.join(legacyRoot, "Host", "ACQUA", "UDPV6.hpp"), "class UDPV6 {};\n");
+    const legacy = readDirettaSdkProvenance(legacyRoot);
+    assert.equal(legacy.profile, "legacy-148-rev1");
+    assert.match(legacy.fingerprint, /^[0-9a-f]{64}$/);
+  } finally {
+    rmSync(legacyRoot, { recursive: true, force: true });
+  }
+
+  assert.match(buildSource, /readDirettaSdkProvenance/);
+  assert.match(buildSource, /direttaSdkProfile/);
+  assert.match(buildSource, /direttaSdkFingerprint/);
+  assert.match(stageSource, /direttaSdkProfile/);
+  assert.match(stageSource, /direttaSdkFingerprint/);
 });
 
 test("Diretta full reconnect keeps one bounded Target stabilization window", () => {

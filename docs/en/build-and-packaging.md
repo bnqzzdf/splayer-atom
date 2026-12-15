@@ -186,6 +186,8 @@ on the remote, so a tag always points at a commit that is findable in the shared
 - `capabilities` (including the `diretta` capability bit)
 - `diretta`: whether this artifact carries Diretta
 - `direttaSdkRelease`: **always present**; `null` for builds without Diretta (the pinned SDK release otherwise)
+- `direttaSdkProfile`: `blue-148-rev1` / `legacy-148-rev1`; `null` without Diretta
+- `direttaSdkFingerprint`: SHA-256 of the key SDK headers; `null` without Diretta
 - `direttaCpuVariant`: `v2` / `v3` / `v4` / `zen4`; `null` without Diretta
 
 Formal releases should have `sourceDirty=false`.
@@ -200,8 +202,7 @@ DIRETTA_SDK_ROOT=/path/to/DirettaHostSDK \
     --require-diretta --diretta-variant=v2
 ```
 
-The SDK release must match the version pinned by the repository; a missing or mismatched SDK fails
-before staging (`scripts/atom/build-core-native.ts:51-56`). The SDK itself is not bundled.
+The SDK release must match the version pinned by the repository, and its headers must use the rev1-compatible layout (Blue 261116 or official 148.1); a missing or mismatched SDK fails before staging (`scripts/atom/build-core-native.ts:51-56`). Blue 20261208 and other rev2 exact-version-gate layouts are rejected explicitly. The SDK itself is not bundled. At runtime, `bridge.cpp` detects the Target-reported `version` and applies rev2 control-plane ID translation plus MS2 connection adaptation, while keeping the rev1 path unchanged.
 
 ## Debian 11 package
 
@@ -246,7 +247,7 @@ inside Debian 11, and rejects native artifacts requiring newer than glibc 2.31. 
 Debian main/updates mirrors and a fixed Debian security snapshot for explicit package installation
 only. It does not install or enable unattended security updates.
 
-The container definition is in [`docker/atom-debian11/`](https://github.com/bnqzzdf/splayer-atom/tree/dev/docker/atom-debian11). The builder uses host networking by default. Set `ATOM_DEBIAN11_NETWORK=default` to use bridge networking.
+The container definition is in [`docker/atom-debian11/`](https://github.com/bnqzzdf/splayer-atom/tree/dev/docker/atom-debian11). The builder uses host networking by default and reuses an existing `splayer-atom-debian11-builder:latest` image instead of running `docker build` again. Set `ATOM_DEBIAN11_NETWORK=default` to use bridge networking.
 
 ## fnOS installation package
 

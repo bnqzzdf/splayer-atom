@@ -116,12 +116,16 @@ run_docker() {
   fi
 }
 
-echo "[Debian11] 构建镜像: ${IMAGE_NAME}"
-run_docker build \
-  --network "$DOCKER_NETWORK" \
-  --file "$ROOT_DIR/docker/atom-debian11/Dockerfile" \
-  --tag "$IMAGE_NAME" \
-  "$ROOT_DIR/docker/atom-debian11"
+if run_docker image inspect "$IMAGE_NAME" >/dev/null 2>&1; then
+  echo "[Debian11] 复用已有构建镜像: ${IMAGE_NAME}"
+else
+  echo "[Debian11] 构建镜像: ${IMAGE_NAME}"
+  run_docker build \
+    --network "$DOCKER_NETWORK" \
+    --file "$ROOT_DIR/docker/atom-debian11/Dockerfile" \
+    --tag "$IMAGE_NAME" \
+    "$ROOT_DIR/docker/atom-debian11"
+fi
 
 run_docker volume inspect "$NODE_VOLUME" >/dev/null 2>&1 || run_docker volume create "$NODE_VOLUME" >/dev/null
 run_docker volume inspect "$PNPM_VOLUME" >/dev/null 2>&1 || run_docker volume create "$PNPM_VOLUME" >/dev/null

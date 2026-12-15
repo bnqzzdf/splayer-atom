@@ -152,6 +152,8 @@ pnpm release:tag --dry-run  # 只做检查，不落标签
 - `capabilities`（其中含 `diretta` 能力位）
 - `diretta`：本次产物是否带 Diretta
 - `direttaSdkRelease`：**该字段总是存在**；不带 Diretta 的构建写 `null`（有 Diretta 时为固定 SDK release）
+- `direttaSdkProfile`：`blue-148-rev1` / `legacy-148-rev1`；不带 Diretta 时为 `null`
+- `direttaSdkFingerprint`：关键 SDK 头文件的 SHA-256；不带 Diretta 时为 `null`
 - `direttaCpuVariant`：`v2` / `v3` / `v4` / `zen4`；不带 Diretta 时为 `null`
 
 正式 release 应从 clean worktree 构建，因此 `sourceDirty=false`。
@@ -166,7 +168,7 @@ DIRETTA_SDK_ROOT=/path/to/DirettaHostSDK \
     --require-diretta --diretta-variant=v2
 ```
 
-SDK release 必须匹配仓库固定版本；缺失或不匹配会在 staging 前失败。SDK 本体不进入 artifact。
+SDK release 必须匹配仓库固定版本，且头文件必须是 rev1 兼容布局（Blue 261116 或官方 148.1）；不匹配会在 staging 前失败，Blue 20261208 等 rev2 精确版本门布局会被明确拒绝。SDK 本体不进入 artifact。`bridge.cpp` 会按 Target 上报的 `version` 对 rev2 Target 做控制面 ID 翻译与 MS2 连接适配，rev1 路径保持原行为。
 
 ## Debian 11 package
 
@@ -201,7 +203,7 @@ DIRETTA_SDK_ROOT=/path/to/DirettaHostSDK_148 \
 `out/*-debian11-without-diretta.tar.gz` 和 `out/*-debian11-with-diretta-<variant>.tar.gz`。
 Diretta SDK 148 的 ACQUA 库在旧 glibc 上所需的整数解析符号由本仓库兼容层提供。
 
-构建容器定义位于 [`docker/atom-debian11/`](https://github.com/bnqzzdf/splayer-atom/tree/dev/docker/atom-debian11)。驱动默认使用 host 网络，并用 Docker 卷缓存依赖和编译结果。需要 bridge 网络时设置 `ATOM_DEBIAN11_NETWORK=default`。
+构建容器定义位于 [`docker/atom-debian11/`](https://github.com/bnqzzdf/splayer-atom/tree/dev/docker/atom-debian11)。驱动默认使用 host 网络，并用 Docker 卷缓存依赖和编译结果；目标机已有 `splayer-atom-debian11-builder:latest` 镜像时直接复用，不重复执行 `docker build`。需要 bridge 网络时设置 `ATOM_DEBIAN11_NETWORK=default`。
 
 ## 飞牛 fnOS 安装包
 

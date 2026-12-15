@@ -21,6 +21,53 @@ command -v cargo >/dev/null 2>&1 || die "找不到 cargo"
 SDK_RELEASE=$(sed -n 's/.*ReleaseNo[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$SDK_ROOT/Host/Release.hpp" | head -1)
 [ "$SDK_RELEASE" = "148" ] || die "arm64 Core 需要 Diretta SDK 148，当前为 ${SDK_RELEASE:-unknown}"
 
+read_sdk_provenance() {
+    python3 - "$SDK_ROOT" <<'PY'
+import hashlib
+import os
+import re
+import sys
+
+root = sys.argv[1]
+host = os.path.join(root, "Host")
+with open(os.path.join(host, "Find.hpp"), encoding="utf-8") as handle:
+    find_header = handle.read()
+if not re.search(r"\bstd::uint16_t\s+LimitVersion\s*;", find_header):
+    sys.exit(
+        "Diretta SDK 布局不兼容：Find.hpp 缺少 rev1 LimitVersion 接口"
+        "（拒绝 Blue 20261208 等 rev2 精确版本门 SDK）"
+    )
+if os.path.exists(os.path.join(host, "acqua", "UDPV6.hpp")):
+    with open(os.path.join(host, "Sync.hpp"), encoding="utf-8") as handle:
+        if "setZeroCopy" not in handle.read():
+            sys.exit("Diretta SDK 布局不兼容：Blue 线缺少 setZeroCopy 接口")
+    profile = "blue-148-rev1"
+    udp = "acqua/UDPV6.hpp"
+elif os.path.exists(os.path.join(host, "ACQUA", "UDPV6.hpp")):
+    profile = "legacy-148-rev1"
+    udp = "ACQUA/UDPV6.hpp"
+else:
+    sys.exit("Diretta SDK 缺少 Host/acqua/UDPV6.hpp 或 Host/ACQUA/UDPV6.hpp")
+digest = hashlib.sha256()
+for relative in (
+    "Host/Release.hpp",
+    "Host/Find.hpp",
+    "Host/Sync.hpp",
+    "Host/Connection.hpp",
+    f"Host/{udp}",
+):
+    with open(os.path.join(root, relative), "rb") as handle:
+        digest.update(relative.encode())
+        digest.update(b"\0")
+        digest.update(handle.read())
+        digest.update(b"\0")
+print(profile, digest.hexdigest())
+PY
+}
+SDK_PROVENANCE=$(read_sdk_provenance) || die "Diretta SDK provenance 校验失败"
+SDK_PROFILE=${SDK_PROVENANCE%% *}
+SDK_FINGERPRINT=${SDK_PROVENANCE##* }
+
 rm -rf "$OUT_DIR"
 mkdir -p "$OUT_DIR"
 
@@ -33,11 +80,13 @@ cp "$TARGET_DIR/release/libaudio_engine.so" "$OUT_DIR/audio-engine.node"
 cp "$TARGET_DIR/release/libstreaming_api.so" "$OUT_DIR/streaming-api.node"
 chmod 0644 "$OUT_DIR/audio-engine.node" "$OUT_DIR/streaming-api.node"
 
-python3 - "$OUT_DIR/build.json" "$SDK_RELEASE" <<'PY'
+python3 - "$OUT_DIR/build.json" "$SDK_RELEASE" "$SDK_PROFILE" "$SDK_FINGERPRINT" <<'PY'
 import json
 import sys
 
-path, sdk_release = sys.argv[1], int(sys.argv[2])
+path, sdk_release, sdk_profile, sdk_fingerprint = (
+    sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4]
+)
 with open(path, "w", encoding="utf-8") as handle:
     json.dump(
         {
@@ -48,6 +97,8 @@ with open(path, "w", encoding="utf-8") as handle:
             "arch": "arm64",
             "diretta": True,
             "direttaSdkRelease": sdk_release,
+            "direttaSdkProfile": sdk_profile,
+            "direttaSdkFingerprint": sdk_fingerprint,
             "direttaCpuVariant": "arm64",
         },
         handle,

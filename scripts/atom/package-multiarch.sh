@@ -130,17 +130,24 @@ for variant in $NATIVE_VARIANTS; do
         *) diretta=1; sdk=148 ;;
     esac
     python3 - "$WORK/base-runtime.json" "$PKG_ROOT/variants/$variant/runtime.json" \
+        "$PKG_ROOT/variants/$variant/native/build.json" \
         "$ARCH" "$variant" "$diretta" "$sdk" <<'PY'
 import json
 import sys
 
-src, dst, arch, variant, diretta, sdk = sys.argv[1:]
+src, dst, build_path, arch, variant, diretta, sdk = sys.argv[1:]
 with open(src, encoding="utf-8") as handle:
     runtime = json.load(handle)
+with open(build_path, encoding="utf-8") as handle:
+    build = json.load(handle)
 is_arm = arch == "aarch64"
 runtime["arch"] = "arm64" if is_arm else "x64"
 runtime["diretta"] = diretta == "1"
 runtime["direttaSdkRelease"] = int(sdk) if diretta == "1" else None
+runtime["direttaSdkProfile"] = build.get("direttaSdkProfile") if diretta == "1" else None
+runtime["direttaSdkFingerprint"] = (
+    build.get("direttaSdkFingerprint") if diretta == "1" else None
+)
 runtime["direttaCpuVariant"] = variant if diretta == "1" else None
 runtime["capabilities"]["diretta"] = diretta == "1"
 runtime["nodeBundled"] = True

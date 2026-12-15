@@ -1,6 +1,6 @@
 # Multi-architecture / multi-CPU variant build and installation
 
-> Last updated: 2026-11-30
+> Last updated: 2026-12-15
 
 This document covers Core builds for x86-64 (v1/v2/v3/v4/zen4) and aarch64 (arm64), the two
 release packages, and the unified installer. The default install root is `/opt/splayer-atom-core`;
@@ -8,14 +8,14 @@ release packages, and the unified installer. The default install root is `/opt/s
 
 ## Build matrix
 
-| Package | Variant | Diretta | Notes |
-| --- | --- | --- | --- |
-| `linux-x86_64-multi` | `v1` | No | SDK 148 has no x86 v1 library, so ALSA-only |
-| `linux-x86_64-multi` | `v2` | SDK 148 | SSE4.2 / POPCNT |
-| `linux-x86_64-multi` | `v3` | SDK 148 | AVX2 / BMI2 |
-| `linux-x86_64-multi` | `v4` | SDK 148 | AVX-512 |
-| `linux-x86_64-multi` | `zen4` | SDK 148 | AMD Zen 4 |
-| `linux-aarch64-multi` | `arm64` | SDK 148 | Native aarch64 build |
+| Package               | Variant | Diretta | Notes                                       |
+| --------------------- | ------- | ------- | ------------------------------------------- |
+| `linux-x86_64-multi`  | `v1`    | No      | SDK 148 has no x86 v1 library, so ALSA-only |
+| `linux-x86_64-multi`  | `v2`    | SDK 148 | SSE4.2 / POPCNT                             |
+| `linux-x86_64-multi`  | `v3`    | SDK 148 | AVX2 / BMI2                                 |
+| `linux-x86_64-multi`  | `v4`    | SDK 148 | AVX-512                                     |
+| `linux-x86_64-multi`  | `zen4`  | SDK 148 | AMD Zen 4                                   |
+| `linux-aarch64-multi` | `arm64` | SDK 148 | Native aarch64 build                        |
 
 The x86 package does not contain arm64, and the arm package does not contain x86. The installer
 checks package architecture and the variant table before writing system paths.
@@ -44,7 +44,7 @@ for v in v2 v3 v4 zen4; do
 done
 ```
 
-`out/native/<variant>/build.json` records that variant's `arch/diretta/direttaCpuVariant`.
+`out/native/<variant>/build.json` records that variant's `arch/diretta/direttaCpuVariant` and the Diretta SDK provenance (`direttaSdkProfile` / `direttaSdkFingerprint`); the packaged `runtime.json` carries the same fields.
 
 ### Native arm64
 

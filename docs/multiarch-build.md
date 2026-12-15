@@ -1,20 +1,20 @@
 # 多架构 / 多 CPU 变体构建与安装
 
-> 最后更新：2026-11-30
+> 最后更新：2026-12-15
 
 本文描述 x86-64（v1/v2/v3/v4/zen4）与 aarch64（arm64）的 Core 构建、两个发布包和统一安装器。
 安装目录默认 `/opt/splayer-atom-core`；`--prefix` 可覆盖（例如 audiosys 环境的 `/audiosys`）。
 
 ## 构建矩阵
 
-| 包 | 变体 | Diretta | 说明 |
-| --- | --- | --- | --- |
-| `linux-x86_64-multi` | `v1` | 否 | SDK 148 没有 x86 v1 库，只能 ALSA-only |
-| `linux-x86_64-multi` | `v2` | SDK 148 | SSE4.2 / POPCNT |
-| `linux-x86_64-multi` | `v3` | SDK 148 | AVX2 / BMI2 |
-| `linux-x86_64-multi` | `v4` | SDK 148 | AVX-512 |
-| `linux-x86_64-multi` | `zen4` | SDK 148 | AMD Zen 4 |
-| `linux-aarch64-multi` | `arm64` | SDK 148 | aarch64 原生构建 |
+| 包                    | 变体    | Diretta | 说明                                   |
+| --------------------- | ------- | ------- | -------------------------------------- |
+| `linux-x86_64-multi`  | `v1`    | 否      | SDK 148 没有 x86 v1 库，只能 ALSA-only |
+| `linux-x86_64-multi`  | `v2`    | SDK 148 | SSE4.2 / POPCNT                        |
+| `linux-x86_64-multi`  | `v3`    | SDK 148 | AVX2 / BMI2                            |
+| `linux-x86_64-multi`  | `v4`    | SDK 148 | AVX-512                                |
+| `linux-x86_64-multi`  | `zen4`  | SDK 148 | AMD Zen 4                              |
+| `linux-aarch64-multi` | `arm64` | SDK 148 | aarch64 原生构建                       |
 
 x86 包不包含 arm64；arm 包不包含 x86。安装器会在写系统路径前核对包架构与变体表。
 
@@ -39,7 +39,7 @@ for v in v2 v3 v4 zen4; do
 done
 ```
 
-`out/native/<variant>/build.json` 记录该变体的 `arch/diretta/direttaCpuVariant`。
+`out/native/<variant>/build.json` 记录该变体的 `arch/diretta/direttaCpuVariant`，以及 Diretta SDK provenance（`direttaSdkProfile` / `direttaSdkFingerprint`）；打包后的 `runtime.json` 同步携带这些字段。
 
 ### arm64 原生
 

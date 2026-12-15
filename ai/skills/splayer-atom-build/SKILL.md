@@ -144,7 +144,7 @@ docker run --rm --network host --name splayer-atom-variants \
 - `v1` 必须显式 `env -u DIRETTA_SDK_ROOT -u DIRETTA_CPU_VARIANT`，否则会带 Diretta。
 - `package-multiarch.sh` 和闸门要求变体列表**恰好**是 `v1 v2 v3 v4 zen4`；即使用户只要求 v1–v4，也要构建 zen4。
 - 每个变体输出 `out/native/<v>/{audio-engine.node,streaming-api.node,build.json}`。
-- `build.json` 应记录 `arch=x64`、`diretta=true`（v1 为 false）、`direttaSdkRelease=148`、`direttaCpuVariant=<v>`。
+- `build.json` 应记录 `arch=x64`、`diretta=true`（v1 为 false）、`direttaSdkRelease=148`、`direttaSdkProfile=blue-148-rev1|legacy-148-rev1`、`direttaSdkFingerprint=<sha256>`、`direttaCpuVariant=<v>`；SDK 必须是 rev1 兼容布局（Blue 20261208 等 rev2 精确门头会被拒绝）。
 
 ## 3. 打包 x86_64
 

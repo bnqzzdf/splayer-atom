@@ -1,6 +1,6 @@
 # Diretta Core troubleshooting
 
-> Last updated: 2026-11-30
+> Last updated: 2026-12-15
 
 This page only describes the Diretta Source Direct path of the current production Atom Core: Node Core owns business logic and source materialization, `audio-engine.node` calls the strict Direct runtime of `audio-engine-core`, and `diretta-sys` is the only Diretta Host SDK FFI. The old Pure Rust Axum Headless, the regular `f32` Diretta output backend, and the old push FFI are all retired.
 
@@ -20,9 +20,13 @@ Source Direct must preserve the source sample rate, channels, effective PCM bits
 
 ## SDK and build
 
-The production Diretta build provides the SDK through `DIRETTA_SDK_ROOT`. The Core build script explicitly enables the Cargo `diretta` feature when that variable is present; without the SDK, `diretta-sys` does not enter the dependency graph. The SDK release gate is managed by the production build/release scripts and [Build and Packaging](../build-and-packaging.md#diretta).
+The production Diretta build provides the SDK through `DIRETTA_SDK_ROOT`. The Core build script explicitly enables the Cargo `diretta` feature when that variable is present; without the SDK, `diretta-sys` does not enter the dependency graph. The SDK release gate is managed by the production build/release scripts and [Build and Packaging](../build-and-packaging.md#diretta); `runtime.json` and `build.json` also record `direttaSdkProfile` (`blue-148-rev1` / `legacy-148-rev1`) and the key-header fingerprint `direttaSdkFingerprint`.
 
 Do not restore the `atom_diretta` crate-local cfg, do not guess an SDK under the user's home in `build.rs`, and do not restore a second C++ bridge.
+
+## Target protocol rev1 / rev2
+
+The Core reads the target protocol version from `TargetConnectInfo.version` during discovery. It enables control-plane message ID translation only for rev2 Targets (sync `+0x1000`, feedback `+0x2000`, control IDs unchanged, three EXT exceptions), rewrites only the MessageID in the 16-byte control header, and isolates media packets by destination port without translating the data plane. A rev2 connection uses `MSMODE_MS2` and MTU 1500 and disables raw/DDS; the rev1 path keeps its existing behavior. Unsupported formats still fail explicitly, with no silent downgrade or PCM fallback.
 
 ## Discovery succeeds but connection fails
 

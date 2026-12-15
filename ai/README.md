@@ -15,15 +15,16 @@
 
 ## 文件索引
 
-| 路径                                                                                            | 作用                    | 位置说明                                 |
-| ----------------------------------------------------------------------------------------------- | ----------------------- | ---------------------------------------- |
-| [`AGENTS.md`](../AGENTS.md)                                                                     | 长期约束与工程约定      | 必须在仓库根目录，工具会自动读取         |
-| [`CLAUDE.md`](../CLAUDE.md)                                                                     | Claude Code 入口        | 必须在仓库根目录                         |
-| [`.github/copilot-instructions.md`](../.github/copilot-instructions.md)                         | GitHub Copilot 入口     | 必须在 `.github/`                        |
-| [`.github/instructions/review.instructions.md`](../.github/instructions/review.instructions.md) | Copilot 审查指引        | 必须在 `.github/instructions/`           |
-| [`ai/skills/splayer-atom-build/SKILL.md`](./skills/splayer-atom-build/SKILL.md)                 | 多架构构建技能          | 构建 x86 五变体 + aarch64，并打包/跑闸门 |
-| [`ai/skills/splayer-atom-release/SKILL.md`](./skills/splayer-atom-release/SKILL.md)             | GitHub Release 发布技能 | 按 satld 结构发布构建包、手册与校验资产  |
-| [`ai/analysis/rust-migration-analysis.md`](./analysis/rust-migration-analysis.md)               | Rust 迁移可行性分析     | 非权威；结论以 AGENTS/roadmap 为准       |
+| 路径                                                                                                      | 作用                    | 位置说明                                 |
+| --------------------------------------------------------------------------------------------------------- | ----------------------- | ---------------------------------------- |
+| [`AGENTS.md`](../AGENTS.md)                                                                               | 长期约束与工程约定      | 必须在仓库根目录，工具会自动读取         |
+| [`CLAUDE.md`](../CLAUDE.md)                                                                               | Claude Code 入口        | 必须在仓库根目录                         |
+| [`.github/copilot-instructions.md`](../.github/copilot-instructions.md)                                   | GitHub Copilot 入口     | 必须在 `.github/`                        |
+| [`.github/instructions/review.instructions.md`](../.github/instructions/review.instructions.md)           | Copilot 审查指引        | 必须在 `.github/instructions/`           |
+| [`ai/skills/splayer-atom-build/SKILL.md`](./skills/splayer-atom-build/SKILL.md)                           | 多架构构建技能          | 构建 x86 五变体 + aarch64，并打包/跑闸门 |
+| [`ai/skills/splayer-atom-release/SKILL.md`](./skills/splayer-atom-release/SKILL.md)                       | GitHub Release 发布技能 | 按 satld 结构发布构建包、手册与校验资产  |
+| [`ai/analysis/rust-migration-analysis.md`](./analysis/rust-migration-analysis.md)                         | Rust 迁移可行性分析     | 非权威；结论以 AGENTS/roadmap 为准       |
+| [`ai/analysis/diretta-rev2-compatibility-analysis.md`](./analysis/diretta-rev2-compatibility-analysis.md) | Diretta rev2 兼容性分析 | 非权威；含 REA/satld 对比与可执行方案    |
 
 `.agents/skills` 是本地的技能发现入口，指向 `ai/skills`；`.agents/` 被 `.gitignore` 忽略，不会入库。
 

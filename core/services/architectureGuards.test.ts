@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
@@ -281,12 +281,8 @@ test("agent instructions stay concise, single-source, and free of stale contradi
   const agents = readRepo("AGENTS.md");
   const byteSize = Buffer.byteLength(agents, "utf8");
   assert.ok(byteSize <= 2500, `AGENTS.md grew to ${byteSize} bytes (budget <= 2500)`);
-  for (const obsolete of [
-    "CLAUDE.md",
-    ".github/copilot-instructions.md",
-    ".github/instructions/review.instructions.md",
-  ]) {
-    assert.equal(existsSync(path.join(repoRoot, obsolete)), false, `${obsolete} must stay deleted`);
+  for (const entry of ["CLAUDE.md", ".github/copilot-instructions.md"]) {
+    assert.match(readRepo(entry), /AGENTS\.md/, `${entry} must delegate to AGENTS.md`);
   }
   for (const doc of walkFiles("docs", [".md"], false)) {
     const content = readRepo(doc);
