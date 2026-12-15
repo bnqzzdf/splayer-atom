@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import Database from "better-sqlite3";
 import type {
+  AlbumClassicalDetail,
   AlbumSummary,
   ComposerDetail,
   ComposerSummary,
@@ -517,6 +518,37 @@ test("classical indexing merges multilingual composers, cross-album & box-set wo
     assert.equal(worksRouteRes.status, 200);
     const { data: works1960s } = (await worksRouteRes.json()) as { data: WorkSummary[] };
     assert.equal(works1960s.length, 2);
+
+    for (const specialName of [
+      "Beethoven 2020 – Chamber Music 2: Trios",
+      "贝多芬 — 室内乐 \"三首\"",
+      "Argerich \"Live\" A–Z",
+    ]) {
+      const classicalRes = await app.request(
+        `http://core.test/library/albums/${encodeURIComponent(karajanAlbumId)}/classical?name=${encodeURIComponent(specialName)}`,
+      );
+      assert.equal(classicalRes.status, 200);
+      const etag = classicalRes.headers.get("etag");
+      assert.ok(etag);
+      assert.match(etag, /^W\/"lv-\d+-[0-9a-f]{16}"$/);
+      const { data: classicalData } = (await classicalRes.json()) as {
+        data: AlbumClassicalDetail;
+      };
+      assert.equal(classicalData.albumId, karajanAlbumId);
+      assert.equal(classicalData.hasClassicalGrouping, true);
+
+      const notModifiedRes = await app.request(
+        `http://core.test/library/albums/${encodeURIComponent(karajanAlbumId)}/classical?name=${encodeURIComponent(specialName)}`,
+        { headers: { "if-none-match": etag } },
+      );
+      assert.equal(notModifiedRes.status, 304);
+    }
+
+    assert.equal(
+      (await app.request(`http://core.test/library/composers/${encodeURIComponent("作曲家–\"测试\"")}`))
+        .status,
+      404,
+    );
 
     // 7. FTS5 前缀命中与中文/词中子串命中合并（不丢失词中中文匹配）
     database.upsertTracks([

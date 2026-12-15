@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { Hono, type Context } from "hono";
 import {
   applyBoxSetOverride,
@@ -185,8 +186,13 @@ const hasFilterQuery = (params: LibraryFilterParams): boolean =>
 export const buildAtomCompatRoutes = (): Hono => {
   const api = new Hono();
 
+  const buildLibraryEtag = (cacheKey: string): string => {
+    const digest = createHash("sha1").update(cacheKey).digest("hex").slice(0, 16);
+    return `W/"lv-${getLibraryDataVersion()}-${digest}"`;
+  };
+
   const jsonWithLibraryEtag = <T>(c: Context, cacheKey: string, producer: () => T) => {
-    const etag = `W/"lv-${getLibraryDataVersion()}-${cacheKey}"`;
+    const etag = buildLibraryEtag(cacheKey);
     c.header("ETag", etag);
     c.header("Cache-Control", "private, no-cache");
     if (c.req.header("if-none-match") === etag) {
@@ -201,7 +207,7 @@ export const buildAtomCompatRoutes = (): Hono => {
     notFoundError: string,
     producer: () => T | null,
   ) => {
-    const etag = `W/"lv-${getLibraryDataVersion()}-${cacheKey}"`;
+    const etag = buildLibraryEtag(cacheKey);
     if (c.req.header("if-none-match") === etag) {
       c.header("ETag", etag);
       c.header("Cache-Control", "private, no-cache");
