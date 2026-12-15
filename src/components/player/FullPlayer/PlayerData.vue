@@ -6,7 +6,9 @@ import { useStatusStore } from "@/stores/status";
 import { useSettingsStore } from "@/stores/settings";
 import {
   canNavigateToResource,
+  navigateToComposer,
   navigateToResource,
+  navigateToWork,
   type ResourceNavigationTarget,
 } from "@/utils/navigate";
 import { getValidArtists } from "@shared/utils/track";
@@ -38,6 +40,28 @@ const isLocalTrack = computed(() => displayTrack.value?.source === "local");
 const composerName = computed(
   () => media.workContext?.composer || displayTrack.value?.composer || "",
 );
+const composerId = computed(() =>
+  isLocalTrack.value ? (media.workContext?.composerId?.trim() || "") : "",
+);
+const workId = computed(() =>
+  isLocalTrack.value
+    ? (media.workContext?.workId ?? displayTrack.value?.workId ?? "").trim()
+    : "",
+);
+const workRecordingCount = computed(() => media.workContext?.workRecordingCount);
+const canNavigateToWork = computed(
+  () => Boolean(workId.value) && workRecordingCount.value !== 0,
+);
+const openWork = (): void => {
+  if (canNavigateToWork.value && navigateToWork(workId.value)) {
+    status.isPlayerExpanded = false;
+  }
+};
+const openComposer = (): void => {
+  if (composerId.value && navigateToComposer(composerId.value)) {
+    status.isPlayerExpanded = false;
+  }
+};
 const workTitle = computed(
   () => media.workContext?.workTitle || displayTrack.value?.workTitle || "",
 );
@@ -222,10 +246,26 @@ const textAlignClass = computed(() => {
         class="line-clamp-2 break-words text-[1.65em] font-semibold leading-snug text-cover"
         :title="fullPrimaryTitle"
       >
-        <span v-if="composerName && !workHeading.includes(composerName)" class="font-medium text-cover/75">
+        <span
+          v-if="composerName && !workHeading.includes(composerName)"
+          class="font-medium text-cover/75"
+          :class="composerId ? 'cursor-pointer transition-colors hover:text-cover' : ''"
+          @click="composerId ? ($event.stopPropagation(), openComposer()) : undefined"
+        >
           {{ composerName }}<span class="mx-1.5 text-cover/40">·</span>
         </span>
-        <span>{{ workHeading }}</span>
+        <span
+          data-testid="full-player-work-heading"
+          :class="
+            canNavigateToWork
+              ? 'cursor-pointer underline-offset-4 transition-opacity hover:opacity-85 hover:underline'
+              : ''
+          "
+          :title="canNavigateToWork ? t('classical.player.openWorkTooltip') : undefined"
+          @click="canNavigateToWork ? ($event.stopPropagation(), openWork()) : undefined"
+        >
+          {{ workHeading }}
+        </span>
       </div>
     </div>
     <div v-else class="flex w-full min-w-0" :class="justifyContent">

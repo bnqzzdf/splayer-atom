@@ -3,9 +3,10 @@ import type { Artist } from "@shared/types/player";
 import { useStatusStore } from "@/stores/status";
 import { useMediaStore } from "@/stores/media";
 import { useSettingsStore } from "@/stores/settings";
-import { navigateToArtist } from "@/utils/navigate";
+import { navigateToArtist, navigateToWork } from "@/utils/navigate";
 import { getValidArtists } from "@shared/utils/track";
 import { getLyricLineText } from "@shared/utils/lyric";
+import IconLucideLayers from "~icons/lucide/layers";
 
 const props = withDefaults(
   defineProps<{
@@ -32,6 +33,21 @@ const artists = computed(() => getValidArtists(displayTrack.value?.artists));
 const composerName = computed(
   () => media.workContext?.composer || displayTrack.value?.composer || "",
 );
+const workId = computed(() =>
+  displayTrack.value?.source === "local"
+    ? (media.workContext?.workId ?? displayTrack.value?.workId ?? "").trim()
+    : "",
+);
+const workRecordingCount = computed(() => media.workContext?.workRecordingCount);
+const canNavigateToWork = computed(
+  () => !trackLoading.value && Boolean(workId.value) && workRecordingCount.value !== 0,
+);
+const hasMultipleRecordings = computed(
+  () => canNavigateToWork.value && (workRecordingCount.value ?? 0) > 1,
+);
+const openWork = (): void => {
+  if (canNavigateToWork.value) navigateToWork(workId.value);
+};
 const workTitle = computed(
   () => media.workContext?.workTitle || displayTrack.value?.workTitle || "",
 );
@@ -136,14 +152,38 @@ const isArtistLinkable = (artist: Artist): boolean => {
         <div class="flex items-center gap-1 min-w-0">
           <SMarquee
             fit
+            data-testid="player-bar-work-title"
             class="min-w-0"
-            :title="primaryTitle"
-            :class="
-              compact ? 'font-medium text-sm leading-tight' : 'font-bold text-base leading-snug'
+            :title="
+              canNavigateToWork
+                ? `${primaryTitle} — ${$t('classical.player.openWorkTooltip')}`
+                : primaryTitle
             "
+            :class="[
+              compact ? 'font-medium text-sm leading-tight' : 'font-bold text-base leading-snug',
+              canNavigateToWork ? 'cursor-pointer transition-colors hover:text-primary' : '',
+            ]"
+            @click="canNavigateToWork ? ($event.stopPropagation(), openWork()) : undefined"
           >
             {{ primaryTitle }}
           </SMarquee>
+          <button
+            v-if="hasMultipleRecordings"
+            type="button"
+            data-testid="player-bar-work-versions"
+            class="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary/10 px-1.5 py-0.5 text-[11px] font-medium leading-none tabular-nums text-primary transition-colors hover:bg-primary/18 cursor-pointer border-none"
+            :title="$t('classical.player.compareVersionsCount', { count: workRecordingCount })"
+            @click.stop="openWork"
+          >
+            <IconLucideLayers class="size-3 shrink-0" />
+            <span>
+              {{
+                compact
+                  ? workRecordingCount
+                  : $t("classical.player.versionsPill", { count: workRecordingCount })
+              }}
+            </span>
+          </button>
           <slot v-if="!trackLoading" name="title-trailing" />
         </div>
         <Transition name="slide-up" mode="out-in">

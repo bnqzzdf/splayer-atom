@@ -1959,7 +1959,12 @@
     "player": {
       "movementBadge": "乐章 {current}/{total}",
       "prevWork": "上一部作品",
-      "nextWork": "下一部作品"
+      "nextWork": "下一部作品",
+      "openWork": "查看作品",
+      "openWorkTooltip": "查看作品与演绎版本",
+      "versionsPill": "{count} 版本",
+      "compareVersionsCount": "对比 {count} 个版本",
+      "versionsAction": "{count} 个演绎版本"
     },
     "queue": {
       "dragWork": "拖动调整整部作品顺序",

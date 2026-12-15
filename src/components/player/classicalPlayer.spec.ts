@@ -12,7 +12,10 @@ import {
   buildQueueDisplayRows,
   computeBlockMoveTargetIndex,
 } from "@/composables/useQueuePanel";
+import { navigateToResource } from "@/utils/navigate";
 import SignalPathPopover from "./SignalPathPopover.vue";
+import TrackInfo from "./TrackInfo.vue";
+import PlayerData from "./FullPlayer/PlayerData.vue";
 import ClassicalContextPanel from "./FullPlayer/ClassicalContextPanel.vue";
 import PlayerControls from "./PlayerControls.vue";
 import QueuePopover from "@/components/list/QueuePopover.vue";
@@ -35,6 +38,10 @@ const playerMocks = vi.hoisted(() => ({
   stop: vi.fn().mockResolvedValue(undefined),
 }));
 
+const routerMocks = vi.hoisted(() => ({
+  push: vi.fn(),
+}));
+
 const autoCloseMocks = vi.hoisted(() => ({
   start: vi.fn(),
   cancel: vi.fn(),
@@ -43,6 +50,11 @@ const autoCloseMocks = vi.hoisted(() => ({
   ),
 }));
 
+vi.mock("@/router", () => ({ default: routerMocks }));
+vi.mock("vue-router", async () => {
+  const actual = await vi.importActual<typeof import("vue-router")>("vue-router");
+  return { ...actual, useRouter: () => routerMocks };
+});
 vi.mock("@/services/lyric/loader", () => ({ watchLyricPreference: vi.fn() }));
 vi.mock("@/stores/theme", () => ({ useThemeStore: () => ({ coverColor: null }) }));
 vi.mock("@/core/player", () => ({ ...playerMocks, __v_isRef: false }));
@@ -83,8 +95,10 @@ const classicalTrack: Track = {
 const sampleWorkContext: NowPlayingWorkContext = {
   workId: "work:beethoven-op125",
   workTitle: "Symphony No. 9 in D minor, Op. 125",
+  composerId: "composer:beethoven",
   composer: "Ludwig van Beethoven",
   catalogNumber: "Op. 125",
+  workRecordingCount: 3,
   movementIndex: 1,
   movementTotal: 4,
   conductors: ["Herbert von Karajan"],
@@ -559,6 +573,163 @@ describe("Phase 2 Work-grouped Queue, Work Navigation & Sleep Timer", () => {
     const startBtn = wrapper.findAll("button").find((btn) => btn.text().trim() === "启用");
     await startBtn!.trigger("click");
     expect(autoCloseMocks.start).toHaveBeenCalledWith(45, "work");
+    wrapper.unmount();
+  });
+});
+
+describe("Classical playback work navigation (Plan A)", () => {
+  afterEach(() => {
+    routerMocks.push.mockClear();
+  });
+
+  it("routes PlaybackOriginType='work' via navigateToResource to work-detail", () => {
+    const ok = navigateToResource({
+      type: "work",
+      source: "local",
+      id: "work:beethoven-op125",
+      name: "Ludwig van Beethoven · Symphony No. 9",
+    });
+    expect(ok).toBe(true);
+    expect(routerMocks.push).toHaveBeenCalledWith({
+      name: "work-detail",
+      params: { id: "work:beethoven-op125" },
+    });
+  });
+
+  it("navigates to work-detail from TrackInfo title and multi-version pill", async () => {
+    const pinia = createPinia();
+    const media = useMediaStore(pinia);
+    const status = useStatusStore(pinia);
+    media.track = classicalTrack;
+    media.workContext = sampleWorkContext;
+    status.trackLoading = false;
+
+    const wrapper = mount(TrackInfo, {
+      global: {
+        plugins: [pinia, createTestI18n()],
+        stubs: {
+          SImg: true,
+          SMarquee: {
+            template: "<div v-bind='$attrs' @click='$emit(\"click\", $event)'><slot /></div>",
+          },
+          IconLucideChevronUp: true,
+        },
+      },
+    });
+
+    const pill = wrapper.find('[data-testid="player-bar-work-versions"]');
+    expect(pill.exists()).toBe(true);
+    expect(pill.text()).toContain("3 版本");
+    await pill.trigger("click");
+    expect(routerMocks.push).toHaveBeenCalledWith({
+      name: "work-detail",
+      params: { id: "work:beethoven-op125" },
+    });
+
+    routerMocks.push.mockClear();
+    await wrapper.find('[data-testid="player-bar-work-title"]').trigger("click");
+    expect(routerMocks.push).toHaveBeenCalledWith({
+      name: "work-detail",
+      params: { id: "work:beethoven-op125" },
+    });
+
+    media.workContext = { ...sampleWorkContext, workRecordingCount: 1 };
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find('[data-testid="player-bar-work-versions"]').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it("collapses FullPlayer and navigates to work/composer from PlayerData", async () => {
+    const pinia = createPinia();
+    const media = useMediaStore(pinia);
+    const status = useStatusStore(pinia);
+    media.track = classicalTrack;
+    media.workContext = sampleWorkContext;
+    status.isPlayerExpanded = true;
+
+    const wrapper = mount(PlayerData, {
+      global: {
+        plugins: [pinia, createTestI18n()],
+        stubs: {
+          SignalPathPopover: true,
+          SPopselect: true,
+          SMarquee: { template: "<div><slot /></div>" },
+          SButton: { template: "<button @click='$emit(\"click\", $event)'><slot /></button>" },
+          IconLucideMusic2: true,
+          IconLucideMic: true,
+          IconLucideDisc3: true,
+          IconLucideBookOpen: true,
+          IconLucideLink2: true,
+        },
+      },
+    });
+
+    expect(wrapper.find('[data-testid="full-player-work-link"]').exists()).toBe(false);
+
+    await wrapper.find('[data-testid="full-player-work-heading"]').trigger("click");
+    expect(routerMocks.push).toHaveBeenCalledWith({
+      name: "work-detail",
+      params: { id: "work:beethoven-op125" },
+    });
+    expect(status.isPlayerExpanded).toBe(false);
+
+    routerMocks.push.mockClear();
+    status.isPlayerExpanded = true;
+    const composerSpan = wrapper.findAll("span").find((s) => s.text().includes("Ludwig van Beethoven"));
+    await composerSpan!.trigger("click");
+    expect(routerMocks.push).toHaveBeenCalledWith({
+      name: "composer-detail",
+      params: { id: "composer:beethoven" },
+    });
+    expect(status.isPlayerExpanded).toBe(false);
+    wrapper.unmount();
+  });
+
+  it("collapses FullPlayer and opens work/composer from ClassicalContextPanel", async () => {
+    const pinia = createPinia();
+    const status = useStatusStore(pinia);
+    status.playIndex = 0;
+    status.isPlayerExpanded = true;
+
+    const wrapper = mount(ClassicalContextPanel, {
+      props: {
+        track: classicalTrack,
+        workContext: sampleWorkContext,
+      },
+      global: {
+        plugins: [pinia, createTestI18n()],
+        stubs: {
+          MaterialViewerDialog: true,
+          SButton: { template: "<button @click='$emit(\"click\", $event)'><slot /></button>" },
+          SLoading: true,
+        },
+      },
+    });
+
+    const workBtn = wrapper.find('[data-testid="context-panel-work-link"]');
+    expect(workBtn.exists()).toBe(true);
+    expect(workBtn.text()).toContain("3 个演绎版本");
+    await workBtn.trigger("click");
+    expect(routerMocks.push).toHaveBeenCalledWith({
+      name: "work-detail",
+      params: { id: "work:beethoven-op125" },
+    });
+    expect(status.isPlayerExpanded).toBe(false);
+
+    routerMocks.push.mockClear();
+    status.isPlayerExpanded = true;
+    const creditsTab = wrapper.findAll("button").find((btn) => btn.text().includes("演职员与录音"));
+    await creditsTab!.trigger("click");
+    const creditWorkBtn = wrapper
+      .findAll("dl dd button")
+      .find((btn) => btn.text().includes("Symphony No. 9 in D minor, Op. 125"));
+    expect(creditWorkBtn).toBeDefined();
+    await creditWorkBtn!.trigger("click");
+    expect(routerMocks.push).toHaveBeenCalledWith({
+      name: "work-detail",
+      params: { id: "work:beethoven-op125" },
+    });
+    expect(status.isPlayerExpanded).toBe(false);
     wrapper.unmount();
   });
 });

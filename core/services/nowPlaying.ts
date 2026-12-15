@@ -14,7 +14,13 @@ import type {
   NowPlayingWorkContext,
   NowPlayingWorkMovement,
 } from "@shared/types/nowPlaying";
-import { getAlbumMaterials, getTrackClassicalMeta, isDbOpen } from "@main/database";
+import {
+  getAlbumMaterials,
+  getTrackClassicalMeta,
+  getWorkNavigationInfo,
+  isDbOpen,
+  type WorkNavigationInfo,
+} from "@main/database";
 import { store } from "@main/store";
 import { publishCoreControlEvent } from "@main/services/coreControlEvents";
 import { extractCatalogToken } from "@main/utils/classicalGrouping";
@@ -154,6 +160,7 @@ export interface BuildNowPlayingWorkContextInput {
   index: number;
   classicalMeta?: TrackClassicalMeta | null;
   albumMaterials?: AlbumMaterialItem[];
+  workInfo?: WorkNavigationInfo | null;
 }
 
 export const buildNowPlayingWorkContext = (
@@ -211,8 +218,10 @@ export const buildNowPlayingWorkContext = (
     movementTotal = Math.max(movementIndex, track.movementTotal ?? meta?.movementTotal ?? 1);
   }
 
+  const workInfo = input.workInfo;
   const workId = activeItem?.workId ?? track.workId ?? meta?.workId;
-  const workTitle = activeItem?.groupTitle ?? track.workTitle ?? meta?.workTitle ?? meta?.grouping;
+  const workTitle =
+    activeItem?.groupTitle ?? track.workTitle ?? meta?.workTitle ?? meta?.grouping ?? workInfo?.title;
   const composers = uniqueNames([...(meta?.composers ?? []), ...splitCreditNames(track.composer)]);
   const composer =
     track.composer?.trim() || (composers.length > 0 ? composers.join(" / ") : undefined);
@@ -234,19 +243,25 @@ export const buildNowPlayingWorkContext = (
     (name) => !excludedSoloists.has(name.toLocaleLowerCase()),
   );
 
-  const catalogNumber = extractCatalogToken(workTitle) ?? extractCatalogToken(track.title);
+  const catalogNumber =
+    extractCatalogToken(workTitle) ?? extractCatalogToken(track.title) ?? workInfo?.catalogNumber;
   const albumCatalogNumber = meta?.catalogNumber ?? track.catalogNumber;
   const recordingDate = meta?.recordingDate ?? track.recordingDate;
   const label = meta?.label ?? track.label;
   const discSubtitle = meta?.discSubtitle ?? track.discSubtitle;
   const materials =
     meta && meta.materials.length > 0 ? meta.materials : (input.albumMaterials ?? []);
+  const composerId = workInfo?.composerId;
+  const workRecordingCount =
+    workInfo !== undefined ? (workInfo ? workInfo.recordingCount : 0) : undefined;
 
   return {
     ...(workId ? { workId } : {}),
     ...(workTitle ? { workTitle } : {}),
+    ...(composerId ? { composerId } : {}),
     ...(composer ? { composer } : {}),
     ...(catalogNumber ? { catalogNumber } : {}),
+    ...(workRecordingCount !== undefined ? { workRecordingCount } : {}),
     movementIndex,
     movementTotal,
     conductors,
@@ -268,14 +283,27 @@ export const getWorkContext = (
   if (!track) return null;
   let classicalMeta: TrackClassicalMeta | null = null;
   let albumMaterials: AlbumMaterialItem[] = [];
+  let workInfo: WorkNavigationInfo | null | undefined;
   if (track.source === "local" && isDbOpen()) {
     try {
       classicalMeta = getTrackClassicalMeta(track.id);
       if ((!classicalMeta || classicalMeta.materials.length === 0) && track.album?.id) {
         albumMaterials = getAlbumMaterials(track.album.id);
       }
+      const activeIndex =
+        session.index >= 0 &&
+        session.index < session.queue.length &&
+        session.queue[session.index]?.track.id === track.id
+          ? session.index
+          : session.queue.findIndex((item) => item.track.id === track.id);
+      const activeItem = activeIndex >= 0 ? session.queue[activeIndex] : undefined;
+      const candidateWorkId = (activeItem?.workId ?? track.workId ?? classicalMeta?.workId)?.trim();
+      if (candidateWorkId) {
+        workInfo = getWorkNavigationInfo(candidateWorkId);
+      }
     } catch {
       classicalMeta = null;
+      workInfo = undefined;
     }
   }
   return buildNowPlayingWorkContext({
@@ -284,6 +312,7 @@ export const getWorkContext = (
     index: session.index,
     classicalMeta,
     albumMaterials,
+    workInfo,
   });
 };
 

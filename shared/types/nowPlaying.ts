@@ -14,8 +14,10 @@ export interface NowPlayingWorkMovement {
 export interface NowPlayingWorkContext {
   workId?: string;
   workTitle?: string;
+  composerId?: string;
   composer?: string;
   catalogNumber?: string;
+  workRecordingCount?: number;
   movementIndex: number;
   movementTotal: number;
   conductors: string[];

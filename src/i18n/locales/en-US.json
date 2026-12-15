@@ -1959,7 +1959,12 @@
     "player": {
       "movementBadge": "Mvt {current}/{total}",
       "prevWork": "Previous work",
-      "nextWork": "Next work"
+      "nextWork": "Next work",
+      "openWork": "View work",
+      "openWorkTooltip": "View work & recordings",
+      "versionsPill": "{count} rec.",
+      "compareVersionsCount": "Compare {count} recordings",
+      "versionsAction": "{count} recordings"
     },
     "queue": {
       "dragWork": "Drag to reorder work",

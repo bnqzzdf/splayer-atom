@@ -478,6 +478,13 @@ test("classical indexing merges multilingual composers, cross-album & box-set wo
     assert.equal(workDetail.recordings.length, 2);
     assert.equal((await app.request("http://core.test/library/works/missing")).status, 404);
 
+    const navInfo = database.getWorkNavigationInfo(works[2]!.id);
+    assert.ok(navInfo);
+    assert.equal(navInfo.workId, works[2]!.id);
+    assert.equal(navInfo.composerId, beethoven.id);
+    assert.equal(navInfo.recordingCount, 2);
+    assert.equal(database.getWorkNavigationInfo("missing"), null);
+
     const perfRes = await app.request("http://core.test/library/performers?role=soloist");
     assert.equal(perfRes.status, 200);
     const { data: perfList } = (await perfRes.json()) as { data: PerformerSummary[] };

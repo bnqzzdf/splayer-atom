@@ -416,6 +416,34 @@ describe("Now Playing work context & HTTP routes", () => {
       ],
     );
     assert.deepEqual(ctx.materials, materials);
+
+    const noTitleTrack = { ...sym5[1], workTitle: undefined };
+    const enrichedCtx = nowPlaying.buildNowPlayingWorkContext({
+      track: noTitleTrack,
+      queue: queueItems,
+      index: 1,
+      classicalMeta: { ...classicalMeta, workTitle: undefined },
+      workInfo: {
+        workId: "beethoven::op67",
+        title: "Symphony No. 5 in C minor, Op. 67",
+        composerId: "ppl:beethoven",
+        catalogNumber: "Op. 67",
+        recordingCount: 4,
+      },
+    });
+    assert.ok(enrichedCtx);
+    assert.equal(enrichedCtx.composerId, "ppl:beethoven");
+    assert.equal(enrichedCtx.workRecordingCount, 4);
+    assert.equal(enrichedCtx.workTitle, "Symphony No. 5 in C minor, Op. 67");
+
+    const missingWorkCtx = nowPlaying.buildNowPlayingWorkContext({
+      track: sym5[1],
+      queue: queueItems,
+      index: 1,
+      classicalMeta,
+      workInfo: null,
+    });
+    assert.equal(missingWorkCtx?.workRecordingCount, 0);
   });
 
   it("exposes POST /session/play-work and GET /now-playing/work-context via headless routes", async () => {

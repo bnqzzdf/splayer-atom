@@ -48,6 +48,13 @@ export const navigateToResource = (target: ResourceNavigationTarget): boolean =>
   const source = target.source ?? "local";
   const name = target.name?.trim();
   const query = name && name !== id ? { name } : undefined;
+  if (target.type === "work") {
+    router.push({
+      name: "work-detail",
+      params: { id },
+    });
+    return true;
+  }
   if (target.type === "artist") {
     router.push({
       name: "artist",
@@ -61,6 +68,20 @@ export const navigateToResource = (target: ResourceNavigationTarget): boolean =>
       query,
     });
   }
+  return true;
+};
+
+export const navigateToWork = (workId: string | undefined): boolean =>
+  navigateToResource({
+    type: "work",
+    source: "local",
+    id: workId,
+  });
+
+export const navigateToComposer = (composerId: string | undefined): boolean => {
+  const id = composerId?.trim();
+  if (!id) return false;
+  router.push({ name: "composer-detail", params: { id } });
   return true;
 };
 

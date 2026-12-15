@@ -2111,6 +2111,50 @@ export const getWorkDetail = (id: string): WorkDetail | null => {
   return { work, recordings };
 };
 
+export interface WorkNavigationInfo {
+  workId: string;
+  title: string;
+  composerId?: string;
+  catalogNumber?: string;
+  recordingCount: number;
+}
+
+export const getWorkNavigationInfo = (workId: string): WorkNavigationInfo | null => {
+  const normalizedId = workId.trim();
+  if (!normalizedId) return null;
+  ensureClassicalIndexes();
+  const row = getDb()
+    .prepare(
+      `SELECT w.id, w.title, w.composer_id, w.catalog_type, w.catalog_number,
+              (SELECT COUNT(*) FROM work_recordings wr WHERE wr.work_id = w.id) AS recording_count
+       FROM works w
+       WHERE w.id = ?
+       LIMIT 1`,
+    )
+    .get(normalizedId) as
+    | {
+        id: string;
+        title: string;
+        composer_id: string | null;
+        catalog_type: string | null;
+        catalog_number: string | null;
+        recording_count: number;
+      }
+    | undefined;
+  if (!row) return null;
+  const catalogNumber =
+    row.catalog_type && row.catalog_number
+      ? `${row.catalog_type} ${row.catalog_number}`
+      : (row.catalog_number ?? undefined);
+  return {
+    workId: row.id,
+    title: row.title,
+    ...(row.composer_id ? { composerId: row.composer_id } : {}),
+    ...(catalogNumber ? { catalogNumber } : {}),
+    recordingCount: row.recording_count,
+  };
+};
+
 export const getComposerDetail = (id: string): ComposerDetail | null => {
   const cached = getCachedProjection<ComposerDetail>(`composerDetail:${id}`);
   if (cached) return cached;

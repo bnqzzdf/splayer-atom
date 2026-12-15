@@ -12,6 +12,7 @@ import { partitionQueueBlocks } from "@/composables/useQueuePanel";
 import { useCopyText } from "@/composables/useCopyText";
 import { formatFileSize } from "@/utils/format";
 import { formatTime } from "@/utils/time";
+import { navigateToComposer, navigateToWork } from "@/utils/navigate";
 import { getQualityLabel } from "@/utils/quality";
 import IconLucideListOrdered from "~icons/lucide/list-ordered";
 import IconLucideInfo from "~icons/lucide/info";
@@ -22,6 +23,8 @@ import IconLucideChevronDown from "~icons/lucide/chevron-down";
 import IconLucideCopy from "~icons/lucide/copy";
 import IconLucidePlay from "~icons/lucide/play";
 import IconLucideVolume2 from "~icons/lucide/volume-2";
+import IconLucideLayers from "~icons/lucide/layers";
+import IconLucideArrowUpRight from "~icons/lucide/arrow-up-right";
 
 type ContextTab = "movements" | "credits" | "materials";
 
@@ -62,6 +65,28 @@ const secondaryMaterials = computed(() =>
 const workComposer = computed(
   () => props.workContext?.composer || props.track?.composer || "",
 );
+const composerId = computed(() =>
+  props.track?.source === "local" ? (props.workContext?.composerId?.trim() || "") : "",
+);
+const workId = computed(() =>
+  props.track?.source === "local"
+    ? (props.workContext?.workId ?? props.track?.workId ?? "").trim()
+    : "",
+);
+const workRecordingCount = computed(() => props.workContext?.workRecordingCount);
+const canNavigateToWork = computed(
+  () => Boolean(workId.value) && workRecordingCount.value !== 0,
+);
+const openWork = (): void => {
+  if (canNavigateToWork.value && navigateToWork(workId.value)) {
+    status.isPlayerExpanded = false;
+  }
+};
+const openComposer = (): void => {
+  if (composerId.value && navigateToComposer(composerId.value)) {
+    status.isPlayerExpanded = false;
+  }
+};
 const workTitle = computed(
   () => props.workContext?.workTitle || props.track?.workTitle || props.track?.title || "",
 );
@@ -87,7 +112,9 @@ const uniqueList = (values: Array<string | undefined>): string[] => {
   return result;
 };
 
-const creditRows = computed<Array<{ key: string; label: string; value: string }>>(() => {
+const creditRows = computed<
+  Array<{ key: string; label: string; value: string; onClick?: () => void }>
+>(() => {
   const ctx = props.workContext;
   const track = props.track;
   const conductors = uniqueList([...(ctx?.conductors ?? []), track?.conductor]);
@@ -117,12 +144,18 @@ const creditRows = computed<Array<{ key: string; label: string; value: string }>
     formatParts.push(`${(quality.sampleRate / 1_000_000).toFixed(2)} MHz`);
   }
 
-  const rows: Array<{ key: string; label: string; value: string }> = [
-    { key: "composer", label: t("classical.context.composer"), value: workComposer.value },
+  const rows: Array<{ key: string; label: string; value: string; onClick?: () => void }> = [
+    {
+      key: "composer",
+      label: t("classical.context.composer"),
+      value: workComposer.value,
+      onClick: composerId.value ? openComposer : undefined,
+    },
     {
       key: "work",
       label: t("classical.context.work"),
       value: ctx?.workTitle || track?.workTitle || "",
+      onClick: canNavigateToWork.value ? openWork : undefined,
     },
     { key: "catalogNumber", label: t("classical.context.catalogNo"), value: catalogNumber.value },
     { key: "conductor", label: t("classical.context.conductor"), value: conductors.join(" / ") },
@@ -261,14 +294,49 @@ watch(
           v-if="workComposer || workTitle"
           class="rounded-xl border border-solid border-cover/12 bg-cover/6 px-4 py-3"
         >
-          <div v-if="workComposer" class="text-xs font-medium text-cover/60">
-            {{ workComposer }}
-          </div>
-          <div class="mt-0.5 text-base font-semibold leading-snug text-cover break-words">
-            {{ workTitle }}
-            <span v-if="catalogNumber && !workTitle.includes(catalogNumber)" class="text-cover/60 font-normal">
-              · {{ catalogNumber }}
-            </span>
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0 flex-1">
+              <div
+                v-if="workComposer"
+                class="text-xs font-medium text-cover/60"
+                :class="composerId ? 'cursor-pointer transition-colors hover:text-cover/90' : ''"
+                @click="composerId ? openComposer() : undefined"
+              >
+                {{ workComposer }}
+              </div>
+              <div
+                class="mt-0.5 text-base font-semibold leading-snug text-cover break-words"
+                :class="canNavigateToWork ? 'cursor-pointer underline-offset-2 hover:underline' : ''"
+                :title="canNavigateToWork ? t('classical.player.openWorkTooltip') : undefined"
+                @click="canNavigateToWork ? openWork() : undefined"
+              >
+                {{ workTitle }}
+                <span v-if="catalogNumber && !workTitle.includes(catalogNumber)" class="text-cover/60 font-normal">
+                  · {{ catalogNumber }}
+                </span>
+              </div>
+            </div>
+            <SButton
+              v-if="canNavigateToWork"
+              type="cover"
+              variant="ghost"
+              size="tiny"
+              round
+              class="shrink-0"
+              data-testid="context-panel-work-link"
+              :title="t('classical.player.openWorkTooltip')"
+              @click="openWork"
+            >
+              <template #icon><IconLucideLayers class="size-3.5" /></template>
+              <span>
+                {{
+                  (workRecordingCount ?? 0) > 1
+                    ? t("classical.player.versionsAction", { count: workRecordingCount })
+                    : t("classical.player.openWork")
+                }}
+              </span>
+              <IconLucideArrowUpRight class="size-3 opacity-75" />
+            </SButton>
           </div>
           <div class="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-xs text-cover/55 tabular-nums">
             <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5">
@@ -367,7 +435,18 @@ watch(
         >
           <template v-for="row in creditRows" :key="row.key">
             <dt class="text-xs leading-5 text-cover/50">{{ row.label }}</dt>
-            <dd class="m-0 break-words leading-5 text-cover/90">{{ row.value }}</dd>
+            <dd class="m-0 break-words leading-5 text-cover/90">
+              <button
+                v-if="row.onClick"
+                type="button"
+                class="inline-flex max-w-full items-center gap-1 border-none bg-transparent p-0 text-left text-inherit underline-offset-2 hover:underline cursor-pointer"
+                @click="row.onClick"
+              >
+                <span class="min-w-0 break-words">{{ row.value }}</span>
+                <IconLucideArrowUpRight class="size-3 shrink-0 opacity-65" />
+              </button>
+              <template v-else>{{ row.value }}</template>
+            </dd>
           </template>
         </dl>
 

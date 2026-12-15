@@ -505,6 +505,8 @@ export {
   getPerformerDetail,
   getWorks,
   getWorkDetail,
+  getWorkNavigationInfo,
+  type WorkNavigationInfo,
   getLibraryFacets,
   getFilteredAlbums,
   getFilteredTracks,
