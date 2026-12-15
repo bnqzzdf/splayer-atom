@@ -12,6 +12,8 @@ description: 重新构建 SPlayer Atom Core 的 x86_64-multi 与 aarch64-multi �
 
 x86 包固定包含 `v1/v2/v3/v4/zen4`；`v1` 是 ALSA-only，其余带 Diretta SDK 148。arm 包只含 `arm64`。
 
+后续发布见 `ai/skills/splayer-atom-release/SKILL.md`；部署与真机验收见 `ai/skills/splayer-atom-deploy-verify/SKILL.md`；本地门禁见 `ai/skills/splayer-atom-verify/SKILL.md`。
+
 ## 0. 准备
 
 仓库默认：`/home/kele/splayer-atom-core`。
@@ -60,27 +62,31 @@ scpx86() {
 
 用法：`sshx86 '<command>'`、`ssharm '<command>'`；二进制 stdin 也适用（如 `ssharm 'tar xzf -' < file`）。
 
-先确认源码身份。正式构建必须用**已在远端发布的提交**；`build-core-system.ts` 会拒绝未发布提交。`--allow-unpublished` 只用于本地测试包。
+先确认源码身份。正式构建必须用**已在网络远端发布的提交**；`build-core-system.ts` 会拒绝未发布提交。`--allow-unpublished` 只用于本地测试包。
+
+本仓库 remote：`origin` 是上游 `bnqzzdf/splayer-atom`，`atomdev` 是发布 fork `harmonyosnews/splayer-atom-dev`（`harmonyosnews` 对上游通常只有只读权限，见 `splayer-atom-repo-sync`）。本地 `package.json` 的 `version` 固定为 `0.0.0`，版本必须用 `pnpm release:version` 读取。
 
 ```bash
 cd /home/kele/splayer-atom-core
-git fetch origin
+git fetch atomdev dev --tags
+git fetch origin dev --tags
+pnpm release:version
 git rev-parse HEAD
-node -p "require('./package.json').version"
 git status --porcelain   # 应为空；未跟踪文件不要混进构建
 ```
 
-在 x86 构建机上准备一个干净 worktree（示例用 `splayer-atom-release-1.3.2` 作为已有克隆）：
+在 x86 构建机上准备一个干净 worktree（示例用 `splayer-atom-release-1.3.2` 作为已有克隆）。源码身份校验要求提交可从 clone 的 `refs/remotes/<network-remote>/...` 找到，因此把发布 fork 的 `dev` 拉成 remote-tracking ref：
 
 ```bash
 SRC=/root/splayer-atom-release-1.3.2
 WT=/root/splayer-atom-build-$(date +%Y%m%d)
-git -C "$SRC" fetch origin dev
+git -C "$SRC" fetch https://github.com/harmonyosnews/splayer-atom-dev.git \
+  dev:refs/remotes/atomdev/dev
 git -C "$SRC" worktree remove --force "$WT" 2>/dev/null || true
 git -C "$SRC" worktree add --detach "$WT" <commit>
 ```
 
-x86 构建机的镜像与卷已存在时直接复用：`splayer-atom-debian11-builder:latest`，卷 `splayer-atom-debian11-{node-modules,pnpm-store,cargo-registry,cargo-git,target}`。SDK 148 在 `/root/DirettaHostSDK_148`。
+x86 构建机的镜像与卷已存在时直接复用：`splayer-atom-debian11-builder:latest`，卷 `splayer-atom-debian11-{node-modules,pnpm-store,cargo-registry,cargo-git,target}`。`build-debian11-bundled.sh` 会检测已有镜像并直接复用，不会重复执行 `docker build`。SDK 148 在 `/root/DirettaHostSDK_148`；构建前确认其布局为 rev1 兼容布局（见 `ai/skills/splayer-atom-diretta/SKILL.md`）。
 
 ## 1. x86 基础包
 
@@ -172,10 +178,10 @@ wget -qO- https://sh.rustup.rs | sh -s -- -y --profile minimal
 . /root/.cargo/env
 ```
 
-同步源码（GitHub 可直连）：
+同步源码（从发布 fork 或上游拉取；fork 发布提交只存在于 atomdev 时用 atomdev 地址）：
 
 ```bash
-git clone --branch dev --single-branch https://github.com/bnqzzdf/splayer-atom.git \
+git clone --branch dev --single-branch https://github.com/harmonyosnews/splayer-atom-dev.git \
   /root/splayer-atom-build-$(date +%Y%m%d)
 git -C /root/splayer-atom-build-$(date +%Y%m%d) checkout -q <commit>
 ```
@@ -270,7 +276,9 @@ sh scripts/atom/check-multiarch-package.sh out/*-linux-aarch64-multi.tar.gz
 - 共享 target 卷时不要并发跑两个 Docker 构建。
 - `better-sqlite3` 单线程编译较慢，不要误判为卡死。
 - 源码身份校验要求提交已在网络远端；本地未推送提交会失败。只做本地测试时用 `--allow-unpublished`。
-- SDK 148 是硬要求；构建脚本会拒绝其他 release。
+- SDK 148 是硬要求；构建脚本会拒绝其他 release；Blue 20261208 等 rev2 精确版本门布局也会被 provenance 校验拒绝。
 - v1 不能带 Diretta；不要给 v1 设置 `DIRETTA_SDK_ROOT`。
 - arm 包不要用 x86 的 `better-sqlite3/prebuilds/linux-x64.node`；必须换成 `linux-arm64.node`。
-- 生成的 `runtime.json` 是发布溯源依据；不要手改版本或 commit。
+- 生成的 `runtime.json` 是发布溯源依据；不要手改版本或 commit；`runtime.json.direttaSdkProfile`/`direttaSdkFingerprint` 与 `build.json` 必须一致。
+- 不要混用 `origin`/`atomdev`：本地构建/发布到 fork 时 fetch `atomdev`，推到上游前按 `splayer-atom-repo-sync` 核验权限。
+- 多架构包解包后根目录没有 `native/`，必须先经 `install.sh` 安装再运行；部署与真机验证流程见 `splayer-atom-deploy-verify`。

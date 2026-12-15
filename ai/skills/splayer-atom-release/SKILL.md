@@ -9,18 +9,20 @@ description: 把 SPlayer Atom Core 构建包与 PDF 使用手册发布到 GitHub
 默认分支：`dev`。
 Token：`/home/kele/.dsh-secrets/gh-token`（**不要打印、不要写进命令参数、不要用 `ps` 查看带 token 的进程**）。
 
+相关技能：构建见 `splayer-atom-build`，本地门禁见 `splayer-atom-verify`，部署与硬件验收见 `splayer-atom-deploy-verify`，fork/上游同步与 PR 见 `splayer-atom-repo-sync`。
+
 ## 0. 输入与前置检查
 
 需要：
 
-- 版本：`package.json` / `runtime.json` 的 `atomVersion`
-- 构建提交：`runtime.json` 的 `atomCommit`（例如 `ab1d2488`）
+- 版本：`pnpm release:version` / `runtime.json` 的 `atomVersion`（不要把 `package.json` 的 `0.0.0` 当版本）
+- 构建提交：`runtime.json` 的 `atomCommit`；确认 `sourceDirty=false` 以及 Diretta 变体的 `direttaSdkProfile` / `direttaSdkFingerprint` 与 `build.json` 一致
 - 两个包：`out/splayer-atom-core-*-linux-x86_64-multi.tar.gz` 与 `*-linux-aarch64-multi.tar.gz`
 - 两个 `.sha256`
-- 手册 PDF：`docs/manual/SPlayer-Atom-使用手册-v<version>.pdf`
-- Release 标签：`v<version>`（例如 `v2026.12.4`）
+- 手册 PDF：`docs/manual/SPlayer-Atom-使用手册-v<version>.pdf` 及对应 `REPORT-<version>.md`
+- Release 标签：`v<version>`（指向冻结构建提交，不是之后的文档/台账提交）
 
-先跑闸门：
+发布前先跑 `splayer-atom-verify` 的本地门禁，并完成 `splayer-atom-deploy-verify` 的真机验证；随后核对包闸门：
 
 ```bash
 cd /home/kele/splayer-atom-core
@@ -48,6 +50,7 @@ git ls-remote --tags git@github.com:harmonyosnews/splayer-atom-dev.git 'refs/tag
    - `document_info()` 的版本、构建身份、修订记录
    - 新增能力、发布链接、构建身份
    - PDF 元数据 `title` / `subject`
+   - 同步更新 `docs/manual/README.md` 与 `docs/manual/REPORT-<version>.md`，移除旧版 PDF/REPORT（保留历史版本只在修订记录中）
 2. 构建：
 
 ```bash
@@ -57,10 +60,10 @@ python3 build_manual.py
 ```
 
 3. 检查：
-   - 页数（当前基线 33 页）
+   - 页数（当前基线 33 页，以实际 PDF 为准）
    - `pypdf` 文本扫描：当前版本/commit 存在；旧版本只允许出现在修订记录
-   - 封面、目录、新增章节与末页视觉检查
-   - `fonts/`、`.build-preview.pdf`、`__pycache__/` 不提交
+   - 封面、目录、新增章节与末页视觉检查；确认封面包大小按实际字节数换算
+   - `fonts/`、`.build-preview.pdf`、`__pycache__/` 不提交；手册源码/PDF/报告在冻结构建提交之后单独提交并推送
 
 Release 资产名用 ASCII：
 
@@ -170,7 +173,7 @@ git log --reverse --format='%H|%s' v<prev>..<build-commit>
 * <subject>（[<sha 前 9 位>](https://github.com/harmonyosnews/splayer-atom-dev/commit/<full-sha>)）
 ```
 
-如果 `v<prev>` 不存在，先用 `git tag --sort=-creatordate | head` 确定上一发布标签。当前基线：`v1.3.2` → `v2026.12.4`。
+`v<prev>` 用 `git tag --sort=-creatordate | head` / `git ls-remote --tags atomdev` 结合上一 GitHub Release 确定，不要沿用历史基线或猜测版本号；`v<prev>` 不存在时先用 `git tag` 核对。
 
 ## 3. 创建或更新 Release
 
@@ -272,36 +275,27 @@ GET /repos/<repo>/releases/<id>/assets
 
 核对 6 个资产的 `name`、`size`、`state=uploaded`。公开下载 HEAD 应为 200。
 
-## 5. 仓库同步
+## 5. Tag、仓库同步与执行记录
 
-如果构建包曾以 `releases/<version>/` 提交进仓库：
-
-```bash
-git rm -r -f releases/<version>
-git commit -m "chore(release): 移除 releases/<version>，改由 GitHub Release 分发"
-git push git@github.com:harmonyosnews/splayer-atom-dev.git dev
-```
-
-- 手册源码/PDF 保留在 `docs/manual/`。
-- 未来构建包不要再提交进 git；只上传 Release。
-- `git rm` 只移除当前树，历史提交里的大文件仍在；要彻底清理需重写历史并 force-push，执行前必须得到用户明确确认。
-- 不要把 `docs/manual/fonts/`、`.build-preview.pdf`、`__pycache__/` 提交。
-
-验证：
+- 本地 tag 应打在冻结构建提交上并推送 `atomdev`：
 
 ```bash
-git ls-remote git@github.com:harmonyosnews/splayer-atom-dev.git refs/heads/dev
-git ls-tree -r --name-only refs/remotes/atomdev/dev -- releases
+git tag v<version> <build-commit>
+git push atomdev refs/tags/v<version>
+git ls-remote atomdev refs/tags/v<version>
 ```
 
-`releases` 应为空；`docs/manual` 仍有手册。
+- 手册/报告/`docs/audit/<date>-<version>-release-record.md` 可在 tag 之后作为独立文档提交推送 `dev`；不要为了包含文档提交而移动 tag 或重写构建提交。
+- 上游 `bnqzzdf/splayer-atom` 与 fork 的权限、compare、PR 流程统一按 `splayer-atom-repo-sync` 执行：上游只有读权限时通过 PR 提交，不能把 PR 当作已合并；有写权限时才 fast-forward 推送上游。
+- 不要把构建包提交进 git（100 MB 硬限制）；`releases/` 保持为空，手册源码/PDF 保留在 `docs/manual/`，`fonts/`、`.build-preview.pdf`、`__pycache__/` 不提交。若历史树曾含 `releases/<version>/`，移除需按 `splayer-atom-repo-sync` 与用户确认，不擅自 force-push。
+- 发布完成后在 `docs/audit/` 台账记录：构建提交/tag、双包与手册大小/SHA256、部署目标与变体、真机矩阵、Release id、6 资产回读与公开下载结果；不要写入 token、密码、内部凭据或未脱敏日志。
 
 ## 6. 常见坑
 
 - **Token 安全**：token 只从文件读取，放在 Python `urllib` 或 curl 配置文件里；不要出现在 `ps` 可见的命令行参数中。如果已经暴露，立即在 GitHub 撤销并重新生成。
-- **Tag 与构建提交不一致**：tag 可能指向发布提交，二进制由 `dev` 的后续提交构建；正文必须写清两者，不能假装一致。
+- **Tag 与构建提交不一致**：tag 应指向构建提交；若历史原因已指向更早提交，正文必须写清两者，不能假装一致，也不要移动已发布 tag。
 - **GitHub 大文件限制**：50 MB 只是推荐上限，100 MB 是硬限制；构建包走 Release，不要走 git。
-- **手册页数/字节数**：发布读数里的数字必须从实际 PDF 取，不要沿用旧版本。
-- **Full Changelog**：用 `v<prev>...<build-commit>`；如果 build commit 在 tag 之后，对比链接才能覆盖全部二进制提交。
+- **手册页数/字节数**：发布读数里的数字必须从实际 PDF 取，不要沿用旧版本；PDF 资产名必须 ASCII。
+- **Full Changelog**：用 `v<prev>...<build-commit>` 与上一已发布 Release 比较；如果 build commit 在 tag 之后，对比链接才能覆盖全部二进制提交。
 - **资产顺序**：GitHub 按上传顺序展示；如需固定顺序，先删后按 `📦 安装包` 顺序重传。
-- **发布后回读**：至少验证 Release 页面、手册下载、一个构建包下载、compare 链接和远端 dev SHA。
+- **发布后回读**：至少验证 Release 页面、手册下载、一个构建包下载、compare 链接、6 资产 `state=uploaded` 与远端 dev/tag SHA；文档提交在 tag 之后时区分构建提交与 `dev` HEAD。
