@@ -164,7 +164,7 @@ pub fn extract_tags(dict: &HashMap<String, String>) -> Tags {
 
     Tags {
         title,
-        artist: artist.clone(),
+        artist,
         album_artist: album_artist.clone(),
         album,
         year,

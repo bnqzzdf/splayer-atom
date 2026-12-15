@@ -100,7 +100,7 @@ pub fn read_dsf_id3v2_bytes<P: AsRef<Path>>(path: P, metadata_offset: u64) -> Op
         return None;
     }
     let remaining = file_len - metadata_offset;
-    if remaining < 10 || remaining > MAX_DSF_ID3_BYTES {
+    if !(10..=MAX_DSF_ID3_BYTES).contains(&remaining) {
         return None;
     }
     file.seek(SeekFrom::Start(metadata_offset)).ok()?;

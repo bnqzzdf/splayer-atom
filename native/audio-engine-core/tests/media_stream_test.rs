@@ -390,7 +390,7 @@ fn sacd_iso_streaming_matches_extracted_dsf_and_seeks_by_frame() {
     let mut expected_l = Vec::new();
     let mut expected_r = Vec::new();
     for frame in [&frame2, &frame3] {
-        for pair in frame.chunks_exact(2) {
+        for pair in frame.as_chunks::<2>().0 {
             expected_l.push(pair[0]);
             expected_r.push(pair[1]);
         }

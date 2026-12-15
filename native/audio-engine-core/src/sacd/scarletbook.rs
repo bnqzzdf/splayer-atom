@@ -110,7 +110,7 @@ fn parse_sacd_ascii(bytes: &[u8]) -> Option<String> {
 }
 
 fn parse_sacd_genres(slice: &[u8], out: &mut Vec<String>) {
-    for entry in slice.chunks_exact(4) {
+    for entry in slice.as_chunks::<4>().0 {
         let table = entry[0];
         let index = u16::from_be_bytes([entry[2], entry[3]]) as usize;
         if table == 1 {

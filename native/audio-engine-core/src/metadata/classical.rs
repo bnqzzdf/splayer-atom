@@ -364,10 +364,8 @@ fn extract_from_id3v2(id3v2: &Id3v2Tag) -> Tags {
                             tags.year = parse_year_4(val);
                         }
                     }
-                    "TDOR" | "TORY" => {
-                        if tags.original_year.is_none() {
-                            tags.original_year = parse_year_4(val);
-                        }
+                    "TDOR" | "TORY" if tags.original_year.is_none() => {
+                        tags.original_year = parse_year_4(val);
                     }
                     _ => {}
                 }
@@ -383,10 +381,8 @@ fn extract_from_id3v2(id3v2: &Id3v2Tag) -> Tags {
                                 tags.year = Some(u32::from(ts_frame.timestamp.year));
                             }
                         }
-                        "TDOR" => {
-                            if tags.original_year.is_none() {
-                                tags.original_year = Some(u32::from(ts_frame.timestamp.year));
-                            }
+                        "TDOR" if tags.original_year.is_none() => {
+                            tags.original_year = Some(u32::from(ts_frame.timestamp.year));
                         }
                         _ => {}
                     }
@@ -420,11 +416,11 @@ fn extract_from_id3v2(id3v2: &Id3v2Tag) -> Tags {
                     apply_kv(&mut tags, &ut.description, part);
                 }
             }
-            Frame::UniqueFileIdentifier(ufid) => {
-                if ufid.owner.eq_ignore_ascii_case("http://musicbrainz.org") {
-                    if let Ok(mbid) = std::str::from_utf8(&ufid.identifier) {
-                        set_if_empty(&mut tags.mb_recording_id, mbid);
-                    }
+            Frame::UniqueFileIdentifier(ufid)
+                if ufid.owner.eq_ignore_ascii_case("http://musicbrainz.org") =>
+            {
+                if let Ok(mbid) = std::str::from_utf8(&ufid.identifier) {
+                    set_if_empty(&mut tags.mb_recording_id, mbid);
                 }
             }
             _ => {}

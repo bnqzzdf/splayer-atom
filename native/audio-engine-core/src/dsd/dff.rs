@@ -131,7 +131,7 @@ fn decode_dff_text(bytes: &[u8]) -> Option<String> {
 }
 
 fn read_dff_diin_string(file: &mut File, size: u64) -> Option<String> {
-    if size < 4 || size > MAX_DFF_TEXT_BYTES {
+    if !(4..=MAX_DFF_TEXT_BYTES).contains(&size) {
         return None;
     }
     let mut len_buf = [0u8; 4];
