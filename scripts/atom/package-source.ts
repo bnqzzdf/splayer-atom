@@ -42,7 +42,7 @@ if (identity.dirty) {
   throw new Error("[SourcePkg] 工作树有未提交改动；交付包只从干净的提交导出");
 }
 
-const { version } = readCoreReleaseMetadata();
+const { version } = readCoreReleaseMetadata(identity);
 const buildDate = resolveCoreBuildDate();
 const buildTime = resolveCoreBuildTime();
 const shortCommit = shortCoreCommit(identity.commit);
@@ -72,7 +72,7 @@ try {
   run("解包导出树", "tar", ["-xf", exportedTar, "-C", staging]);
   writeFileSync(
     path.join(staging, topDir, SOURCE_COMMIT_FILE),
-    renderSourceCommitFile(identity),
+    renderSourceCommitFile(identity, version),
     "utf8",
   );
   run(

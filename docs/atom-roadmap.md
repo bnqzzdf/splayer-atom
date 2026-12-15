@@ -38,6 +38,6 @@ SPlayer Atom 面向可信局域网中的单用户，提供本地古典曲库管�
 
 ## 版本与构建
 
-源码采用日期版本，以 `package.json` 为准。目前未提供预编译安装包。参见[构建与打包](./build-and-packaging.md)和[多架构构建与安装](./multiarch-build.md)。
+版本号按 Git 提交历史生成，格式为 `YYYY.M.D-N`。运行 `pnpm release:version` 可查看当前版本。目前未提供预编译安装包。参见[构建与打包](./build-and-packaging.md)和[多架构构建与安装](./multiarch-build.md)。
 
 仓库长期约束见 [AGENTS.md](https://github.com/bnqzzdf/splayer-atom/blob/dev/AGENTS.md)，开发流程见[开发指南](./atom-development.md)。

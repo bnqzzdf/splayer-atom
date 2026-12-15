@@ -2,7 +2,6 @@
 set -euo pipefail
 
 archive=$1
-revision=${2:-}
 case "${archive##*/}" in
   splayer-atom-core-*-system-linux-x64-debian11-*.tar.gz) ;;
   *) echo "[fnOS] 需要 Debian 11 x86-64 system-runtime 产物" >&2; exit 2 ;;
@@ -19,16 +18,13 @@ tar -xzf "$archive" -C "$core_dir" \
 
 version=$(node -p 'JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).atomVersion' \
   "$core_dir/runtime.json")
-if [ -n "$revision" ]; then
-  version=${version%%-*}-$revision
-fi
-if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9]+)?$ ]]; then
+if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+-[1-9][0-9]*$ ]]; then
   echo "[fnOS] 无效的应用版本：$version" >&2
   exit 2
 fi
 sed -i "s/^version[[:space:]]*=.*/version               = $version/" "$work_dir/app-package/manifest"
 
-output=${archive%.tar.gz}-fnos${revision:+-r$revision}.fpk
+output=${archive%.tar.gz}-fnos.fpk
 (cd "$work_dir" && fnpack build --directory app-package)
 mv -- "$work_dir/splayer-atom.fpk" "$output"
 sha256sum "$output"

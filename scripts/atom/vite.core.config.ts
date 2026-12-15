@@ -1,11 +1,13 @@
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
+import { readCoreReleaseMetadata } from "./core-artifact-name";
 import { defineConfig } from "vite";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 
 export default defineConfig({
   publicDir: false,
+  define: { __APP_VERSION__: JSON.stringify(readCoreReleaseMetadata().version) },
   resolve: {
     alias: {
       "@main": resolve(root, "core"),

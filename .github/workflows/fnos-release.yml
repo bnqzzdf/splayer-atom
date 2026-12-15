@@ -26,7 +26,7 @@ jobs:
       - name: Check out dev
         uses: actions/checkout@v5
         with:
-          ref: dev
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -54,28 +54,11 @@ jobs:
           chmod +x "$fnpack"
           echo "$RUNNER_TEMP/fnpack" >> "$GITHUB_PATH"
 
-      - name: Bump release version
+      - name: Read commit version
         id: version
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PUBLISH: ${{ inputs.publish }}
-          TZ: Asia/Shanghai
         run: |
-          release_commit=$(git log -1 --format=%H --grep="^Actions-Run: $GITHUB_RUN_ID$")
-          if [[ -n "$release_commit" ]]; then
-            git checkout --detach "$release_commit"
-          else
-            git config user.name 'github-actions[bot]'
-            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-            pnpm release:bump --commit
-            git commit --amend --no-edit --trailer "Actions-Run: $GITHUB_RUN_ID"
-            if [[ "$PUBLISH" == true ]]; then
-              gh auth setup-git
-              git push origin HEAD:refs/heads/dev
-              git fetch origin dev
-            fi
-          fi
-          echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+          version=$(pnpm --silent release:version)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Build Debian 11 fnOS package
         env:

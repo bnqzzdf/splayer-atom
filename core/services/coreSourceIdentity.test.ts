@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { gitDateVersion, readCoreReleaseMetadata } from "../../scripts/atom/core-artifact-name";
 import {
   parseSourceCommitFile,
   renderSourceCommitFile,
@@ -23,7 +24,12 @@ const makePackageDir = (sourceCommit?: string): string => {
   return dir;
 };
 
-const ENV_KEYS = ["ATOM_COMMIT", "ATOM_COMMIT_DIRTY", "ATOM_COMMIT_DATE"] as const;
+const ENV_KEYS = [
+  "ATOM_COMMIT",
+  "ATOM_COMMIT_DIRTY",
+  "ATOM_COMMIT_DATE",
+  "ATOM_APP_VERSION",
+] as const;
 
 const withEnv = (
   values: Partial<Record<(typeof ENV_KEYS)[number], string>>,
@@ -112,12 +118,14 @@ test("无 .git 时优先采用 ATOM_COMMIT 环境变量", () => {
     withEnv(
       {
         ATOM_COMMIT: SHA,
+        ATOM_APP_VERSION: "2026.9.22-2",
         ATOM_COMMIT_DIRTY: "true",
         ATOM_COMMIT_DATE: "2026-09-22T10:00:00+08:00",
       },
       () => {
         const identity = resolveSourceIdentity(dir);
         assert.equal(identity?.origin, "env");
+        assert.equal(readCoreReleaseMetadata(identity).version, "2026.9.22-2");
         assert.equal(identity?.commit, SHA);
         assert.equal(identity?.dirty, true);
         assert.equal(identity?.date, "2026-09-22T10:00:00+08:00");
@@ -237,9 +245,10 @@ test("SOURCE_COMMIT 渲染与解析往返一致，且渲染结果自证为已发
     published: true,
     remote: "https://github.com/bnqzzdf/splayer-atom.git",
   };
-  const text = renderSourceCommitFile(identity);
+  const text = renderSourceCommitFile(identity, "2026.9.24-3");
 
   assert.deepEqual(parseSourceCommitFile(text), {
+    version: "2026.9.24-3",
     commit: SHA,
     dirty: false,
     date: "2026-09-24T10:25:05+08:00",
@@ -251,13 +260,42 @@ test("SOURCE_COMMIT 渲染与解析往返一致，且渲染结果自证为已发
       assert.equal(resolved?.origin, "file");
       assert.equal(resolved?.published, true);
       assert.equal(resolved?.commit, SHA);
+      assert.equal(readCoreReleaseMetadata(resolved).version, "2026.9.24-3");
     });
   });
 
   const { remote: _remote, ...withoutRemote } = identity;
-  assert.throws(() => renderSourceCommitFile(withoutRemote), /需要网络远端地址/);
+  assert.throws(() => renderSourceCommitFile(withoutRemote, "2026.9.24-3"), /需要网络远端地址/);
   assert.throws(
-    () => renderSourceCommitFile({ ...identity, remote: "/root/splayer-atom-dev/x" }),
+    () =>
+      renderSourceCommitFile({ ...identity, remote: "/root/splayer-atom-dev/x" }, "2026.9.24-3"),
     /需要网络远端地址/,
   );
+});
+
+test("按北京时间统计第一父链提交，跨日重置，合并只计一次，重建旧提交保持版本", () => {
+  withGitRepo(null, (dir) => {
+    const git = (date: string, ...args: string[]) =>
+      execFileSync("git", args, {
+        cwd: dir,
+        encoding: "utf8",
+        env: { ...process.env, TZ: "America/New_York", GIT_COMMITTER_DATE: date },
+      }).trim();
+    const before = "2024-12-31T15:59:59Z";
+    const after = "2024-12-31T16:00:00Z";
+    git(before, "checkout", "-qB", "dev");
+    git(before, "commit", "--allow-empty", "-qm", "before");
+    assert.equal(gitDateVersion(dir, "HEAD"), "2024.12.31-1");
+    git(after, "commit", "--allow-empty", "-qm", "after");
+    const first = git(after, "rev-parse", "HEAD");
+    assert.equal(gitDateVersion(dir, first), "2025.1.1-1");
+    git(after, "checkout", "-qb", "feature");
+    git(after, "commit", "--allow-empty", "-qm", "feature");
+    git(after, "checkout", "-q", "dev");
+    git(after, "merge", "--no-ff", "-qm", "merge", "feature");
+    assert.equal(gitDateVersion(dir, "HEAD"), "2025.1.1-2");
+    assert.equal(gitDateVersion(dir, first), "2025.1.1-1");
+    writeFileSync(path.join(dir, ".git/shallow"), first + "\n");
+    assert.throws(() => gitDateVersion(dir, "HEAD"), /unshallow/);
+  });
 });

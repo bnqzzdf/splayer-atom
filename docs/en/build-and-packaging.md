@@ -1,6 +1,6 @@
 # SPlayer Atom Build and Packaging
 
-> Last updated: 2026-12-04
+> Last updated: 2026-12-15
 
 This covers Linux x86-64/aarch64 Core + Web Control builds. **Node is the default release baseline**;
 Bun is an **experimental runtime flavor** using the same build and artifact verification pipeline,
@@ -72,7 +72,7 @@ These are Node filenames; Bun adds `-bun` immediately before `-system` or `-bund
 Bundled Bun uses `runtime/bin/bun`. Long-running playback, plugins, and deployment still require
 verification on target devices. The Bun plugin Host's VM Context does not isolate malicious plugins.
 
-The version comes from `package.json` (using `YYYY.M.D` date-based versioning, auto-incrementing to `YYYY.M.D-1` and `YYYY.M.D-2` for same-day releases) and the date and time are the packaging date/time in `YYYYMMDD-HHMMSS` format.
+The version comes from the [commit history](#release-tags). The filename also includes the packaging timestamp in `YYYYMMDD-HHMMSS` format.
 Set `ATOM_BUILD_DATE=YYYYMMDD` when a reproducible build **content** is required; set `ATOM_BUILD_TIME=HHMMSS`
 as well when the artifact **name** must also be reproducible. `runtime.json` only records the human-readable
 `buildDate` (date), so fixing `ATOM_BUILD_DATE` alone already reproduces byte-identical content.
@@ -95,6 +95,7 @@ without `.git` must prove the commit itself:
 
 ```text
 commit=<sha>
+version=2026.12.15-2
 dirty=false
 date=<iso>
 remote=https://github.com/bnqzzdf/splayer-atom.git
@@ -144,21 +145,23 @@ publication independently.
 
 ## Release tags
 
-Versions follow `YYYY.M.D` date-based format (auto-incrementing `-1`, `-2` for same-day releases). A tag states _which release_, and the commit is what the tag points at:
+The version is `YYYY.M.D-N`. The date uses the Git committer timestamp in Beijing time (UTC+8).
+The sequence counts commits on that date along the first-parent history up to and including the selected commit.
+It starts at 1 each day. A merge counts once. Rebuilding a commit keeps the version, even on another day.
+Compare all four numbers numerically. For example, `2026.12.15-10` follows `2026.12.15-9`.
+
+Use a full clone (`git fetch --unshallow` for shallow clones). Source archives carry the version in `SOURCE_COMMIT`.
+For local builds that supply `ATOM_COMMIT` without Git, also set `ATOM_APP_VERSION`.
+The version in `package.json` stays at `0.0.0`. Build and tag commands leave it unchanged.
 
 ```bash
-pnpm release:bump            # update package.json to today's YYYY.M.D (increments -1/-2 same day)
-pnpm release:bump --commit   # update and commit package.json
-pnpm release:bump --dry-run  # preview next version without modifying files
+pnpm release:version        # show the current commit version
 pnpm release:tag            # create the local tag and print the push command
 pnpm release:tag --push     # create and push it
 pnpm release:tag --dry-run  # check only
 ```
 
-The tag name is `v<version>` from `package.json`. **Never put the build identity in a tag name**:
-historical tags looked like `1.1.1-5ae8d992-20260925-091129`, where the commit came from a
-build-host-only branch while the tag actually pointed at a different `dev` commit — the name and the
-target disagreed, so resolving release code by tag name gives a wrong answer.
+The release tag is `v<version>`, for example `v2026.12.15-2`. Create it on the selected `dev` commit.
 
 Tagging enforces a published identity, a clean worktree, and the absence of `v<version>` locally and
 on the remote, so a tag always points at a commit that is findable in the shared repository.
@@ -257,8 +260,7 @@ The command builds and verifies a Debian 11 x86-64 system-runtime archive, then 
 archive as `out/*-fnos.fpk`. It defaults to a build without Diretta and accepts the Diretta options
 above. The manifest declares `nodejs_v24`, which the fnOS App Center installs.
 
-The FPK inherits the Core version by default. To publish a new fnOS package for the same Core
-version, pass `--fnos-revision=N` to set the `-N` suffix, such as `2026.11.20-2`.
+The FPK uses the Core version. The fnOS workflow builds the selected commit without pushing a version change to `dev`.
 For local testing, pass `--allow-unpublished`.
 
 Upload the `.fpk` using Manual Install in the fnOS App Center. The desktop entry opens Web Control
@@ -297,7 +299,7 @@ pnpm test
 pnpm lint
 pnpm build
 pnpm package:core
-pnpm release:bump --dry-run
+pnpm release:version
 pnpm release:tag --dry-run
 pnpm docs:build
 pnpm docs:stamp:check

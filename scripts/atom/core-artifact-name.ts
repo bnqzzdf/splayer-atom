@@ -1,34 +1,47 @@
+import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseDirettaCpuVariant, type DirettaCpuVariant } from "./diretta-sdk";
+import {
+  resolveSourceIdentity,
+  sourceIdentityFailureMessage,
+  type SourceIdentity,
+} from "./sourceIdentity";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 export type CoreRuntimeFlavor = "node" | "bun";
 
-type PackageReleaseMetadata = {
-  productName?: string;
-  version?: string;
+export const isDateVersion = (value: string): boolean =>
+  /^\d{4}\.(?:[1-9]|1[0-2])\.(?:[1-9]|[12]\d|3[01])-[1-9]\d*$/.test(value);
+
+export const gitDateVersion = (repoRoot: string, commit: string): string => {
+  const git = (...args: string[]): string =>
+    execFileSync("git", args, { cwd: repoRoot, encoding: "utf8" }).trim();
+  if (git("rev-parse", "--is-shallow-repository") === "true") {
+    throw new Error("计算版本号需要完整 Git 历史，请先执行 git fetch --unshallow");
+  }
+  const timestamps = git("log", "--first-parent", "--format=%ct", commit).split("\n").map(Number);
+  const beijingDay = (seconds: number): number => Math.floor((seconds + 8 * 3600) / 86400);
+  const day = beijingDay(timestamps[0]!);
+  const date = new Date(day * 86400000);
+  const revision = timestamps.filter((timestamp) => beijingDay(timestamp) === day).length;
+  return `${date.getUTCFullYear()}.${date.getUTCMonth() + 1}.${date.getUTCDate()}-${revision}`;
 };
 
-export const DATE_VERSION_PATTERN =
-  /^\d{4}\.(?:[1-9]|1[0-2])\.(?:[1-9]|[12]\d|3[01])(?:-[1-9]\d*)?$/;
-
-export const isDateVersion = (value: string): boolean => DATE_VERSION_PATTERN.test(value);
-
-export const readCoreReleaseMetadata = (): { productName: string; version: string } => {
-  const metadata = JSON.parse(
-    readFileSync(path.join(root, "package.json"), "utf8"),
-  ) as PackageReleaseMetadata;
-  if (metadata.productName !== "SPlayer Atom" || !metadata.version) {
-    throw new Error("package.json 缺少 SPlayer Atom 产品名称或版本号");
+export const readCoreReleaseMetadata = (
+  identity: SourceIdentity | null = resolveSourceIdentity(root),
+): { productName: string; version: string } => {
+  if (!identity) throw new Error(sourceIdentityFailureMessage());
+  const { productName } = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8"));
+  if (productName !== "SPlayer Atom") throw new Error("package.json 缺少 SPlayer Atom 产品名称");
+  const version =
+    identity.origin === "git" ? gitDateVersion(root, identity.commit) : identity.version;
+  if (!version || !isDateVersion(version)) {
+    const field = identity.origin === "env" ? "ATOM_APP_VERSION" : "SOURCE_COMMIT 的 version";
+    throw new Error(`${field} 必须使用 YYYY.M.D-N 格式`);
   }
-  if (!isDateVersion(metadata.version)) {
-    throw new Error(
-      `package.json 版本号必须使用 YYYY.M.D 或 YYYY.M.D-N 日期格式，当前为 ${metadata.version}`,
-    );
-  }
-  return { productName: metadata.productName, version: metadata.version };
+  return { productName, version };
 };
 
 const pad2 = (value: number): string => String(value).padStart(2, "0");

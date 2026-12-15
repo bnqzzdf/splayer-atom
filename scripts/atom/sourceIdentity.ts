@@ -8,6 +8,7 @@ export interface SourceIdentity {
   commit: string;
   dirty: boolean;
   date?: string;
+  version?: string;
   origin: SourceIdentityOrigin;
   published: boolean | undefined;
   remote?: string;
@@ -55,7 +56,13 @@ const resolvePublishedRemote = (root: string, commit: string): string | null => 
 
 export const parseSourceCommitFile = (
   text: string,
-): { commit: string; dirty: boolean; date?: string; published?: boolean } | null => {
+): {
+  commit: string;
+  dirty: boolean;
+  date?: string;
+  version?: string;
+  published?: boolean;
+} | null => {
   const fields = new Map<string, string>();
   for (const raw of text.split("\n")) {
     const line = raw.trim();
@@ -71,12 +78,14 @@ export const parseSourceCommitFile = (
   if (!commit || !looksLikeCommit(commit)) return null;
 
   const date = (fields.get("date") ?? "").trim();
+  const version = fields.get("version");
   const declaredPublished = fields.get("published");
   const remote = (fields.get("remote") ?? "").trim();
   return {
     commit,
     dirty: isTruthy(fields.get("dirty")),
     ...(date ? { date } : {}),
+    ...(version ? { version } : {}),
     ...(declaredPublished === undefined
       ? {}
       : { published: isTruthy(declaredPublished) && isNetworkRemoteUrl(remote) }),
@@ -106,6 +115,7 @@ export const resolveSourceIdentity = (root: string): SourceIdentity | null => {
       commit: envCommit,
       dirty: isTruthy(process.env.ATOM_COMMIT_DIRTY),
       ...(envDate ? { date: envDate } : {}),
+      version: process.env.ATOM_APP_VERSION?.trim(),
       origin: "env",
       published: undefined,
     };
@@ -145,7 +155,7 @@ export const unpublishedIdentityMessage = (identity: SourceIdentity): string => 
   return `${head} 请先把该提交推到网络远端（本地路径的参考仓库不算），再重新打包。`;
 };
 
-export const renderSourceCommitFile = (identity: SourceIdentity): string => {
+export const renderSourceCommitFile = (identity: SourceIdentity, version: string): string => {
   const remote = identity.remote;
   if (!remote || !isNetworkRemoteUrl(remote)) {
     throw new Error(
@@ -159,6 +169,7 @@ export const renderSourceCommitFile = (identity: SourceIdentity): string => {
     "# 与 vite.config.ts 会读取本文件（见 scripts/atom/sourceIdentity.ts）。",
     "# 由打包脚本生成，请勿手工修改。",
     `commit=${identity.commit}`,
+    `version=${version}`,
     `dirty=${identity.dirty}`,
     ...(identity.date ? [`date=${identity.date}`] : []),
     `remote=${remote}`,

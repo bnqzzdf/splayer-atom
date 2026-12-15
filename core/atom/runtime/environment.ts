@@ -1,6 +1,8 @@
 import os from "node:os";
 import path from "node:path";
 
+declare const __APP_VERSION__: string;
+
 const envText = (name: string): string | null => {
   const value = process.env[name]?.trim();
   return value ? value : null;
@@ -24,7 +26,10 @@ export const runtimeEnvironment = {
     return envText("ATOM_APP_NAME") ?? "SPlayer Atom";
   },
   get appVersion(): string {
-    return envText("ATOM_APP_VERSION") ?? "2026.11.20";
+    return (
+      envText("ATOM_APP_VERSION") ??
+      (typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "0.0.0")
+    );
   },
   get isPackaged(): boolean {
     return process.env.ATOM_APP_PACKAGED === "1";

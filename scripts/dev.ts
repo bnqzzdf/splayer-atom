@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { readCoreReleaseMetadata } from "./atom/core-artifact-name";
 import { spawn, type ChildProcess } from "node:child_process";
 import path from "node:path";
 import process from "node:process";
@@ -13,6 +14,7 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 const env: NodeJS.ProcessEnv = {
   ...process.env,
   NODE_ENV: "development",
+  ATOM_APP_VERSION: readCoreReleaseMetadata().version,
   ATOM_APP_NAME: "SPlayer Atom Core",
   ATOM_APP_PACKAGED: "0",
   ATOM_LOG_STDIO_ONLY: "1",

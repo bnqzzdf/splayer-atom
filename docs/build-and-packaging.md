@@ -1,6 +1,6 @@
 # SPlayer Atom 构建与打包
 
-> 最后更新：2026-12-04
+> 最后更新：2026-12-15
 
 本文描述 Linux x86-64/aarch64 Core + Web Control 的构建。**Node 是默认正式基线**；
 Bun 是共用构建与验收流程的**实验性 Runtime Flavor**，尚待真实播放/发布验收。
@@ -70,7 +70,7 @@ out/splayer-atom-core-<version>-<commit>-<YYYYMMDD>-<HHMMSS>[-diretta-<variant>]
 以上是 Node 文件名；Bun 在 `-system` 或 `-bundled` 前插入 `-bun`。
 Bun 包使用 `runtime/bin/bun`。目标设备的长期播放、插件及部署仍需验收。Bun 插件 Host 的 VM Context 不提供针对恶意插件的安全隔离。
 
-版本号来自 `package.json`（采用 `YYYY.M.D` 日期版本，同日多次发版自动递增为 `YYYY.M.D-1`、`YYYY.M.D-2`），日期与时刻为打包当时的 `YYYYMMDD-HHMMSS`。需要**内容**可重复构建时可以通过 `ATOM_BUILD_DATE=YYYYMMDD` 固定日期；需要连文件名也复现时再设置 `ATOM_BUILD_TIME=HHMMSS`。`runtime.json` 只记录可读的 `buildDate`（日期），因此仅固定 `ATOM_BUILD_DATE` 即可复现出相同字节的产物。
+版本号由[提交历史](#发布标签)计算，文件名中的 `YYYYMMDD-HHMMSS` 是打包时间。需要**内容**可重复构建时可以通过 `ATOM_BUILD_DATE=YYYYMMDD` 固定日期；需要连文件名也复现时再设置 `ATOM_BUILD_TIME=HHMMSS`。`runtime.json` 只记录可读的 `buildDate`（日期），因此仅固定 `ATOM_BUILD_DATE` 即可复现出相同字节的产物。
 
 `<commit>` 是 8 位短提交号（取自 `git rev-parse HEAD`，或源码交付包内 `SOURCE_COMMIT` 的 `commit=`），与 `runtime.json.atomCommit` 以及 Web Control「关于软件」页显示的提交号完全一致——**拿到一个 tar 就能知道它出自哪次提交，不必解包读 `runtime.json`**。
 
@@ -82,6 +82,7 @@ Bun 包使用 `runtime/bin/bun`。目标设备的长期播放、插件及部署�
 
 ```text
 commit=<sha>
+version=2026.12.15-2
 dirty=false
 date=<iso>
 remote=https://github.com/bnqzzdf/splayer-atom.git
@@ -114,18 +115,22 @@ pnpm package:source
 
 ## 发布标签
 
-版本号使用 `YYYY.M.D` 日期格式（同日多次发版自动递增 `-1`、`-2`），标签只表达「哪一版」，提交由标签自身指向：
+版本号格式为 `YYYY.M.D-N`。日期取 Git 提交时间（committer date），按北京时间（UTC+8）计算。
+从当前提交沿第一父链统计当天的提交数，包含当前提交，每天从 1 开始。合并提交只计一次。
+同一提交跨天重打版本不变。按年、月、日、序号逐项比较数值，例如 `2026.12.15-10` 比 `2026.12.15-9` 新。
+
+Git 构建需要完整历史，浅克隆可先执行 `git fetch --unshallow`。源码交付包从 `SOURCE_COMMIT` 读取版本。
+无 Git 的本地测试若通过 `ATOM_COMMIT` 指定提交，需同时设置 `ATOM_APP_VERSION`。
+`package.json` 的版本固定为 `0.0.0`，打包和创建标签均不会修改它。
 
 ```bash
-pnpm release:bump            # 按当天日期更新 package.json（同日递增 -1/-2）
-pnpm release:bump --commit   # 更新并提交 package.json
-pnpm release:bump --dry-run  # 仅预览目标版本，不改文件
+pnpm release:version        # 查看当前提交的版本号
 pnpm release:tag            # 打本地标签并打印推送命令
 pnpm release:tag --push     # 打标签并推送
 pnpm release:tag --dry-run  # 只做检查，不落标签
 ```
 
-标签名为 `v<version>`（取自 `package.json`）。**不要把构建身份写进标签名**：历史标签形如 `1.1.1-5ae8d992-20260925-091129`，名字里的提交来自构建机本地分支，而标签实际指向 `dev` 的另一个提交——名字与被指对象不一致，按标签名反查发布代码只会得到错误答案。
+在选定的 `dev` 提交上创建标签，格式为 `v<version>`，例如 `v2026.12.15-2`。
 
 打标签前强制检查：身份已发布、工作树干净、`v<version>` 在本地与远端都不存在。因此标签永远指向一个共享仓库里查得到的提交。
 
@@ -210,9 +215,7 @@ pnpm package:core:fnos
 `out/*-fnos.fpk`。默认不带 Diretta，可传入上面的 Diretta 参数。
 `manifest` 声明 `nodejs_v24` 依赖，Node 由应用中心安装。
 
-FPK 默认沿用 Core 版本。需要为同一 Core 版本发布新的飞牛应用包时，传入
-`--fnos-revision=N` 设置版本的 `-N` 后缀，例如 `2026.11.20-2`。本地测试可传入
-`--allow-unpublished`。
+FPK 沿用 Core 版本。fnOS 工作流直接打包触发时的提交，不再向 `dev` 推送版本变更。本地测试可传入 `--allow-unpublished`。
 
 在飞牛应用中心选择「手动安装」并上传 `.fpk`。桌面入口打开 Web Control，默认端口为
 `14558`。在「应用设置 → 可访问的文件」授权音乐目录后，应用会将授权目录同步到曲库。
@@ -247,7 +250,7 @@ pnpm test
 pnpm lint
 pnpm build
 pnpm package:core
-pnpm release:bump --dry-run
+pnpm release:version
 pnpm release:tag --dry-run
 pnpm docs:build
 pnpm docs:stamp:check

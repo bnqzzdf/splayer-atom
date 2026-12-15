@@ -3,11 +3,12 @@ import vue from "@vitejs/plugin-vue";
 import AutoImport from "unplugin-auto-import/vite";
 import Icons from "unplugin-icons/vite";
 import { defineConfig } from "vitest/config";
+import { readCoreReleaseMetadata } from "./scripts/atom/core-artifact-name";
 import pkg from "./package.json" with { type: "json" };
 
 export default defineConfig({
   define: {
-    __APP_VERSION__: JSON.stringify(pkg.version),
+    __APP_VERSION__: JSON.stringify(readCoreReleaseMetadata().version),
     __APP_REPO_URL__: JSON.stringify(pkg.repository.url),
     __APP_REPO_NAME__: JSON.stringify(pkg.productName),
     __APP_AUTHOR__: JSON.stringify(pkg.author.name),

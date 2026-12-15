@@ -51,7 +51,6 @@ const runtime = (runtimeArg?.slice("--runtime=".length) ?? "node") as CoreRuntim
 if (runtime !== "node" && runtime !== "bun")
   throw new Error(`[CoreStage] 未知 runtime: ${runtime}`);
 if (args.size > 0) throw new Error(`[CoreStage] 未知参数: ${[...args].join(" ")}`);
-const packageMetadata = readCoreReleaseMetadata();
 const buildDate = resolveCoreBuildDate();
 const buildTime = resolveCoreBuildTime();
 
@@ -103,6 +102,7 @@ requireFile(path.join(root, "LICENSE"), "AGPL license");
 
 const sourceIdentity = resolveSourceIdentity(root);
 if (!sourceIdentity) fail(sourceIdentityFailureMessage());
+const packageMetadata = readCoreReleaseMetadata(sourceIdentity);
 const atomCommit = sourceIdentity.commit;
 const sourceDirty = sourceIdentity.dirty;
 if (sourceIdentity.published !== true && !allowUnpublished) {

@@ -38,6 +38,6 @@ All four classical library phases are complete. No further phase is scheduled. E
 
 ## Versions and builds
 
-Source versions follow the date-based format in `package.json`. Prebuilt packages are currently unavailable. See [Build and packaging](./build-and-packaging.md) and the [multi-architecture guide](./multiarch-build.md).
+Git history determines the `YYYY.M.D-N` version. Run `pnpm release:version` to see the current version. Prebuilt packages are currently unavailable. See [Build and packaging](./build-and-packaging.md) and the [multi-architecture guide](./multiarch-build.md).
 
 Repository constraints are defined in [AGENTS.md](https://github.com/bnqzzdf/splayer-atom/blob/dev/AGENTS.md). Development workflows are in the [development guide](./atom-development.md).

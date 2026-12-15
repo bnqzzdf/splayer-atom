@@ -34,10 +34,10 @@ const runtimeFlavor = (runtimeArg?.slice("--runtime=".length) ?? "node") as Core
 if (runtimeFlavor !== "node" && runtimeFlavor !== "bun")
   throw new Error(`[CoreArtifact] 未知 runtime: ${runtimeFlavor}`);
 if (args.size > 0) throw new Error(`[CoreArtifact] 未知参数: ${[...args].join(" ")}`);
-const release = readCoreReleaseMetadata();
 const buildDate = resolveCoreBuildDate();
 const buildTime = resolveCoreBuildTime();
 const sourceIdentity = resolveSourceIdentity(root);
+const release = readCoreReleaseMetadata(sourceIdentity);
 const direttaVariant = readDirettaCpuVariantFromNativeBuild(root);
 const expectedArchive = sourceIdentity
   ? path.join(
@@ -180,7 +180,7 @@ try {
   };
   if (
     runtime.productName !== "SPlayer Atom" ||
-    !runtime.atomVersion ||
+    runtime.atomVersion !== release.version ||
     runtime.buildDate !== formatCoreBuildDate(buildDate) ||
     !runtime.atomCommit ||
     typeof runtime.sourceDirty !== "boolean"

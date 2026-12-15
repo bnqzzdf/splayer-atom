@@ -31,7 +31,7 @@ if (identity.dirty) {
   fail(`工作树有未提交改动，发布标签只能指向干净的提交：\n${status.out}`);
 }
 
-const { version } = readCoreReleaseMetadata();
+const { version } = readCoreReleaseMetadata(identity);
 const tagName = `v${version}`;
 const shortCommit = identity.commit.slice(0, 8);
 

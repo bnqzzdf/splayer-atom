@@ -29,13 +29,13 @@ if (runtime !== "node" && runtime !== "bun")
 const direttaVariantArg = [...args].find((arg) => arg.startsWith("--diretta-variant="));
 if (direttaVariantArg) args.delete(direttaVariantArg);
 if (args.size > 0) throw new Error(`[CoreBuild] 未知参数: ${[...args].join(" ")}`);
-const release = readCoreReleaseMetadata();
 const buildDate = resolveCoreBuildDate();
 const buildTime = resolveCoreBuildTime();
 const sourceIdentity = resolveSourceIdentity(root);
 const buildEnv = { ...process.env, ATOM_BUILD_DATE: buildDate, ATOM_BUILD_TIME: buildTime };
 
 if (!sourceIdentity) throw new Error(`[CoreBuild] ${sourceIdentityFailureMessage()}`);
+const release = readCoreReleaseMetadata(sourceIdentity);
 if (sourceIdentity.published !== true && !allowUnpublished) {
   throw new Error(unpublishedIdentityMessage(sourceIdentity));
 }
