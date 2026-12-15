@@ -37,7 +37,7 @@ from reportlab.platypus.tableofcontents import TableOfContents
 ROOT = Path(__file__).resolve().parent
 ASSETS = ROOT / "assets"
 FONTS = ROOT / "fonts"
-OUT = ROOT / "SPlayer-Atom-使用手册-v2026.12.4.pdf"
+OUT = ROOT / "SPlayer-Atom-使用手册-v2026.12.15-6.pdf"
 TMP = ROOT / ".build-preview.pdf"
 
 PAGE_W, PAGE_H = A4
@@ -332,7 +332,7 @@ def draw_cover(c: canvas.Canvas, doc):
     c.rect(PAGE_W - 126, PAGE_H - 66, 72, 20, fill=0, stroke=1)
     c.setFillColor(WHITE)
     c.setFont(FONT_REG, 7)
-    c.drawCentredString(PAGE_W - 90, PAGE_H - 59.5, "DOC v2026.12.4")
+    c.drawCentredString(PAGE_W - 90, PAGE_H - 59.5, "DOC v2026.12.15-6")
 
     # Hero
     c.setFillColor(WHITE)
@@ -362,9 +362,9 @@ def draw_cover(c: canvas.Canvas, doc):
     c.setLineWidth(0.8)
     c.line(54, y - 5, PAGE_W - 54, y - 5)
     rows = [
-        ("Linux x86_64 multi", "2026.12.4", "94 MB", "v1/v2/v3/v4/zen4；v1 为 ALSA-only"),
-        ("Linux ARM64 multi", "2026.12.4", "57 MB", "arm64 原生构建；含 Diretta"),
-        ("使用手册", "2026.12.4", "PDF", "本文件；与发布包一并转交"),
+        ("Linux x86_64 multi", "2026.12.15-6", "95 MB", "v1/v2/v3/v4/zen4；v1 为 ALSA-only"),
+        ("Linux ARM64 multi", "2026.12.15-6", "57 MB", "arm64 原生构建；含 Diretta"),
+        ("使用手册", "2026.12.15-6", "PDF", "本文件；与发布包一并转交"),
     ]
     row_y = y - 28
     for i, row in enumerate(rows):
@@ -380,7 +380,7 @@ def draw_cover(c: canvas.Canvas, doc):
     c.setFillColor(MUTED)
     c.setFont(FONT_REG, 7)
     c.drawString(54, 42, "内部技术文档 · 可打印分发 · 请与发布包一并转交")
-    c.drawRightString(PAGE_W - 54, 42, f"共 {TOTAL_PAGES or '—'} 页 · 2026-12-07")
+    c.drawRightString(PAGE_W - 54, 42, f"共 {TOTAL_PAGES or '—'} 页 · 2026-12-15")
     c.restoreState()
 
 
@@ -394,12 +394,12 @@ def draw_header_footer(c: canvas.Canvas, doc):
     c.setFillColor(MUTED)
     c.setFont(FONT_REG, 7.2)
     c.drawString(MARGIN_L, PAGE_H - 38, "SPLAYER ATOM · 使用手册")
-    c.drawRightString(PAGE_W - MARGIN_R, PAGE_H - 38, "v2026.12.4")
+    c.drawRightString(PAGE_W - MARGIN_R, PAGE_H - 38, "v2026.12.15-6")
     c.setStrokeColor(HexColor("#E7EEF0"))
     c.line(MARGIN_L, 39, PAGE_W - MARGIN_R, 39)
     c.setFont(FONT_REG, 7.2)
     c.setFillColor(MUTED)
-    c.drawString(MARGIN_L, 27, "v2026.12.4 · 2026-12-07")
+    c.drawString(MARGIN_L, 27, "v2026.12.15-6 · 2026-12-15")
     c.drawRightString(PAGE_W - MARGIN_R, 27, f"第 {doc.page} 页 / 共 {TOTAL_PAGES or '—'} 页")
     c.restoreState()
 
@@ -417,7 +417,7 @@ def cover_page():
 def document_info():
     story = [DocumentHeading("文档说明")]
     story.append(p(
-        "本手册对应 SPlayer Atom 2026.12.4 的 Linux x86-64 / aarch64 发布包与浏览器 Web Control。"
+        "本手册对应 SPlayer Atom 2026.12.15-6 的 Linux x86-64 / aarch64 发布包与浏览器 Web Control。"
         "内容按「安装 → 第一次使用 → 曲库 → 播放 → 输出 → 在线音乐 → 设置与排障」组织，"
         "既可以顺序阅读，也可以按目录跳转。"
     ))
@@ -426,8 +426,8 @@ def document_info():
     story.append(table([
         ["项目", "内容"],
         ["文档名称", "SPlayer Atom 使用手册"],
-        ["文档版本", "v2026.12.4（2026-12-07）"],
-        ["构建身份", "2026.12.4 / ab1d2488 / sourceDirty=false"],
+        ["文档版本", "v2026.12.15-6（2026-12-15）"],
+        ["构建身份", "2026.12.15-6 / 114198a5 / sourceDirty=false"],
         ["适用平台", "Linux x86-64 / aarch64；浏览器 Web Control"],
         ["发布形态", "多架构 tar.gz；内置 Node 24.22.2"],
         ["默认端口", "Core HTTP/WS 14558"],
@@ -441,6 +441,7 @@ def document_info():
         ["v1.0", "2026-11-12", "首版；对应 SPlayer Atom 1.3.0，包含 SACD DST-DFF 与多架构包。"],
         ["v1.1", "2026-11-12", "新增安装说明章节；适配 1.3.1 AudioSys 菜单与安装器。"],
         ["v1.2", "2026-12-07", "对应 SPlayer Atom 2026.12.4；更新曲目资料/评论面板、插件 API 4、诊断导出与多架构包。"],
+        ["v1.3", "2026-12-15", "对应 SPlayer Atom 2026.12.15-6；新增 Diretta protocol rev2 Target 兼容与 SDK provenance 记录。"],
     ], [0.15 * CONTENT_W, 0.22 * CONTENT_W, 0.63 * CONTENT_W]))
     story.append(Spacer(1, 8))
     story.append(h2("阅读约定"))
@@ -494,7 +495,14 @@ def chapter_00():
         "三条硬规矩：先选择输出再播放；不要同时启用两个播放软件争用同一输出；"
         "升级或迁移前保留 <b>data/</b>。曲库索引、设置、歌单、统计与登录状态都在这里。"
     ))
-    s.append(h2("0.2 2026.12.4 的新增能力"))
+    s.append(h2("0.2 2026.12.15-6 的新增能力"))
+    s.extend(bullets([
+        "Diretta Source Direct 新增 protocol rev2 Target 兼容：发现、控制面消息号翻译、MSMODE_MS2 连接与 PCM/原生 DSD 播放；rev1 路径保持兼容。",
+        "构建产物 runtime.json / build.json 记录 Diretta SDK provenance（direttaSdkProfile / direttaSdkFingerprint）；不兼容的 SDK 头布局会在构建前被拒绝。",
+        "混合 rev1/rev2 Target 发现后复位探测状态并修复 socket 失败路径资源回收；目标不支持精确格式时仍明确报错，不降级。",
+        "本手册的界面截图沿用上一版本；本轮无界面变更。",
+    ]))
+    s.append(h2("0.3 上一版本的能力更新"))
     s.extend(bullets([
         "曲目资料与评论拆分为独立面板：全屏播放器在资料可用时显示入口，多个来源可切换；手机布局同步适配。",
         "插件 API 4：音源插件可提供独立曲目资料 trackInfo；控制插件可注册全屏播放器动作 nowPlaying 与声明式播放主题。评论能力为 API 3。",
@@ -504,9 +512,9 @@ def chapter_00():
         "Diretta 发送层接入 Blue SDK 零拷贝，并兼容仅支持 S32 的 PCM 目标端；有效位深仍按源保留。",
         "修复 WAV GBK 标签乱码与本地歌手名误拆分；曲目资料旧版空条目自动隐藏。",
         "发布包按架构拆分：x86-64 含 v1/v2/v3/v4/zen4，aarch64 含 arm64；安装器按 CPU 自动选择。",
-        "本手册的界面截图取自 Web Control；2026.12.4 新增的曲目资料与评论面板见 3.5 节文字说明。",
+        "本手册的界面截图取自 Web Control；曲目资料与评论面板见 3.5 节文字说明。",
     ]))
-    s.append(h2("0.3 适用与不适用"))
+    s.append(h2("0.4 适用与不适用"))
     s.append(table([
         ["场景", "是否适合", "建议"],
         ["可信局域网、单用户、单活动输出", "适合", "本手册的默认部署形态"],
@@ -589,7 +597,7 @@ sudo ./install.sh --cpu auto --init auto""")
     s.append(h2("1.6 安装后检查"))
     s.append(table([
         ["检查项", "通过标准"],
-        ["Core 版本", "/api/info 返回 version=2026.12.4、sourceDirty=false"],
+        ["Core 版本", "/api/info 返回 version=2026.12.15-6、sourceDirty=false"],
         ["Web Control", "浏览器能打开 http://&lt;主机 IP&gt;:14558"],
         ["输出设备", "播放栏显示已选设备，不是「选择输出」"],
         ["数据目录", "安装根下存在 data/，升级后仍在"],
@@ -856,8 +864,12 @@ def chapter_06():
                "不声明 bit-perfect；无损浮点 PCM 会被拒绝。"))
     s.append(p("同一次连接中下一首必须保持相同 wire-format。不支持重采样、音量、EQ、变速、变调、DoP 或 DSD 转 PCM；"
                "不支持的格式会直接报错，不会降级。"))
-    s.append(p("2026.12.4 的 Diretta 发送层接入 Blue SDK 零拷贝；仅支持 S32 的 PCM 目标端也能使用，"
+    s.append(p("上一版本的 Diretta 发送层接入 Blue SDK 零拷贝；仅支持 S32 的 PCM 目标端也能使用，"
                "24-bit 源会放进 S32 transport slot 并保留有效位，DSD 仍按原生 one-bit 序列发送。"))
+    s.append(p("2026.12.15-6 起，Diretta Source Direct 同时兼容 protocol rev1 与 rev2 Target："
+               "仅对 rev2 目标在控制面翻译同步/反馈消息号并使用 MSMODE_MS2、MTU 1500，媒体数据面不翻译；"
+               "rev1 路径保持原行为。输出列表可同时发现两类 Target；目标不支持精确格式时仍直接报错，不会降级。"
+               "构建产物在 runtime.json / build.json 记录 SDK provenance（direttaSdkProfile / direttaSdkFingerprint）。"))
     s.append(callout(
         "Diretta 没有声音时依次检查：输出是否选中 Diretta Target、Core 是否以 root 运行、"
         "曲目是否为无损整数 PCM 或 DSD、Target 是否被其他 Host 占用、日志中是否有 OUTPUT_FORMAT_UNSUPPORTED。"
@@ -1087,8 +1099,8 @@ def chapter_13():
         ["播放历史", "当前浏览器 IndexedDB", "否"],
     ], [0.55 * CONTENT_W, 0.25 * CONTENT_W, 0.20 * CONTENT_W]))
     s.append(h2("13.3 关于软件"))
-    s.append(p("「关于软件」显示当前版本、构建身份与项目链接。2026.12.4 的构建身份为 "
-               "<b>2026.12.4 / ab1d2488 / sourceDirty=false</b>；升级或排障时先核对这些信息。"))
+    s.append(p("「关于软件」显示当前版本、构建身份与项目链接。2026.12.15-6 的构建身份为 "
+               "<b>2026.12.15-6 / 114198a5 / sourceDirty=false</b>；升级或排障时先核对这些信息。"))
     s.append(h2("13.4 日志级别与诊断导出"))
     s.append(p(
         "「设置 → 关于软件」可以临时调整 Core 日志级别（error / warn / info / debug，默认 info），"
@@ -1205,18 +1217,18 @@ def chapter_16():
         ["预载", "提前解析/准备下一首"],
     ], [0.22 * CONTENT_W, 0.78 * CONTENT_W]))
     s.append(h2("16.4 发布与支持"))
-    s.append(p("版本标签：https://github.com/bnqzzdf/splayer-atom/releases/tag/v2026.12.4"))
-    s.append(p("仓库：https://github.com/bnqzzdf/splayer-atom"))
-    s.append(p("构建身份：2026.12.4 / ab1d2488 / sourceDirty=false；x86 五变体与 arm64 包均通过包闸门。"))
+    s.append(p("版本标签：https://github.com/harmonyosnews/splayer-atom-dev/releases/tag/v2026.12.15-6"))
+    s.append(p("仓库：https://github.com/harmonyosnews/splayer-atom-dev"))
+    s.append(p("构建身份：2026.12.15-6 / 114198a5 / sourceDirty=false；x86 五变体与 arm64 包均通过包闸门。"))
     s.append(callout(
         "本手册是使用说明，不替代项目审计报告和发布报告。遇到安全或凭据问题，先停止服务、撤销凭据，再排查。"
     ))
     s.append(h2("16.5 版本与文档状态"))
     s.append(table([
         ["项目", "状态"],
-        ["稳定版本", "2026.12.4（Linux x86-64 / aarch64）"],
-        ["构建身份", "ab1d2488；sourceDirty=false"],
-        ["文档版本", "v2026.12.4（手册修订 v1.2；2026-12-07）"],
+        ["稳定版本", "2026.12.15-6（Linux x86-64 / aarch64）"],
+        ["构建身份", "114198a5；sourceDirty=false"],
+        ["文档版本", "v2026.12.15-6（手册修订 v1.3；2026-12-15）"],
         ["发布资产", "x86_64 multi / aarch64 multi；含 SHA256；本手册 PDF"],
         ["文档范围", "使用说明；不含审计报告与发布报告"],
     ], [0.28 * CONTENT_W, 0.72 * CONTENT_W]))
@@ -1250,9 +1262,9 @@ def build(total_pages: int, out_path: Path):
         rightMargin=MARGIN_R,
         topMargin=MARGIN_T,
         bottomMargin=MARGIN_B,
-        title="SPlayer Atom 使用手册 v2026.12.4",
+        title="SPlayer Atom 使用手册 v2026.12.15-6",
         author="SPlayer Atom",
-        subject="SPlayer Atom 2026.12.4 使用手册",
+        subject="SPlayer Atom 2026.12.15-6 使用手册",
         creator="SPlayer Atom documentation",
     )
     cover_frame = Frame(0, 0, PAGE_W, PAGE_H, id="cover", leftPadding=0, rightPadding=0,
