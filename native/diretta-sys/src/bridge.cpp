@@ -2,6 +2,8 @@
 #include <Diretta/Format>
 #include <Diretta/Sync>
 
+#include "diretta_wire_rev.hpp"
+
 #if __has_include(<acqua/UDPV6.hpp>)
 #include <acqua/Clock.hpp>
 #include <acqua/UDPV6.hpp>
@@ -124,10 +126,179 @@ class DirectSource {
 };
 
 #ifdef ATOM_DIRETTA_PACKET_REFERENCES
-class DirectPacketBuffer final : public ACQUA::UDPV6EBuffer {
+inline std::uint8_t* wire_buffer_data(ACQUA::EthernetBuffer* buffer) {
+  return buffer->m_data;
+}
+
+inline std::int32_t wire_buffer_off(const ACQUA::EthernetBuffer* buffer) {
+  return buffer->m_off;
+}
+
+inline std::int32_t wire_buffer_len(const ACQUA::EthernetBuffer* buffer) {
+  return buffer->m_len;
+}
+#else
+inline std::uint8_t* wire_buffer_data(ACQUA::EthernetBuffer* buffer) {
+  return buffer->Buf;
+}
+
+inline std::int32_t wire_buffer_off(const ACQUA::EthernetBuffer* buffer) {
+  return buffer->Off;
+}
+
+inline std::int32_t wire_buffer_len(const ACQUA::EthernetBuffer* buffer) {
+  return buffer->Len;
+}
+#endif
+
+class WirePacketBuffer : public ACQUA::UDPV6EBuffer {
+ public:
+  WirePacketBuffer(std::uint8_t* data, std::int32_t size) : UDPV6EBuffer(data, size) {}
+
+  void setTo(const ACQUA::IPAddress& address) override {
+    destination_port_ = address.get_port_host();
+    has_destination_ = true;
+    UDPV6EBuffer::setTo(address);
+  }
+
+  bool has_destination() const { return has_destination_; }
+  std::uint16_t destination_port() const { return destination_port_; }
+
+ private:
+  bool has_destination_ = false;
+  std::uint16_t destination_port_ = 0;
+};
+
+class WireRevSocket : public ACQUA::UDPV6 {
+ public:
+  ~WireRevSocket() override = default;
+
+  bool ensure_open() {
+    setRecvTargetSize(0x1000);
+    if (!open(false)) return false;
+    ACQUA::IPAddress bind_address;
+    if (!bind(bind_address)) {
+      ACQUA::Socket::close();
+      return false;
+    }
+    return true;
+  }
+
+  void set_peer_rev2(bool on) noexcept {
+    peer_rev2_.store(on, std::memory_order_relaxed);
+  }
+
+  void set_auto_peer_version(bool on) noexcept { auto_peer_version_ = on; }
+
+  void set_control_port(std::uint16_t port) noexcept {
+    control_port_.store(port, std::memory_order_relaxed);
+    feedback_port_.store(0, std::memory_order_relaxed);
+  }
+
+  bool peer_rev2() const noexcept {
+    return peer_rev2_.load(std::memory_order_relaxed);
+  }
+
+  ACQUA::EthernetBuffer* alloc(std::uint8_t* data, std::int32_t size, bool) override {
+    return new WirePacketBuffer(data, size);
+  }
+
+  bool send_receive(
+    ACQUA::Array<ACQUA::EthernetBuffer*>& sdata,
+    ACQUA::Clock time,
+    ACQUA::Array<ACQUA::EthernetBuffer*>& rdata,
+    ACQUA::IPAddress* raddr,
+    ACQUA::EthernetSocket* rcvsoc) override {
+    if (auto_peer_version_) {
+      for (ACQUA::EthernetBuffer* raw : sdata) {
+        if (raw == nullptr) continue;
+        observe_request(static_cast<WirePacketBuffer*>(raw));
+      }
+    }
+    if (peer_rev2()) {
+      const std::uint16_t ctrl = control_port_.load(std::memory_order_relaxed);
+      const std::uint16_t feedback = feedback_port_.load(std::memory_order_relaxed);
+      for (ACQUA::EthernetBuffer* raw : sdata) {
+        if (raw == nullptr) continue;
+        auto* packet = static_cast<WirePacketBuffer*>(raw);
+        if (ctrl != 0 || feedback != 0) {
+          if (!packet->has_destination()) continue;
+          const std::uint16_t dest = packet->destination_port();
+          const bool is_control =
+            (ctrl != 0 && dest == ctrl) || (feedback != 0 && dest == feedback);
+          if (!is_control) continue;
+        }
+        translate_packet(packet, true);
+      }
+    }
+    const bool ok = ACQUA::UDPV6::send_receive(sdata, time, rdata, raddr, rcvsoc);
+    if (ok && (peer_rev2() || auto_peer_version_)) {
+      for (ACQUA::EthernetBuffer* raw : rdata) {
+        if (raw != nullptr) translate_packet(static_cast<WirePacketBuffer*>(raw), false);
+      }
+    }
+    return ok;
+  }
+
+ private:
+  void observe_request(WirePacketBuffer* packet) {
+    const std::int32_t len = wire_buffer_len(packet);
+    const std::int32_t off = wire_buffer_off(packet);
+    const std::uint8_t* p = wire_buffer_data(packet);
+    if (len < 16 || off < 0 || p == nullptr) return;
+    p += off;
+    if (p[0] != 0x64 || p[1] != 0x00) return;
+    const std::uint16_t id = static_cast<std::uint16_t>(p[4] | (p[5] << 8));
+    if (id == 0x0002) {
+      pending_port_index_.store(
+        static_cast<std::uint16_t>(p[8] | (p[9] << 8)), std::memory_order_relaxed);
+    } else {
+      pending_port_index_.store(0, std::memory_order_relaxed);
+    }
+  }
+
+  void translate_packet(WirePacketBuffer* packet, bool outgoing) {
+    const std::int32_t len = wire_buffer_len(packet);
+    const std::int32_t off = wire_buffer_off(packet);
+    std::uint8_t* p = wire_buffer_data(packet);
+    if (len < 16 || off < 0 || p == nullptr) return;
+    p += off;
+    if (!outgoing) {
+      const std::uint16_t id = static_cast<std::uint16_t>(p[4] | (p[5] << 8));
+      if (auto_peer_version_ && id == 0x0003) {
+        const std::uint16_t index = pending_port_index_.exchange(0, std::memory_order_relaxed);
+        const std::uint16_t port = static_cast<std::uint16_t>(p[12] | (p[13] << 8));
+        const std::uint16_t version = static_cast<std::uint16_t>(p[14] | (p[15] << 8));
+        if (index != 0 && port != 0 && version != 0) {
+          peer_rev2_.store(version == 2, std::memory_order_relaxed);
+        }
+      }
+      if (peer_rev2()) {
+        if (id == 0x1049) {
+          const std::uint16_t feedback = static_cast<std::uint16_t>(p[8] | (p[9] << 8));
+          if (feedback != 0) feedback_port_.store(feedback, std::memory_order_relaxed);
+        }
+        atom_diretta::wire_rewrite_control_header(p, static_cast<std::size_t>(len), false);
+      }
+      return;
+    }
+    if (peer_rev2()) {
+      atom_diretta::wire_rewrite_control_header(p, static_cast<std::size_t>(len), true);
+    }
+  }
+
+  std::atomic_bool peer_rev2_{false};
+  bool auto_peer_version_ = false;
+  std::atomic<std::uint16_t> control_port_{0};
+  std::atomic<std::uint16_t> feedback_port_{0};
+  std::atomic<std::uint16_t> pending_port_index_{0};
+};
+
+#ifdef ATOM_DIRETTA_PACKET_REFERENCES
+class DirectPacketBuffer final : public WirePacketBuffer {
  public:
   DirectPacketBuffer(std::uint8_t* data, std::int32_t size, const DirectSource& source)
-      : UDPV6EBuffer(data, size), source_(source) {}
+      : WirePacketBuffer(data, size), source_(source) {}
 
   ~DirectPacketBuffer() override { release_payload(); }
 
@@ -156,7 +327,7 @@ class DirectPacketBuffer final : public ACQUA::UDPV6EBuffer {
   std::array<const void*, 2> tokens_{};
 };
 
-class DirectSocket final : public ACQUA::UDPV6 {
+class DirectSocket final : public WireRevSocket {
  public:
   explicit DirectSocket(const DirectSource& source) : source_(source) {}
 
@@ -172,11 +343,15 @@ class DirectSocket final : public ACQUA::UDPV6 {
 class DirectSync final : public DIRETTA::Sync {
  public:
 #ifdef ATOM_DIRETTA_PACKET_REFERENCES
-  DirectSync(DirectSource& source, DirectSocket& udp, DirectSocket& raw)
-      : Sync(udp, &raw), source_(source) {
+  DirectSync(DirectSource& source, DirectSocket& udp, DirectSocket* raw)
+      : Sync(udp, raw), source_(source) {
     setZeroCopy(true);
   }
 #else
+  DirectSync(DirectSource& source, WireRevSocket& udp) : Sync(udp, nullptr), source_(source) {
+    disableUntrackedZeroCopy(*this);
+  }
+
   explicit DirectSync(DirectSource& source) : source_(source) {
     disableUntrackedZeroCopy(*this);
   }
@@ -209,6 +384,8 @@ struct DirettaConnection {
   DirectSocket udp{source};
   DirectSocket raw{source};
 #endif
+  WireRevSocket find_socket;
+  std::unique_ptr<WireRevSocket> rev2_socket;
   std::unique_ptr<DIRETTA::Find> find;
   std::unique_ptr<DirectSync> sync;
   DIRETTA::FormatConfigure format;
@@ -278,7 +455,13 @@ void* open_direct_with_format(
     DIRETTA::Find::Setting setting;
     setting.Loopback = false;
     setting.ProductID = 0;
-    connection->find = std::make_unique<DIRETTA::Find>(setting);
+    setting.LimitVersion = 2;
+    connection->find_socket.set_auto_peer_version(true);
+    if (!connection->find_socket.ensure_open()) {
+      set_error("failed to open Diretta discovery socket");
+      return nullptr;
+    }
+    connection->find = std::make_unique<DIRETTA::Find>(setting, connection->find_socket);
 
     DIRETTA::Find::PortResalts results;
     if (!discover(*connection->find, results) || results.empty()) {
@@ -287,9 +470,11 @@ void* open_direct_with_format(
     }
 
     ACQUA::IPAddress target;
-    for (const auto& [address, _info] : results) {
+    std::uint16_t target_version = 0;
+    for (const auto& [address, info] : results) {
       if (address.get_full_str() == target_id) {
         target = address;
+        target_version = info.version;
         break;
       }
     }
@@ -297,9 +482,16 @@ void* open_direct_with_format(
       set_error("requested Diretta target was not found");
       return nullptr;
     }
+    if (target_version > 2) {
+      set_error("unsupported Diretta target protocol version");
+      return nullptr;
+    }
+    const bool peer_rev2 = target_version == 2;
+    connection->find_socket.set_auto_peer_version(false);
+    connection->find_socket.set_peer_rev2(false);
 
-    std::uint32_t mtu = 0;
-    if (!connection->find->measSendMTU(target, mtu) || mtu == 0) {
+    std::uint32_t mtu = 1500;
+    if (!peer_rev2 && (!connection->find->measSendMTU(target, mtu) || mtu == 0)) {
       mtu = 1500;
     }
 
@@ -310,14 +502,33 @@ void* open_direct_with_format(
       set_error("failed to open Diretta stream socket");
       return nullptr;
     }
-    connection->raw.raw_open();
+    if (peer_rev2) {
+      connection->udp.set_peer_rev2(true);
+      connection->udp.set_control_port(target.get_port_host());
+    } else {
+      connection->raw.raw_open();
+    }
     connection->sync = std::make_unique<DirectSync>(
-      connection->source, connection->udp, connection->raw);
+      connection->source, connection->udp, peer_rev2 ? nullptr : &connection->raw);
 #else
-    connection->sync = std::make_unique<DirectSync>(connection->source);
+    if (peer_rev2) {
+      connection->rev2_socket = std::make_unique<WireRevSocket>();
+      connection->rev2_socket->set_peer_rev2(true);
+      connection->rev2_socket->set_control_port(target.get_port_host());
+      if (!connection->rev2_socket->ensure_open()) {
+        set_error("failed to open Diretta stream socket");
+        return nullptr;
+      }
+      connection->sync =
+        std::make_unique<DirectSync>(connection->source, *connection->rev2_socket);
+    } else {
+      connection->sync = std::make_unique<DirectSync>(connection->source);
+    }
 #endif
     const auto thread_mode = DIRETTA::Sync::CRITICAL;
     const auto ifno = static_cast<std::uint16_t>(target.get_ifno());
+    const auto ms_mode =
+      peer_rev2 ? DIRETTA::Sync::MSMODE_MS2 : DIRETTA::Sync::MSMODE_AUTO;
     if (!connection->sync->open(
           thread_mode,
           ACQUA::Clock::MilliSeconds(100),
@@ -327,7 +538,7 @@ void* open_direct_with_format(
           0,
           0,
           0,
-          DIRETTA::Sync::MSMODE_AUTO)) {
+          ms_mode)) {
       set_error("failed to open Diretta Source Direct sync");
       return nullptr;
     }
@@ -408,7 +619,14 @@ std::size_t atom_diretta_scan(AtomDirettaDevice* devices, std::size_t capacity) 
     DIRETTA::Find::Setting setting;
     setting.Loopback = false;
     setting.ProductID = 0;
-    DIRETTA::Find find(setting);
+    setting.LimitVersion = 2;
+    WireRevSocket find_socket;
+    find_socket.set_auto_peer_version(true);
+    if (!find_socket.ensure_open()) {
+      set_error("failed to open Diretta discovery socket");
+      return 0;
+    }
+    DIRETTA::Find find(setting, find_socket);
     DIRETTA::Find::PortResalts results;
     if (!discover(find, results)) return 0;
 

@@ -12,6 +12,18 @@ assert build["diretta"] is expect_diretta, (path, build["diretta"], expect_diret
 if expect_diretta:
     assert build["direttaCpuVariant"] == variant, path
     assert build["direttaSdkRelease"] == 148, path
+    assert build.get("direttaSdkProfile") in (
+        "blue-148-rev1",
+        "legacy-148-rev1",
+    ), path
+    fingerprint = build.get("direttaSdkFingerprint")
+    assert (
+        isinstance(fingerprint, str)
+        and len(fingerprint) == 64
+        and all(ch in "0123456789abcdef" for ch in fingerprint)
+    ), path
 else:
     assert build["direttaCpuVariant"] is None, path
     assert build["direttaSdkRelease"] is None, path
+    assert build.get("direttaSdkProfile") is None, path
+    assert build.get("direttaSdkFingerprint") is None, path

@@ -511,4 +511,41 @@ mod tests {
         assert!(!connection.contains("disconnect(false);"));
         assert!(!connection.contains("kDisconnectTimeout"));
     }
+
+    #[test]
+    fn bridge_adapts_rev2_control_ids_without_touching_media_packets() {
+        let bridge = include_str!("../../../diretta-sys/src/bridge.cpp");
+        let wire = include_str!("../../../diretta-sys/src/diretta_wire_rev.hpp");
+        for required in [
+            "0x7f00",
+            "0x1f00",
+            "0x7f01",
+            "0x1f01",
+            "0x7f02",
+            "0x2f02",
+            "id + 0x1000",
+            "id + 0x2000",
+            "data[0] != 0x64 || data[1] != 0x00",
+            "wire_rewrite_control_header",
+        ] {
+            assert!(wire.contains(required), "wire map missing {required}");
+        }
+        for required in [
+            "setting.LimitVersion = 2;",
+            "info.version",
+            "peer_rev2 = target_version == 2",
+            "set_auto_peer_version(false);",
+            "set_peer_rev2(false);",
+            "DIRETTA::Sync::MSMODE_MS2",
+            "set_peer_rev2(true)",
+            "set_control_port(target.get_port_host())",
+            "set_auto_peer_version(true)",
+            "peer_rev2 ? nullptr : &connection->raw",
+            "if (!is_control) continue;",
+            "wire_rewrite_control_header",
+        ] {
+            assert!(bridge.contains(required), "bridge missing {required}");
+        }
+        assert!(bridge.contains("} else {\n      connection->raw.raw_open();\n    }"));
+    }
 }

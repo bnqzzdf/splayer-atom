@@ -4,6 +4,7 @@ fn main() {
     println!("cargo:rerun-if-env-changed=DIRETTA_SDK_ROOT");
     println!("cargo:rerun-if-env-changed=DIRETTA_CPU_VARIANT");
     println!("cargo:rerun-if-changed=src/bridge.cpp");
+    println!("cargo:rerun-if-changed=src/diretta_wire_rev.hpp");
     println!("cargo:rerun-if-changed=src/glibc_compat.c");
 
     if env::var_os("CARGO_FEATURE_SDK").is_none() {

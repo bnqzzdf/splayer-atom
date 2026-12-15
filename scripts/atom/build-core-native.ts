@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import {
   DIRETTA_SDK_RELEASE,
   parseDirettaCpuVariant,
-  readDirettaSdkRelease,
+  readDirettaSdkProvenance,
   type DirettaCpuVariant,
 } from "./diretta-sdk";
 
@@ -76,7 +76,8 @@ if (process.arch === "x64" && direttaCpuVariant === "arm64") {
 if (process.arch === "arm64" && direttaCpuVariant && direttaCpuVariant !== "arm64") {
   throw new Error("aarch64 Diretta Core 只能使用 arm64 variant");
 }
-const direttaSdkRelease = direttaSdkRoot ? readDirettaSdkRelease(direttaSdkRoot) : null;
+const direttaSdkProvenance = direttaSdkRoot ? readDirettaSdkProvenance(direttaSdkRoot) : null;
+const direttaSdkRelease = direttaSdkProvenance?.release ?? null;
 if (direttaSdkRelease !== null && direttaSdkRelease !== DIRETTA_SDK_RELEASE) {
   throw new Error(
     `Core Diretta 构建固定使用 SDK ${DIRETTA_SDK_RELEASE}，当前为 ${direttaSdkRelease}`,
@@ -142,6 +143,8 @@ writeFileSync(
       arch: process.arch,
       diretta: direttaSdkRoot !== null,
       direttaSdkRelease,
+      direttaSdkProfile: direttaSdkProvenance?.profile ?? null,
+      direttaSdkFingerprint: direttaSdkProvenance?.fingerprint ?? null,
       direttaCpuVariant,
     },
     null,

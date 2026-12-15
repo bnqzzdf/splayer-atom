@@ -124,6 +124,8 @@ const nativeBuild = JSON.parse(readFileSync(nativeBuildFile, "utf8")) as {
   modules?: string[];
   diretta?: boolean;
   direttaSdkRelease?: number | null;
+  direttaSdkProfile?: string | null;
+  direttaSdkFingerprint?: string | null;
   direttaCpuVariant?: DirettaCpuVariant | null;
 };
 if (nativeBuild.profile !== "release" || nativeBuild.flavor !== "core-audio") {
@@ -149,11 +151,29 @@ if (nativeBuild.diretta === true && nativeBuild.direttaSdkRelease !== DIRETTA_SD
 if (nativeBuild.diretta === true && !nativeBuild.direttaCpuVariant) {
   fail("Diretta Core artifact 必须记录 CPU variant");
 }
+if (
+  nativeBuild.diretta === true &&
+  !["blue-148-rev1", "legacy-148-rev1"].includes(nativeBuild.direttaSdkProfile ?? "")
+) {
+  fail("Diretta Core artifact 必须记录受支持的 SDK provenance profile");
+}
+if (
+  nativeBuild.diretta === true &&
+  !/^[0-9a-f]{64}$/.test(nativeBuild.direttaSdkFingerprint ?? "")
+) {
+  fail("Diretta Core artifact 必须记录 SDK provenance fingerprint");
+}
 if (nativeBuild.diretta !== true && nativeBuild.direttaSdkRelease != null) {
   fail(`no-Diretta Core native metadata 不应携带 SDK release`);
 }
 if (nativeBuild.diretta !== true && nativeBuild.direttaCpuVariant != null) {
   fail(`no-Diretta Core native metadata 不应携带 CPU variant`);
+}
+if (
+  nativeBuild.diretta !== true &&
+  (nativeBuild.direttaSdkProfile != null || nativeBuild.direttaSdkFingerprint != null)
+) {
+  fail("no-Diretta Core native metadata 不应携带 SDK provenance");
 }
 
 const betterSqlitePackageFile = require.resolve("better-sqlite3/package.json");
@@ -281,6 +301,10 @@ writeFileSync(
       },
       diretta: nativeBuild.diretta === true,
       direttaSdkRelease: nativeBuild.direttaSdkRelease ?? null,
+      direttaSdkProfile:
+        nativeBuild.diretta === true ? (nativeBuild.direttaSdkProfile ?? null) : null,
+      direttaSdkFingerprint:
+        nativeBuild.diretta === true ? (nativeBuild.direttaSdkFingerprint ?? null) : null,
       direttaCpuVariant: nativeBuild.direttaCpuVariant ?? null,
     },
     null,
