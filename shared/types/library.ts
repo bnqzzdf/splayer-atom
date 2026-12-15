@@ -606,4 +606,5 @@ export interface LibraryApi {
   ) => Promise<IpcResponse<SidecarImportResult>>;
   fetchArtistAvatar: (artistName: string) => Promise<IpcResponse<string | null>>;
   prefetchArtistAvatars: (artistNames: string[]) => Promise<IpcResponse<Record<string, string>>>;
+  getLibraryVersion?: (force?: boolean) => Promise<string | null>;
 }

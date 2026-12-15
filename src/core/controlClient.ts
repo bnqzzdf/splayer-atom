@@ -43,6 +43,15 @@ export const getCoreInfo = (): Promise<CoreInfo> => {
   return coreInfoPromise;
 };
 
+export const refreshCoreInfo = (): Promise<CoreInfo> => {
+  const req = rawRequest<CoreInfo>("/info").catch((error) => {
+    if (coreInfoPromise === req) coreInfoPromise = null;
+    throw error;
+  });
+  coreInfoPromise = req;
+  return req;
+};
+
 export const ensureCoreProtocolCompatible = async (): Promise<CoreInfo> => {
   const info = await getCoreInfo();
   assertCoreProtocolCompatible(info);

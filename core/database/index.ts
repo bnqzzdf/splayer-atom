@@ -5,6 +5,7 @@ import { libraryLog } from "@main/utils/logger";
 import { databaseDir } from "@main/utils/paths";
 import { migrate } from "./migration";
 import { ensureClassicalIndexes, rebuildClassicalIndexes } from "./classicalIndex";
+import { resetMemoryProjectionCache } from "./projectionCache";
 
 const dbPath = path.join(databaseDir, "library.db");
 
@@ -18,6 +19,7 @@ export const getDb = (): Database.Database => {
 export const isDbOpen = (): boolean => db !== null;
 
 export const initDatabase = (): void => {
+  resetMemoryProjectionCache();
   fs.mkdirSync(databaseDir, { recursive: true });
   db = new Database(dbPath);
   db.pragma("journal_mode = WAL");
@@ -112,6 +114,7 @@ export const initDatabase = (): void => {
       PRIMARY KEY (track_id, person_id, role, instrument)
     );
     CREATE INDEX IF NOT EXISTS idx_track_credits_role_person ON track_credits(role, person_id);
+    CREATE INDEX IF NOT EXISTS idx_track_credits_person ON track_credits(person_id, role);
     CREATE INDEX IF NOT EXISTS idx_track_credits_track ON track_credits(track_id);
 
     CREATE TABLE IF NOT EXISTS works (
@@ -410,6 +413,18 @@ export const initDatabase = (): void => {
     CREATE INDEX IF NOT EXISTS idx_remote_playlists_generation
       ON remote_playlists(server_id, generation);
 
+    CREATE TABLE IF NOT EXISTS library_meta (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS library_projection_cache (
+      cache_key TEXT PRIMARY KEY,
+      library_version TEXT NOT NULL,
+      payload_json TEXT NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+
   `);
   const migration = migrate(db);
   db.exec(`
@@ -418,6 +433,7 @@ export const initDatabase = (): void => {
     CREATE INDEX IF NOT EXISTS idx_tracks_composer ON tracks(composer);
     CREATE INDEX IF NOT EXISTS idx_tracks_work_id ON tracks(work_id);
     CREATE INDEX IF NOT EXISTS idx_tracks_metadata_version ON tracks(metadata_version);
+    CREATE INDEX IF NOT EXISTS idx_track_credits_person ON track_credits(person_id, role);
     CREATE INDEX IF NOT EXISTS idx_album_materials_album_id ON album_materials(album_id);
     CREATE INDEX IF NOT EXISTS idx_library_favorites_type_at ON library_favorites(entity_type, liked_at DESC);
     CREATE INDEX IF NOT EXISTS idx_play_history_work_id ON play_history(work_id);
@@ -437,6 +453,7 @@ export const initDatabase = (): void => {
 };
 
 export const closeDatabase = (): void => {
+  resetMemoryProjectionCache();
   if (db) {
     db.close();
     db = null;
@@ -479,6 +496,7 @@ export {
 export {
   rebuildClassicalIndexes,
   ensureClassicalIndexes,
+  warmLibraryProjectionCache,
   searchTrackIdsViaFts,
   classifyAudioFormatBucket,
   getComposers,
@@ -495,6 +513,8 @@ export {
   getAlbumBoxSetMembershipMap,
   applyBoxSetOverride,
 } from "./classicalIndex";
+
+export { getLibraryDataVersion, invalidateLibraryProjectionCache } from "./projectionCache";
 
 export {
   getTrackOverride,

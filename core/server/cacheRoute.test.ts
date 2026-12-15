@@ -16,11 +16,15 @@ test("image cache route survives late directory creation and follows cache root 
   );
 
   try {
-    assert.equal((await app.request("/cache/covers/cover.jpg")).status, 404);
+    const missRes = await app.request("/cache/covers/cover.jpg");
+    assert.equal(missRes.status, 404);
+    assert.equal(missRes.headers.get("cache-control"), "no-store");
 
     await mkdir(root, { recursive: true });
     await writeFile(path.join(root, "cover.jpg"), "first");
-    assert.equal(await (await app.request("/cache/covers/cover.jpg")).text(), "first");
+    const hitRes = await app.request("/cache/covers/cover.jpg");
+    assert.equal(await hitRes.text(), "first");
+    assert.equal(hitRes.headers.get("cache-control"), "public, max-age=31536000, immutable");
 
     root = path.join(temp, "second", "covers");
     await mkdir(root, { recursive: true });

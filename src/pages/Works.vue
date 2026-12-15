@@ -37,6 +37,7 @@ const filters = ref<LibraryFilterParams>({});
 const searchQuery = ref("");
 const sortMode = ref<SortMode>("recordings");
 const sortOrder = ref<SortOrder>("desc");
+const textCollator = new Intl.Collator(undefined, { sensitivity: "base" });
 
 const sortOptions = computed<SSelectOption[]>(() => [
   { value: "recordings", label: t("classical.works.sortRecordings") },
@@ -69,19 +70,20 @@ const sortedWorks = computed(() => {
         diff = (a.recordingCount - b.recordingCount) * dir;
         break;
       case "composer":
-        diff = (a.composerName ?? "").localeCompare(b.composerName ?? "") * dir;
+        diff = textCollator.compare(a.composerName ?? "", b.composerName ?? "") * dir;
         break;
       case "catalog":
         diff =
-          (a.catalogSortKey ?? a.catalogNumber ?? "").localeCompare(
+          textCollator.compare(
+            a.catalogSortKey ?? a.catalogNumber ?? "",
             b.catalogSortKey ?? b.catalogNumber ?? "",
           ) * dir;
         break;
       case "title":
-        diff = a.title.localeCompare(b.title) * dir;
+        diff = textCollator.compare(a.title, b.title) * dir;
         break;
     }
-    return diff || a.title.localeCompare(b.title);
+    return diff || textCollator.compare(a.title, b.title);
   });
 });
 
@@ -200,7 +202,7 @@ onDeactivated(() => {
     </div>
 
     <MetadataRefreshBanner />
-    <LibraryFilterBar v-model="filters" />
+    <LibraryFilterBar v-model="filters" :has-items="source.length > 0 || hasActiveFilters" />
 
     <div class="flex min-h-0 flex-1 flex-col">
       <div

@@ -35,7 +35,7 @@ import type {
 } from "@shared/types/library";
 import type { IpcResponse, Track } from "@shared/types/player";
 import type { TagEditRequest, TagWriteOutcome, TrackTags } from "@shared/types/tagEditor";
-import { request } from "@/core/controlClient";
+import { ensureCoreProtocolCompatible, refreshCoreInfo, request } from "@/core/controlClient";
 import { controlAssetUrl, mapTrack } from "@/core/controlAssets";
 
 const errorText = (error: unknown): string =>
@@ -500,4 +500,9 @@ export const libraryClient: LibraryApi = {
           )
         : result.data,
     })),
+
+  getLibraryVersion: (force = false) =>
+    (force ? refreshCoreInfo() : ensureCoreProtocolCompatible())
+      .then((info) => info.libraryVersion ?? null)
+      .catch(() => null),
 };

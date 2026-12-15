@@ -28,6 +28,7 @@ const sortOrder = ref<SortOrder>("desc");
 const searchQuery = ref("");
 const albumFilters = ref<LibraryFilterParams>({});
 const collapseBoxSets = ref(false);
+const textCollator = new Intl.Collator(undefined, { sensitivity: "base" });
 
 const hasAlbumFilters = computed(
   () =>
@@ -99,16 +100,16 @@ const items = computed<CoverItem[]>(() => {
         result = compareOptionalNumber(a.year, b.year);
         break;
       case "artist":
-        result = (a.artist ?? "").localeCompare(b.artist ?? "") * direction;
+        result = textCollator.compare(a.artist ?? "", b.artist ?? "") * direction;
         break;
       case "trackCount":
         result = (a.trackCount - b.trackCount) * direction;
         break;
       case "name":
-        result = a.title.localeCompare(b.title) * direction;
+        result = textCollator.compare(a.title, b.title) * direction;
         break;
     }
-    return result || a.title.localeCompare(b.title);
+    return result || textCollator.compare(a.title, b.title);
   });
   return list;
 });
@@ -256,7 +257,7 @@ onDeactivated(() => {
       </div>
     </div>
     <MetadataRefreshBanner />
-    <LibraryFilterBar v-model="albumFilters" />
+    <LibraryFilterBar v-model="albumFilters" :has-items="source.length > 0 || hasAlbumFilters" />
     <div class="flex-1 min-h-0 flex flex-col">
       <div
         v-if="loadState === 'error'"

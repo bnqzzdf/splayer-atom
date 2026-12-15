@@ -3,6 +3,7 @@ import type { Server } from "node:http";
 import os from "node:os";
 import { join } from "node:path";
 import { Hono, type MiddlewareHandler } from "hono";
+import { compress } from "hono/compress";
 import { cors } from "hono/cors";
 import { serve, upgradeWebSocket } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
@@ -53,6 +54,23 @@ export const startServer = (): Promise<CoreServerStatus> =>
 
     app.use("*", createRequestGuard({ devSameHostAnyPort: Boolean(process.env.ATOM_WEB_DEV_URL) }));
     if (process.env.ATOM_WEB_DEV_URL) app.use("/api/*", cors());
+    const libraryCompress = compress();
+    for (const pattern of [
+      "/api/library/tracks",
+      "/api/library/albums",
+      "/api/library/composers",
+      "/api/library/composers/*",
+      "/api/library/works",
+      "/api/library/works/*",
+      "/api/library/performers",
+      "/api/library/performers/*",
+      "/api/library/facets",
+      "/api/library/box-sets",
+      "/api/library/box-sets/*",
+      "/api/library/audit/*",
+    ]) {
+      app.use(pattern, libraryCompress);
+    }
     app.route("/api", buildCoreControlRoutes());
     app.get(
       "/ws",

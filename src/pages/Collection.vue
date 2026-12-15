@@ -913,6 +913,15 @@ const handleCollectionAction = (key: string): void => {
   }
 };
 
+watch(
+  () => libraryStore.revision,
+  () => {
+    if (source === "local" && type === "album" && collection.value) {
+      void loadCollection();
+    }
+  },
+);
+
 onMounted(() => {
   loadCollection();
   if (isLocalAlbum.value) void libraryStore.loadFavorites();

@@ -33,12 +33,28 @@ import type {
 } from "@shared/types/library";
 import type { Collection } from "@/types/collection";
 import type { ArtistProfile, CoverItem } from "@/types/artist";
+import { coreApiOrigin } from "@/core/controlClient";
 import { libraryClient } from "@/core/libraryClient";
 import { subscribeCoreControlEvent } from "@/core/controlEventClient";
 
 const trackDb = localforage.createInstance({ name: "splayer", storeName: "library" });
+const projectionDb = localforage.createInstance({ name: "splayer", storeName: "library_projections" });
 
 const LIKED_IDS_KEY = "liked-ids";
+const PERSISTED_PROJECTION_KEYS = [
+  "albums",
+  "composers",
+  "works",
+  "performers",
+  "boxSets",
+  "facets",
+] as const;
+
+interface PersistedProjectionEntry<T> {
+  version: string;
+  origin: string;
+  data: T;
+}
 
 export type LibraryLoadState = "idle" | "loading" | "success" | "error";
 
@@ -68,6 +84,171 @@ export const useLibraryStore = defineStore("library", () => {
   const favoritesSnapshot = shallowRef<LocalFavoritesSnapshot | null>(null);
   let favoritesLoaded = false;
   let favoritesRequest: Promise<LocalFavoritesSnapshot | null> | null = null;
+
+  const MAX_STORE_PROJECTION_CACHE = 32;
+  const projectionCache = new Map<string, IpcResponse<unknown>>();
+  const inFlightProjections = new Map<string, Promise<IpcResponse<unknown>>>();
+  let libraryDataVersion: string | null = null;
+  let libraryDataVersionLoaded = false;
+  let needsFreshLibraryVersion = false;
+  let libraryDataVersionPromise: Promise<string | null> | null = null;
+  let lastCoreRevision = 0;
+
+  const resolveLibraryDataVersion = async (): Promise<string | null> => {
+    if (!libraryClient.getLibraryVersion) return null;
+    if (libraryDataVersionLoaded && !needsFreshLibraryVersion) return libraryDataVersion;
+    if (libraryDataVersionPromise) return libraryDataVersionPromise;
+    const force = needsFreshLibraryVersion;
+    libraryDataVersionPromise = libraryClient
+      .getLibraryVersion(force)
+      .then((version) => {
+        libraryDataVersion = version ?? null;
+        libraryDataVersionLoaded = true;
+        needsFreshLibraryVersion = false;
+        return libraryDataVersion;
+      })
+      .catch(() => null)
+      .finally(() => {
+        libraryDataVersionPromise = null;
+      });
+    return libraryDataVersionPromise;
+  };
+
+  const clearPersistedProjections = (): void => {
+    if (typeof projectionDb.clear === "function") {
+      void projectionDb.clear().catch(() => {});
+      return;
+    }
+    if (typeof projectionDb.removeItem === "function") {
+      for (const key of PERSISTED_PROJECTION_KEYS) {
+        void projectionDb.removeItem(`proj:${key}`).catch(() => {});
+      }
+    }
+  };
+
+  const invalidateProjectionCache = (baseKey?: string): void => {
+    if (!baseKey) {
+      projectionCache.clear();
+      inFlightProjections.clear();
+      libraryDataVersion = null;
+      libraryDataVersionLoaded = false;
+      needsFreshLibraryVersion = true;
+      favoritesLoaded = false;
+      favoritesSnapshot.value = null;
+      favoritesRequest = null;
+      clearPersistedProjections();
+      return;
+    }
+    const suffix = `:${baseKey}`;
+    for (const key of projectionCache.keys()) {
+      if (key.endsWith(suffix)) projectionCache.delete(key);
+    }
+    for (const key of inFlightProjections.keys()) {
+      if (key.endsWith(suffix)) inFlightProjections.delete(key);
+    }
+    if (
+      PERSISTED_PROJECTION_KEYS.includes(baseKey as (typeof PERSISTED_PROJECTION_KEYS)[number]) &&
+      typeof projectionDb.removeItem === "function"
+    ) {
+      void projectionDb.removeItem(`proj:${baseKey}`).catch(() => {});
+    }
+  };
+
+  const finalizeLocalMutation = (beforeCoreRevision: number): void => {
+    if (lastCoreRevision === beforeCoreRevision) {
+      invalidateProjectionCache();
+      revision.value++;
+    }
+  };
+
+  const hasAnyParamValue = (params?: object): boolean =>
+    Boolean(
+      params &&
+        Object.values(params).some((v) =>
+          typeof v === "string" ? v.trim().length > 0 : v !== undefined && v !== null && v !== false,
+        ),
+    );
+
+  const isValidPersistedEntry = <T>(
+    raw: unknown,
+    version: string,
+  ): raw is PersistedProjectionEntry<T> =>
+    Boolean(
+      raw &&
+        typeof raw === "object" &&
+        !Array.isArray(raw) &&
+        (raw as PersistedProjectionEntry<T>).version === version &&
+        (raw as PersistedProjectionEntry<T>).origin === coreApiOrigin &&
+        "data" in raw &&
+        (raw as PersistedProjectionEntry<T>).data !== undefined,
+    );
+
+  const fetchCachedProjection = async <T>(
+    baseKey: string,
+    fetcher: () => Promise<IpcResponse<T>>,
+    options?: { persist?: boolean },
+  ): Promise<IpcResponse<T>> => {
+    const startRevision = revision.value;
+    const key = `${startRevision}:${baseKey}`;
+    const cached = projectionCache.get(key) as IpcResponse<T> | undefined;
+    if (cached) {
+      projectionCache.delete(key);
+      projectionCache.set(key, cached as IpcResponse<unknown>);
+      return cached;
+    }
+    const existing = inFlightProjections.get(key) as Promise<IpcResponse<T>> | undefined;
+    if (existing) return existing;
+
+    const req = (async () => {
+      let version: string | null = null;
+      const canPersist = Boolean(options?.persist && libraryClient.getLibraryVersion);
+      if (canPersist) {
+        version = await resolveLibraryDataVersion();
+        if (version && revision.value === startRevision) {
+          const stored = await projectionDb
+            .getItem<unknown>(`proj:${baseKey}`)
+            .catch(() => null);
+          if (isValidPersistedEntry<T>(stored, version) && revision.value === startRevision) {
+            const hit: IpcResponse<T> = { success: true, data: stored.data };
+            if (projectionCache.size >= MAX_STORE_PROJECTION_CACHE) {
+              const oldest = projectionCache.keys().next().value;
+              if (oldest !== undefined) projectionCache.delete(oldest);
+            }
+            projectionCache.set(key, hit as IpcResponse<unknown>);
+            return hit;
+          }
+        }
+      }
+
+      const res = await fetcher();
+      if (res.success && res.data !== undefined && revision.value === startRevision) {
+        if (projectionCache.size >= MAX_STORE_PROJECTION_CACHE) {
+          const oldest = projectionCache.keys().next().value;
+          if (oldest !== undefined) projectionCache.delete(oldest);
+        }
+        projectionCache.set(key, res as IpcResponse<unknown>);
+        if (canPersist) {
+          const persistVersion = version ?? (await resolveLibraryDataVersion());
+          if (persistVersion && revision.value === startRevision) {
+            void projectionDb
+              .setItem(`proj:${baseKey}`, {
+                version: persistVersion,
+                origin: coreApiOrigin,
+                data: toRaw(res.data),
+              })
+              .catch(() => {});
+          }
+        }
+      }
+      return res;
+    })().finally(() => {
+      if (inFlightProjections.get(key) === req) {
+        inFlightProjections.delete(key);
+      }
+    });
+    inFlightProjections.set(key, req as Promise<IpcResponse<unknown>>);
+    return req;
+  };
 
   const favoriteKey = (entityType: LibraryFavoriteEntityType, entityId: string): string =>
     `${entityType}:${entityId}`;
@@ -261,6 +442,7 @@ export const useLibraryStore = defineStore("library", () => {
   };
 
   const removeScanDir = async (dir: string): Promise<void> => {
+    const before = lastCoreRevision;
     const result = await libraryClient.removeScanDir(dir);
     if (!result.success) return;
     scanDirs.value = scanDirs.value.filter((d) => d !== dir);
@@ -270,6 +452,7 @@ export const useLibraryStore = defineStore("library", () => {
       scanProgress.value = null;
     }
     tracksStale = true;
+    finalizeLocalMutation(before);
     if (trackConsumers > 0) await refreshTracksProjection();
   };
 
@@ -337,6 +520,7 @@ export const useLibraryStore = defineStore("library", () => {
       } else if (data.phase === "done") {
         scanning.value = false;
         scanProgress.value = null;
+        invalidateProjectionCache("metadataStatus");
         if (trackConsumers > 0 && tracksStale) void refreshTracksProjection();
       } else if (data.phase === "error") {
         scanning.value = false;
@@ -344,7 +528,20 @@ export const useLibraryStore = defineStore("library", () => {
       }
     });
     unsubscribeLibraryChanged = subscribeCoreControlEvent("libraryChanged", (data) => {
-      revision.value = data.revision;
+      const hasNewCoreRev = data.revision > 0 && data.revision !== lastCoreRevision;
+      const hasNewVersion =
+        typeof data.libraryVersion === "string" &&
+        data.libraryVersion.length > 0 &&
+        data.libraryVersion !== libraryDataVersion;
+      if (!hasNewCoreRev && !hasNewVersion && lastCoreRevision > 0) return;
+      if (data.revision > 0) lastCoreRevision = data.revision;
+      invalidateProjectionCache();
+      if (typeof data.libraryVersion === "string" && data.libraryVersion) {
+        libraryDataVersion = data.libraryVersion;
+        libraryDataVersionLoaded = true;
+        needsFreshLibraryVersion = false;
+      }
+      revision.value++;
       tracksStale = true;
       if (!scanning.value && trackConsumers > 0) void refreshTracksProjection();
     });
@@ -378,7 +575,9 @@ export const useLibraryStore = defineStore("library", () => {
   };
 
   const getAlbumList = (params?: LibraryFilterParams): Promise<IpcResponse<AlbumSummary[]>> =>
-    params ? libraryClient.getAlbums(params) : libraryClient.getAlbums();
+    hasAnyParamValue(params)
+      ? libraryClient.getAlbums(params)
+      : fetchCachedProjection("albums", () => libraryClient.getAlbums(), { persist: true });
 
   const getFilteredTracks = (params: LibraryFilterParams): Promise<IpcResponse<Track[]>> =>
     libraryClient.getTracks(params);
@@ -387,24 +586,28 @@ export const useLibraryStore = defineStore("library", () => {
 
   const getComposers = (
     params?: Pick<LibraryFilterParams, "q" | "period" | "sort" | "order">,
-  ): Promise<IpcResponse<ComposerSummary[]>> =>
-    libraryClient.getComposers
+  ): Promise<IpcResponse<ComposerSummary[]>> => {
+    if (!libraryClient.getComposers) return Promise.resolve({ success: false, error: "UNSUPPORTED" });
+    return hasAnyParamValue(params)
       ? libraryClient.getComposers(params)
-      : Promise.resolve({ success: false, error: "UNSUPPORTED" });
+      : fetchCachedProjection("composers", () => libraryClient.getComposers!(), { persist: true });
+  };
 
   const getComposerDetail = (id: string): Promise<IpcResponse<ComposerDetail>> =>
     libraryClient.getComposerDetail
-      ? libraryClient.getComposerDetail(id)
+      ? fetchCachedProjection(`composerDetail:${id}`, () => libraryClient.getComposerDetail!(id))
       : Promise.resolve({ success: false, error: "UNSUPPORTED" });
 
-  const getWorks = (params?: LibraryFilterParams): Promise<IpcResponse<WorkSummary[]>> =>
-    libraryClient.getWorks
+  const getWorks = (params?: LibraryFilterParams): Promise<IpcResponse<WorkSummary[]>> => {
+    if (!libraryClient.getWorks) return Promise.resolve({ success: false, error: "UNSUPPORTED" });
+    return hasAnyParamValue(params)
       ? libraryClient.getWorks(params)
-      : Promise.resolve({ success: false, error: "UNSUPPORTED" });
+      : fetchCachedProjection("works", () => libraryClient.getWorks!(), { persist: true });
+  };
 
   const getWorkDetail = (id: string): Promise<IpcResponse<WorkDetail>> =>
     libraryClient.getWorkDetail
-      ? libraryClient.getWorkDetail(id)
+      ? fetchCachedProjection(`workDetail:${id}`, () => libraryClient.getWorkDetail!(id))
       : Promise.resolve({ success: false, error: "UNSUPPORTED" });
 
   const getPerformers = (params?: {
@@ -412,33 +615,43 @@ export const useLibraryStore = defineStore("library", () => {
     q?: string;
     sort?: string;
     order?: "asc" | "desc";
-  }): Promise<IpcResponse<PerformerSummary[]>> =>
-    libraryClient.getPerformers
+  }): Promise<IpcResponse<PerformerSummary[]>> => {
+    if (!libraryClient.getPerformers) return Promise.resolve({ success: false, error: "UNSUPPORTED" });
+    return hasAnyParamValue(params)
       ? libraryClient.getPerformers(params)
-      : Promise.resolve({ success: false, error: "UNSUPPORTED" });
+      : fetchCachedProjection("performers", () => libraryClient.getPerformers!(), {
+          persist: true,
+        });
+  };
 
   const getPerformerDetail = (id: string): Promise<IpcResponse<PerformerDetail>> =>
     libraryClient.getPerformerDetail
-      ? libraryClient.getPerformerDetail(id)
+      ? fetchCachedProjection(`performerDetail:${id}`, () => libraryClient.getPerformerDetail!(id))
       : Promise.resolve({ success: false, error: "UNSUPPORTED" });
 
-  const getFacets = (params?: LibraryFilterParams): Promise<IpcResponse<LibraryFacets>> =>
-    libraryClient.getFacets
+  const getFacets = (params?: LibraryFilterParams): Promise<IpcResponse<LibraryFacets>> => {
+    if (!libraryClient.getFacets) return Promise.resolve({ success: false, error: "UNSUPPORTED" });
+    return hasAnyParamValue(params)
       ? libraryClient.getFacets(params)
-      : Promise.resolve({ success: false, error: "UNSUPPORTED" });
+      : fetchCachedProjection("facets", () => libraryClient.getFacets!(), { persist: true });
+  };
 
   const getAlbumClassical = (
     albumId: string,
     albumName?: string,
   ): Promise<IpcResponse<AlbumClassicalDetail>> =>
     libraryClient.getAlbumClassical
-      ? libraryClient.getAlbumClassical(albumId, albumName)
+      ? fetchCachedProjection(`albumClassical:${albumId}:${albumName ?? ""}`, () =>
+          libraryClient.getAlbumClassical!(albumId, albumName),
+        )
       : Promise.resolve({ success: false, error: "UNSUPPORTED" });
 
-  const getMetadataStatus = (): Promise<IpcResponse<LocalMetadataStatus>> =>
-    libraryClient.getMetadataStatus
-      ? libraryClient.getMetadataStatus()
-      : Promise.resolve({ success: false, error: "UNSUPPORTED" });
+  const getMetadataStatus = (): Promise<IpcResponse<LocalMetadataStatus>> => {
+    if (!libraryClient.getMetadataStatus) {
+      return Promise.resolve({ success: false, error: "UNSUPPORTED" });
+    }
+    return fetchCachedProjection("metadataStatus", () => libraryClient.getMetadataStatus!());
+  };
 
   const quickSearch = (
     query: string,
@@ -452,22 +665,39 @@ export const useLibraryStore = defineStore("library", () => {
     metadataRefreshDismissed.value = true;
   };
 
-  const batchEditMetadata = (
+  const batchEditMetadata = async (
     request: BatchMetadataEditRequest,
-  ): Promise<IpcResponse<BatchMetadataEditResult>> =>
-    libraryClient.batchEditMetadata
-      ? libraryClient.batchEditMetadata(request)
-      : Promise.resolve({ success: false, error: "UNSUPPORTED" });
+  ): Promise<IpcResponse<BatchMetadataEditResult>> => {
+    if (!libraryClient.batchEditMetadata) {
+      return { success: false, error: "UNSUPPORTED" };
+    }
+    const before = lastCoreRevision;
+    const res = await libraryClient.batchEditMetadata(request);
+    if (res.success) finalizeLocalMutation(before);
+    return res;
+  };
 
-  const resetMetadataOverride = (trackId: string): Promise<IpcResponse> =>
-    libraryClient.resetMetadataOverride
-      ? libraryClient.resetMetadataOverride(trackId)
-      : Promise.resolve({ success: false, error: "UNSUPPORTED" });
+  const resetMetadataOverride = async (trackId: string): Promise<IpcResponse> => {
+    if (!libraryClient.resetMetadataOverride) {
+      return { success: false, error: "UNSUPPORTED" };
+    }
+    const before = lastCoreRevision;
+    const res = await libraryClient.resetMetadataOverride(trackId);
+    if (res.success) finalizeLocalMutation(before);
+    return res;
+  };
 
-  const getMetadataAudit = (issue?: MetadataAuditIssue): Promise<IpcResponse<MetadataAuditResult>> =>
-    libraryClient.getMetadataAudit
-      ? libraryClient.getMetadataAudit(issue)
-      : Promise.resolve({ success: false, error: "UNSUPPORTED" });
+  const getMetadataAudit = (
+    issue?: MetadataAuditIssue,
+    force = false,
+  ): Promise<IpcResponse<MetadataAuditResult>> => {
+    if (!libraryClient.getMetadataAudit) {
+      return Promise.resolve({ success: false, error: "UNSUPPORTED" });
+    }
+    const key = `audit:${issue ?? "all"}`;
+    if (force) invalidateProjectionCache(key);
+    return fetchCachedProjection(key, () => libraryClient.getMetadataAudit!(issue));
+  };
 
   const identifyAlbumMusicBrainz = (
     albumId: string,
@@ -477,26 +707,33 @@ export const useLibraryStore = defineStore("library", () => {
       ? libraryClient.identifyAlbumMusicBrainz(albumId, albumName)
       : Promise.resolve({ success: false, error: "UNSUPPORTED" });
 
-  const applyMusicBrainzIdentification = (
+  const applyMusicBrainzIdentification = async (
     albumId: string,
     request: MusicBrainzApplyRequest,
-  ): Promise<IpcResponse<BatchMetadataEditResult>> =>
-    libraryClient.applyMusicBrainzIdentification
-      ? libraryClient.applyMusicBrainzIdentification(albumId, request)
-      : Promise.resolve({ success: false, error: "UNSUPPORTED" });
+  ): Promise<IpcResponse<BatchMetadataEditResult>> => {
+    if (!libraryClient.applyMusicBrainzIdentification) {
+      return { success: false, error: "UNSUPPORTED" };
+    }
+    const before = lastCoreRevision;
+    const res = await libraryClient.applyMusicBrainzIdentification(albumId, request);
+    if (res.success) finalizeLocalMutation(before);
+    return res;
+  };
 
   const getBoxSets = (params?: {
     q?: string;
     sort?: string;
     order?: "asc" | "desc";
-  }): Promise<IpcResponse<BoxSetSummary[]>> =>
-    libraryClient.getBoxSets
+  }): Promise<IpcResponse<BoxSetSummary[]>> => {
+    if (!libraryClient.getBoxSets) return Promise.resolve({ success: false, error: "UNSUPPORTED" });
+    return hasAnyParamValue(params)
       ? libraryClient.getBoxSets(params)
-      : Promise.resolve({ success: false, error: "UNSUPPORTED" });
+      : fetchCachedProjection("boxSets", () => libraryClient.getBoxSets!(), { persist: true });
+  };
 
   const getBoxSetDetail = (id: string): Promise<IpcResponse<BoxSetDetail>> =>
     libraryClient.getBoxSetDetail
-      ? libraryClient.getBoxSetDetail(id)
+      ? fetchCachedProjection(`boxSetDetail:${id}`, () => libraryClient.getBoxSetDetail!(id))
       : Promise.resolve({ success: false, error: "UNSUPPORTED" });
 
   const setBoxSetOverride = async (
@@ -505,8 +742,9 @@ export const useLibraryStore = defineStore("library", () => {
     if (!libraryClient.setBoxSetOverride) {
       return { success: false, error: "UNSUPPORTED" };
     }
+    const before = lastCoreRevision;
     const res = await libraryClient.setBoxSetOverride(request);
-    if (res.success) revision.value++;
+    if (res.success) finalizeLocalMutation(before);
     return res;
   };
 
@@ -526,8 +764,9 @@ export const useLibraryStore = defineStore("library", () => {
     if (!libraryClient.importAlbumSidecar) {
       return { success: false, error: "UNSUPPORTED" };
     }
+    const before = lastCoreRevision;
     const res = await libraryClient.importAlbumSidecar(albumId, sidecar, albumName);
-    if (res.success) revision.value++;
+    if (res.success) finalizeLocalMutation(before);
     return res;
   };
 

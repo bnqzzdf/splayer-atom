@@ -1,7 +1,7 @@
 <script setup lang="ts">
 defineOptions({ name: "Performers" });
 
-import type { ClassicalPersonRole, PerformerSummary } from "@shared/types/library";
+import type { PerformerSummary } from "@shared/types/library";
 import type { SSelectOption } from "@/components/ui/SSelect.vue";
 import { useLibraryStore, type LibraryLoadState } from "@/stores/library";
 import { useFloatingPlayerBar } from "@/composables/useFloatingPlayerBar";
@@ -34,6 +34,20 @@ const roleTab = ref<RoleTab>("all");
 const searchQuery = ref("");
 const sortMode = ref<SortMode>("works");
 const sortOrder = ref<SortOrder>("desc");
+const nameCollator = new Intl.Collator(undefined, { sensitivity: "base" });
+
+const listHostRef = ref<HTMLElement | null>(null);
+const { width: hostWidth } = useElementSize(listHostRef);
+let lastValidWidth = 0;
+
+const columnCount = computed(() => {
+  if (hostWidth.value > 0) lastValidWidth = hostWidth.value;
+  const w = hostWidth.value > 0 ? hostWidth.value : lastValidWidth;
+  if (w >= 1000) return 4;
+  if (w >= 740) return 3;
+  if (w >= 500) return 2;
+  return 1;
+});
 
 const roleTabs = computed(() => [
   { key: "all", label: t("classical.performers.tabAll") },
@@ -55,10 +69,23 @@ watch(sortMode, (value) => {
 
 const matchesRoleTab = (performer: PerformerSummary, tab: RoleTab): boolean => {
   if (tab === "all") return true;
-  const roles = new Set<ClassicalPersonRole>([performer.primaryRole, ...performer.roles]);
-  if (tab === "conductor") return roles.has("conductor");
-  if (tab === "ensembles") return roles.has("orchestra") || roles.has("ensemble");
-  return roles.has("soloist") || roles.has("performer");
+  if (tab === "conductor") {
+    return performer.primaryRole === "conductor" || performer.roles.includes("conductor");
+  }
+  if (tab === "ensembles") {
+    return (
+      performer.primaryRole === "orchestra" ||
+      performer.primaryRole === "ensemble" ||
+      performer.roles.includes("orchestra") ||
+      performer.roles.includes("ensemble")
+    );
+  }
+  return (
+    performer.primaryRole === "soloist" ||
+    performer.primaryRole === "performer" ||
+    performer.roles.includes("soloist") ||
+    performer.roles.includes("performer")
+  );
 };
 
 const filteredItems = computed(() => {
@@ -82,12 +109,31 @@ const filteredItems = computed(() => {
         diff = (a.trackCount - b.trackCount) * dir;
         break;
       case "name":
-        diff = a.sortName.localeCompare(b.sortName) * dir;
+        diff = nameCollator.compare(a.sortName, b.sortName) * dir;
         break;
     }
-    return diff || a.sortName.localeCompare(b.sortName);
+    return diff || nameCollator.compare(a.sortName, b.sortName);
   });
 });
+
+interface PerformerRow {
+  id: string;
+  items: PerformerSummary[];
+}
+
+const performerRows = computed<PerformerRow[]>(() => {
+  const cols = columnCount.value;
+  const list = filteredItems.value;
+  if (list.length === 0) return [];
+  const rows: PerformerRow[] = [];
+  for (let i = 0; i < list.length; i += cols) {
+    const slice = list.slice(i, i + cols);
+    rows.push({ id: slice[0]?.id ?? `__pad_${i}`, items: slice });
+  }
+  return rows;
+});
+
+const getPerformerRowKey = (row: PerformerRow): string => row.id;
 
 const loadPerformers = async (): Promise<void> => {
   if (loadState.value === "loading") return;
@@ -210,7 +256,7 @@ onDeactivated(() => {
 
     <MetadataRefreshBanner />
 
-    <div class="flex min-h-0 flex-1 flex-col">
+    <div ref="listHostRef" class="flex min-h-0 flex-1 flex-col">
       <div
         v-if="loadState === 'error'"
         role="alert"
@@ -222,55 +268,69 @@ onDeactivated(() => {
         <SButton variant="secondary" @click="loadPerformers">{{ t("common.retry") }}</SButton>
       </div>
 
-      <div
-        v-if="filteredItems.length > 0"
-        class="min-h-0 flex-1 overflow-y-auto px-5 pt-1"
-        :class="isFloatingBar ? 'pb-28' : 'pb-8'"
+      <SVirtualList
+        v-if="performerRows.length > 0"
+        :items="performerRows"
+        :item-height="128"
+        item-fixed
+        :buffer-size="3"
+        :get-item-key="getPerformerRowKey"
+        :padding-top="4"
+        :padding-bottom="isFloatingBar ? 112 : 32"
+        height="100%"
       >
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          <button
-            v-for="performer in filteredItems"
-            :key="performer.id"
-            type="button"
-            class="group flex items-center gap-3.5 rounded-2xl border border-solid border-primary/12 bg-surface-panel p-3.5 text-left transition-all duration-200 hover:border-primary/35 hover:bg-primary/6"
-            @click="openPerformer(performer)"
+        <template #default="{ item: row }: { item: PerformerRow }">
+          <div
+            class="grid px-5 pb-3"
+            :style="{
+              gridTemplateColumns: `repeat(${columnCount}, minmax(0, 1fr))`,
+              gap: '12px',
+            }"
           >
-            <div
-              class="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/10 text-primary"
+            <button
+              v-for="performer in row.items"
+              :key="performer.id"
+              type="button"
+              class="group flex h-[116px] items-center gap-3.5 rounded-2xl border border-solid border-primary/12 bg-surface-panel p-3.5 text-left transition-all duration-200 hover:border-primary/35 hover:bg-primary/6"
+              @click="openPerformer(performer)"
             >
-              <SImg
-                v-if="performer.cover"
-                :src="performer.cover"
-                :alt="performer.name"
-                class="size-full transition-transform duration-300 group-hover:scale-105"
-              />
-              <IconUsers v-else class="size-6 opacity-75" />
-            </div>
-            <div class="min-w-0 flex-1">
               <div
-                class="line-clamp-2 break-words text-sm sm:text-base font-semibold leading-snug text-on-surface group-hover:text-primary"
+                class="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/10 text-primary"
               >
-                {{ performer.name }}
+                <SImg
+                  v-if="performer.cover"
+                  :src="performer.cover"
+                  :alt="performer.name"
+                  class="size-full transition-transform duration-300 group-hover:scale-105"
+                />
+                <IconUsers v-else class="size-6 opacity-75" />
               </div>
-              <div class="mt-1 flex flex-wrap items-center gap-1">
-                <STag
-                  v-for="role in performer.roles.slice(0, 2)"
-                  :key="role"
-                  type="primary"
-                  size="small"
-                  round
+              <div class="min-w-0 flex-1">
+                <div
+                  class="line-clamp-2 break-words text-sm sm:text-base font-semibold leading-snug text-on-surface group-hover:text-primary"
                 >
-                  {{ t(`classical.roles.${role}`) }}
-                </STag>
+                  {{ performer.name }}
+                </div>
+                <div class="mt-1 flex flex-wrap items-center gap-1">
+                  <STag
+                    v-for="role in performer.roles.slice(0, 2)"
+                    :key="role"
+                    type="primary"
+                    size="small"
+                    round
+                  >
+                    {{ t(`classical.roles.${role}`) }}
+                  </STag>
+                </div>
+                <div class="mt-1.5 truncate text-xs tabular-nums text-on-surface-variant/55">
+                  {{ t("classical.composers.worksCount", { count: performer.workCount }) }}
+                  · {{ t("classical.composers.albumsCount", { count: performer.albumCount }) }}
+                </div>
               </div>
-              <div class="mt-1.5 truncate text-xs tabular-nums text-on-surface-variant/55">
-                {{ t("classical.composers.worksCount", { count: performer.workCount }) }}
-                · {{ t("classical.composers.albumsCount", { count: performer.albumCount }) }}
-              </div>
-            </div>
-          </button>
-        </div>
-      </div>
+            </button>
+          </div>
+        </template>
+      </SVirtualList>
 
       <div
         v-else-if="loadState === 'idle' || loadState === 'loading'"

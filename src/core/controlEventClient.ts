@@ -1,7 +1,7 @@
 import type { CoreControlEvent, CorePlayerProjectionEvent } from "@shared/types/coreEvents";
 import type { PlaybackSessionSnapshot, PlayerStatus } from "@shared/types/player";
 import { controlAssetUrl, mapTrack } from "./controlAssets";
-import { ensureCoreProtocolCompatible, request } from "./controlClient";
+import { ensureCoreProtocolCompatible, refreshCoreInfo, request } from "./controlClient";
 
 export interface ControlEvent {
   type: string;
@@ -86,6 +86,8 @@ const connectWeb = (): (() => void) => {
   let ws: WebSocket | null = null;
   let reconnectTimer: number | null = null;
   let statusTimer: number | null = null;
+  let hasConnectedOnce = false;
+  let lastKnownLibraryVersion: string | null = null;
 
   const syncSnapshots = async (): Promise<void> => {
     try {
@@ -134,10 +136,28 @@ const connectWeb = (): (() => void) => {
     }, 1000);
   };
 
+  const checkReconnectLibraryVersion = (): void => {
+    void refreshCoreInfo()
+      .then((info) => {
+        if (disposed) return;
+        const nextVer = info.libraryVersion ?? null;
+        if (nextVer && lastKnownLibraryVersion && nextVer !== lastKnownLibraryVersion) {
+          lastKnownLibraryVersion = nextVer;
+          emit({ type: "libraryChanged", data: { revision: 0, libraryVersion: nextVer } });
+        } else if (nextVer && !lastKnownLibraryVersion) {
+          lastKnownLibraryVersion = nextVer;
+        }
+      })
+      .catch(() => {});
+  };
+
   const connect = async (): Promise<void> => {
     if (disposed) return;
     try {
-      await ensureCoreProtocolCompatible();
+      const info = await ensureCoreProtocolCompatible();
+      if (lastKnownLibraryVersion === null && info.libraryVersion) {
+        lastKnownLibraryVersion = info.libraryVersion;
+      }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       emit({ type: "coreCompatibilityError", data: { error: message } });
@@ -149,6 +169,8 @@ const connectWeb = (): (() => void) => {
     ws.onopen = () => {
       void syncSnapshots();
       startStatusPolling();
+      if (hasConnectedOnce) checkReconnectLibraryVersion();
+      hasConnectedOnce = true;
     };
     ws.onmessage = (message) => {
       try {
@@ -160,6 +182,13 @@ const connectWeb = (): (() => void) => {
         if (payload.kind !== "event" || !payload.type) return;
         const event = { type: payload.type, data: payload.data } as ControlEvent;
         if (isCoreControlEvent(event)) {
+          if (
+            event.type === "libraryChanged" &&
+            typeof event.data.libraryVersion === "string" &&
+            event.data.libraryVersion
+          ) {
+            lastKnownLibraryVersion = event.data.libraryVersion;
+          }
           emit(projectCoreEvent(event));
           return;
         }

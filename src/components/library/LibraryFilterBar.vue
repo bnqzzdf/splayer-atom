@@ -21,10 +21,12 @@ const props = withDefaults(
     modelValue: LibraryFilterParams;
     collapsible?: boolean;
     defaultExpanded?: boolean;
+    hasItems?: boolean;
   }>(),
   {
     collapsible: true,
     defaultExpanded: false,
+    hasItems: true,
   },
 );
 
@@ -39,7 +41,10 @@ const facets = shallowRef<LibraryFacets | null>(null);
 const expanded = ref(props.defaultExpanded);
 const openPopover = ref<FacetKey | null>(null);
 const optionSearch = ref("");
+const loadingFacets = ref(false);
 let loadSeq = 0;
+let facetsLoadedRevision = -1;
+let loadedScopeKey = "";
 
 const activeEntries = computed(() => {
   const v = props.modelValue;
@@ -185,6 +190,9 @@ const controls = computed<FacetControl[]>(() => {
 });
 
 const hasAnyFacet = computed(() => controls.value.length > 0 || activeCount.value > 0);
+const showFilterBar = computed(
+  () => hasAnyFacet.value || (props.collapsible && props.hasItems && facets.value === null),
+);
 
 const facetFilterScope = computed<LibraryFilterParams>(() => {
   const v = props.modelValue;
@@ -199,14 +207,44 @@ const facetFilterScope = computed<LibraryFilterParams>(() => {
   return scope;
 });
 
+const serializeScope = (scope: LibraryFilterParams): string =>
+  JSON.stringify(
+    Object.entries(scope)
+      .filter(([, value]) => typeof value === "string" && value.trim().length > 0)
+      .sort(([a], [b]) => a.localeCompare(b)),
+  );
+
+const shouldEagerlyLoadFacets = (): boolean =>
+  !props.collapsible || expanded.value || activeCount.value > 0;
+
 const loadFacets = async (): Promise<void> => {
   const seq = ++loadSeq;
   const scope = facetFilterScope.value;
+  const scopeKey = serializeScope(scope);
+  const targetRevision = libraryStore.revision;
   const hasParams = Object.keys(scope).length > 0;
-  const result = await libraryStore.getFacets(hasParams ? scope : undefined);
-  if (seq !== loadSeq) return;
-  if (result.success && result.data) {
-    facets.value = result.data;
+  loadingFacets.value = true;
+  try {
+    const result = await libraryStore.getFacets(hasParams ? scope : undefined);
+    if (seq !== loadSeq) return;
+    if (result.success && result.data) {
+      facets.value = result.data;
+      facetsLoadedRevision = targetRevision;
+      loadedScopeKey = scopeKey;
+    }
+  } finally {
+    if (seq === loadSeq) loadingFacets.value = false;
+  }
+};
+
+const ensureFacetsLoaded = (): void => {
+  const scopeKey = serializeScope(facetFilterScope.value);
+  if (
+    facets.value === null ||
+    facetsLoadedRevision !== libraryStore.revision ||
+    loadedScopeKey !== scopeKey
+  ) {
+    void loadFacets();
   }
 };
 
@@ -269,21 +307,40 @@ watch(
     props.modelValue.container,
     props.modelValue.decade,
   ],
-  () => debouncedLoadFacets(),
+  () => {
+    if (shouldEagerlyLoadFacets()) {
+      debouncedLoadFacets();
+    } else {
+      facetsLoadedRevision = -1;
+      loadedScopeKey = "";
+    }
+  },
 );
+
+watch(expanded, (isExpanded) => {
+  if (isExpanded) ensureFacetsLoaded();
+});
 
 watch(
   () => libraryStore.revision,
-  () => void loadFacets(),
+  () => {
+    if (shouldEagerlyLoadFacets()) {
+      void loadFacets();
+    } else {
+      facets.value = null;
+      facetsLoadedRevision = -1;
+      loadedScopeKey = "";
+    }
+  },
 );
 
 onMounted(() => {
-  void loadFacets();
+  if (shouldEagerlyLoadFacets()) void loadFacets();
 });
 </script>
 
 <template>
-  <div v-if="hasAnyFacet" class="flex flex-col gap-2 px-5 pb-2">
+  <div v-if="showFilterBar" class="flex flex-col gap-2 px-5 pb-2">
     <div class="flex flex-wrap items-center gap-2">
       <SButton
         v-if="collapsible"
@@ -308,6 +365,10 @@ onMounted(() => {
       </SButton>
 
       <template v-if="!collapsible || expanded">
+        <SLoading
+          v-if="loadingFacets && controls.length === 0"
+          class="size-3.5 text-on-surface-variant/60"
+        />
         <SPopover
           v-for="control in controls"
           :key="control.key"

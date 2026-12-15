@@ -29,6 +29,11 @@ import {
 import { getDb } from "./index";
 import { getAlbumBoxSetMembershipMap, searchTrackIdsViaFts } from "./classicalIndex";
 import {
+  getCachedProjection,
+  invalidateLibraryProjectionCache,
+  setCachedProjection,
+} from "./projectionCache";
+import {
   applyOverrideToTrack,
   applyOverrideToTrackClassicalMeta,
 } from "./metadataOverrides";
@@ -43,6 +48,7 @@ let lastScanIoErrorSamples: string[] = [];
 export const setLastScanIoErrors = (count: number, samples: readonly string[]): void => {
   lastScanIoErrors = Math.max(0, Math.trunc(count));
   lastScanIoErrorSamples = samples.slice(0, 10);
+  invalidateLibraryProjectionCache({ memoryOnlyKey: "metadataStatus:default" });
 };
 
 export interface TrackClassicalExtra {
@@ -458,6 +464,7 @@ export const upsertTracks = (tracks: UpsertTrack[]): void => {
     }
   });
   tx();
+  invalidateLibraryProjectionCache();
 };
 
 export const getCueTrackPathsByDirs = (dirs: string[]): string[] => {
@@ -507,6 +514,7 @@ const deleteTracksWhere = (whereClause: string, paramSets: readonly string[][]):
       removeTracks.run(...args);
     }
   })();
+  invalidateLibraryProjectionCache();
 };
 
 export const deleteTracksByPaths = (paths: string[]): void => {
@@ -527,6 +535,7 @@ export const deleteTracksByDir = (dir: string): void => {
   getDb()
     .prepare("DELETE FROM album_materials WHERE path LIKE ? ESCAPE '\\'")
     .run(pattern);
+  invalidateLibraryProjectionCache();
 };
 
 export const getAlbumMaterials = (albumId: string): AlbumMaterialItem[] => {
@@ -577,6 +586,7 @@ export const replaceAlbumMaterialsForAlbums = (
       }
     }
   })();
+  invalidateLibraryProjectionCache();
 };
 
 const matchesQuery = (
@@ -676,6 +686,8 @@ const extractYear = (value: string | undefined): number | undefined => {
 };
 
 export const getAlbumList = (): AlbumSummary[] => {
+  const cached = getCachedProjection<AlbumSummary[]>("albumList:default", { persistent: true });
+  if (cached) return cached;
   const database = getDb();
   const rows = database
     .prepare(
@@ -793,7 +805,7 @@ export const getAlbumList = (): AlbumSummary[] => {
     }
     albums.set(id, existing);
   }
-  return [...albums.values()].map(({ artists, composers, discs, years, label, ...album }) => {
+  const result = [...albums.values()].map(({ artists, composers, discs, years, label, ...album }) => {
     const summary: AlbumSummary = {
       ...album,
       artist: [...artists.values()].join(" / "),
@@ -814,6 +826,7 @@ export const getAlbumList = (): AlbumSummary[] => {
     }
     return summary;
   });
+  return setCachedProjection("albumList:default", result, { persistent: true });
 };
 
 export const getArtistList = (): ArtistSummary[] => {
@@ -1029,6 +1042,8 @@ export const getTrackClassicalMeta = (trackId: string): TrackClassicalMeta | nul
 };
 
 export const getLocalMetadataStatus = (): LocalMetadataStatus => {
+  const cached = getCachedProjection<LocalMetadataStatus>("metadataStatus:default");
+  if (cached) return cached;
   const row = getDb()
     .prepare(
       `SELECT COUNT(*) AS totalTracks,
@@ -1037,7 +1052,7 @@ export const getLocalMetadataStatus = (): LocalMetadataStatus => {
        WHERE ${excludeCueContainer()}`,
     )
     .get(CURRENT_METADATA_VERSION) as { totalTracks: number; staleTracks: number };
-  return {
+  return setCachedProjection("metadataStatus:default", {
     currentVersion: CURRENT_METADATA_VERSION,
     totalTracks: row.totalTracks,
     staleTracks: row.staleTracks,
@@ -1048,7 +1063,7 @@ export const getLocalMetadataStatus = (): LocalMetadataStatus => {
           lastScanIoErrorSamples: [...lastScanIoErrorSamples],
         }
       : {}),
-  };
+  });
 };
 
 export const quickSearchLocalLibrary = (query: string, limit = 8): LocalQuickSearchResult => {

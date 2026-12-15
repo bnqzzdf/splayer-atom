@@ -9,6 +9,11 @@ import type {
 import { computeWorkId, extractCatalogToken } from "@main/utils/classicalGrouping";
 import { sacdIsoPathFromVirtual } from "@main/utils/localPhysicalSource";
 import { getDb, isDbOpen } from "./index";
+import {
+  getCachedProjection,
+  invalidateLibraryProjectionCache,
+  setCachedProjection,
+} from "./projectionCache";
 import { getAllTracks } from "./queries";
 
 interface OverrideRow {
@@ -133,6 +138,7 @@ export const saveTrackOverrides = (
     }
   })();
 
+  if (saved > 0) invalidateLibraryProjectionCache();
   return saved;
 };
 
@@ -141,6 +147,7 @@ export const deleteTrackOverride = (trackId: string): boolean => {
   const res = getDb()
     .prepare("DELETE FROM metadata_overrides WHERE target_type = 'track' AND target_id = ?")
     .run(trackId);
+  if (res.changes > 0) invalidateLibraryProjectionCache();
   return res.changes > 0;
 };
 
@@ -232,6 +239,8 @@ export const applyOverrideToTrackClassicalMeta = (
 type AuditIssueType = Exclude<MetadataAuditIssue, "all" | "missing_any">;
 
 export const getMetadataAudit = (issue: MetadataAuditIssue = "all"): MetadataAuditResult => {
+  const cached = getCachedProjection<MetadataAuditResult>(`audit:${issue}`);
+  if (cached) return cached;
   const database = getDb();
   const overrides = getAllTrackOverrides();
   const allTracks = getAllTracks();
@@ -352,7 +361,7 @@ export const getMetadataAudit = (issue: MetadataAuditIssue = "all"): MetadataAud
       isReadOnlySource: item.isReadOnlySource,
     }));
 
-  return {
+  return setCachedProjection(`audit:${issue}`, {
     summary: {
       totalTracks: visible.length,
       missingAny,
@@ -365,5 +374,5 @@ export const getMetadataAudit = (issue: MetadataAuditIssue = "all"): MetadataAud
       overriddenTracks,
     },
     albums,
-  };
+  });
 };

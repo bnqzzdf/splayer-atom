@@ -119,12 +119,12 @@ const filteredAlbums = computed<MetadataAuditAlbumItem[]>(() => {
   );
 });
 
-const loadAudit = async (): Promise<void> => {
+const loadAudit = async (force = false): Promise<void> => {
   const seq = ++loadSeq;
   loadState.value = "loading";
   loadError.value = null;
   const requestedRevision = libraryStore.revision;
-  const result = await libraryStore.getMetadataAudit(selectedIssue.value);
+  const result = await libraryStore.getMetadataAudit(selectedIssue.value, force);
   if (seq !== loadSeq) return;
   if (!result.success || !result.data) {
     loadState.value = "error";
@@ -219,7 +219,7 @@ onDeactivated(() => {
               <IconSearch class="size-4 shrink-0 text-on-surface-variant/40" />
             </template>
           </SInput>
-          <SButton variant="secondary" round :loading="loadState === 'loading'" @click="loadAudit">
+          <SButton variant="secondary" round :loading="loadState === 'loading'" @click="loadAudit(true)">
             <template #icon><IconRefreshCw class="size-3.5" /></template>
             {{ t("classical.audit.refresh") }}
           </SButton>
@@ -346,7 +346,7 @@ onDeactivated(() => {
         class="flex flex-1 flex-col items-center justify-center gap-3 px-5 text-sm text-on-surface-variant"
       >
         <span>{{ t("library.loadFailed") }}</span>
-        <SButton variant="secondary" @click="loadAudit">{{ t("classical.audit.refresh") }}</SButton>
+        <SButton variant="secondary" @click="loadAudit(true)">{{ t("classical.audit.refresh") }}</SButton>
       </div>
 
       <div
@@ -464,7 +464,7 @@ onDeactivated(() => {
       :album-id="editorAlbumId"
       :album-name="editorAlbumName"
       :initial-tab="editorTab"
-      @saved="loadAudit"
+      @saved="loadAudit(true)"
     />
   </div>
 </template>

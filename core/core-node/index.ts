@@ -95,6 +95,7 @@ const start = async (): Promise<void> => {
   if (!status.listening) {
     throw new Error(status.error?.message ?? "Atom Core HTTP/WS server failed to start");
   }
+  database.warmLibraryProjectionCache(() => !shuttingDown);
   void streamingControl
     .restoreActiveConnection()
     .catch((error) => coreLog.warn("恢复流媒体服务器连接失败", error));

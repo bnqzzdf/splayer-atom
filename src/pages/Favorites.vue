@@ -81,10 +81,10 @@ const localLoading = ref(false);
 const playingWorkId = ref<string | null>(null);
 const localSnapshot = computed(() => libraryStore.favoritesSnapshot);
 
-const refreshLocalFavorites = async (): Promise<void> => {
+const refreshLocalFavorites = async (force = false): Promise<void> => {
   localLoading.value = true;
   try {
-    await libraryStore.loadFavorites(true);
+    await libraryStore.loadFavorites(force);
   } finally {
     localLoading.value = false;
   }
@@ -207,16 +207,16 @@ const openLocalAlbum = (album: AlbumSummary): void => {
 watch(
   () => libraryStore.revision,
   () => {
-    if (activeScope.value === "local") void refreshLocalFavorites();
+    if (activeScope.value === "local") void refreshLocalFavorites(true);
   },
 );
 
 onMounted(() => {
-  void refreshLocalFavorites();
+  void refreshLocalFavorites(false);
 });
 
 onActivated(() => {
-  void refreshLocalFavorites();
+  void refreshLocalFavorites(false);
 });
 
 const activeTab = computed<FavTab>(() => {

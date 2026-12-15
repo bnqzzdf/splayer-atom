@@ -59,6 +59,13 @@ import { publishLibraryRevision } from "@main/services/libraryRevision";
 import { store } from "@main/store";
 import { getDb, isDbOpen } from "./index";
 import {
+  getCachedProjection,
+  invalidateLibraryProjectionCache,
+  isClassicalIndexesVerified,
+  markClassicalIndexesVerified,
+  setCachedProjection,
+} from "./projectionCache";
+import {
   getAlbumList,
   getAlbumMaterials,
   getAllTracks,
@@ -1181,16 +1188,22 @@ export const rebuildClassicalIndexes = (): void => {
       );
     }
   })();
+  invalidateLibraryProjectionCache();
+  markClassicalIndexesVerified();
 };
 
 export const ensureClassicalIndexes = (): void => {
+  if (isClassicalIndexesVerified()) return;
   const database = getDb();
   const trackCount = (
     database
       .prepare(`SELECT COUNT(*) AS count FROM tracks WHERE ${excludeCueContainer()}`)
       .get() as { count: number }
   ).count;
-  if (trackCount === 0) return;
+  if (trackCount === 0) {
+    markClassicalIndexesVerified();
+    return;
+  }
 
   const ftsCount = (
     database.prepare("SELECT COUNT(*) AS count FROM library_fts").get() as { count: number }
@@ -1204,7 +1217,9 @@ export const ensureClassicalIndexes = (): void => {
 
   if (ftsCount === 0 || (peopleCount === 0 && worksCount === 0)) {
     rebuildClassicalIndexes();
+    return;
   }
+  markClassicalIndexesVerified();
 };
 
 const buildFtsMatchQuery = (rawQuery: string): string | null => {
@@ -1356,14 +1371,13 @@ const loadTrackCreditIndex = (): {
   return { peopleById, creditsByTrack, trackIdsByComposer, trackIdsByPerson, trackIdsByPersonRole };
 };
 
-const filterVisibleTracks = (
-  params: LibraryFilterParams = {},
-  options: { skipFacet?: keyof LibraryFilterParams } = {},
-): {
-  tracks: Track[];
+interface VisibleTrackDataset {
+  visible: Track[];
   albumDiscCounts: Map<string, number>;
   creditIndex: ReturnType<typeof loadTrackCreditIndex>;
-} => {
+}
+
+const loadVisibleTrackDataset = (): VisibleTrackDataset => {
   ensureClassicalIndexes();
   const allTracks = getAllTracks();
   const cueContainers = new Set<string>();
@@ -1371,15 +1385,25 @@ const filterVisibleTracks = (
     if (track.cueAudioPath) cueContainers.add(track.cueAudioPath);
   }
   const visible = allTracks.filter((track) => !track.path || !cueContainers.has(track.path));
-  const albumDiscCounts = loadAlbumDiscCounts(visible);
-  const creditIndex = loadTrackCreditIndex();
+  return {
+    visible,
+    albumDiscCounts: loadAlbumDiscCounts(visible),
+    creditIndex: loadTrackCreditIndex(),
+  };
+};
 
+const filterDatasetTracks = (
+  dataset: VisibleTrackDataset,
+  params: LibraryFilterParams = {},
+  options: { skipFacet?: keyof LibraryFilterParams } = {},
+): Track[] => {
+  const { visible, albumDiscCounts, creditIndex } = dataset;
   const skip = options.skipFacet;
   const ftsIds =
     params.q?.trim() && skip !== "q" ? new Set(searchTrackIdsViaFts(params.q) ?? []) : null;
   const normQuery = params.q?.trim() && skip !== "q" ? normalizeSearchText(params.q) : "";
 
-  const filtered = visible.filter((track) => {
+  return visible.filter((track) => {
     if (params.composerId && skip !== "composerId") {
       if (!creditIndex.trackIdsByComposer.get(params.composerId)?.has(track.id)) return false;
     }
@@ -1443,13 +1467,67 @@ const filterVisibleTracks = (
     }
     return true;
   });
+};
 
-  return { tracks: filtered, albumDiscCounts, creditIndex };
+const filterVisibleTracks = (
+  params: LibraryFilterParams = {},
+  options: { skipFacet?: keyof LibraryFilterParams } = {},
+): {
+  tracks: Track[];
+  albumDiscCounts: Map<string, number>;
+  creditIndex: ReturnType<typeof loadTrackCreditIndex>;
+} => {
+  const dataset = loadVisibleTrackDataset();
+  return {
+    tracks: filterDatasetTracks(dataset, params, options),
+    albumDiscCounts: dataset.albumDiscCounts,
+    creditIndex: dataset.creditIndex,
+  };
+};
+
+const sortComposers = (
+  items: ComposerSummary[],
+  sort = "works",
+  order: "asc" | "desc" = "asc",
+): ComposerSummary[] => {
+  const dir = order === "desc" ? -1 : 1;
+  items.sort((a, b) => {
+    if (sort === "name") return dir * a.sortName.localeCompare(b.sortName);
+    if (sort === "birthYear") {
+      return dir * ((a.birthYear ?? 9999) - (b.birthYear ?? 9999));
+    }
+    if (sort === "tracks") return -dir * (a.trackCount - b.trackCount) || a.sortName.localeCompare(b.sortName);
+    return (
+      -dir * (a.workCount - b.workCount) ||
+      -(a.recordingCount - b.recordingCount) ||
+      -(a.trackCount - b.trackCount) ||
+      a.sortName.localeCompare(b.sortName)
+    );
+  });
+  return items;
 };
 
 export const getComposers = (
   params: Pick<LibraryFilterParams, "q" | "period" | "sort" | "order"> = {},
 ): ComposerSummary[] => {
+  const hasQuery = Boolean(params.q?.trim());
+  const sort = params.sort ?? "works";
+  const order = params.order ?? "asc";
+  const targetPeriod = params.period?.trim().toLowerCase();
+
+  if (!hasQuery) {
+    const cached = getCachedProjection<ComposerSummary[]>("composers:default", {
+      persistent: true,
+    });
+    if (cached) {
+      if (!targetPeriod && sort === "works" && order === "asc") return cached;
+      const copy = targetPeriod
+        ? cached.filter((item) => (item.period ?? "").toLowerCase() === targetPeriod)
+        : [...cached];
+      return sort === "works" && order === "asc" ? copy : sortComposers(copy, sort, order);
+    }
+  }
+
   ensureClassicalIndexes();
   const database = getDb();
   const rows = database
@@ -1494,8 +1572,32 @@ export const getComposers = (
     });
   }
 
+  const allSummaries: ComposerSummary[] = rows.map((row) => {
+    const stats = workStats.get(row.id);
+    return {
+      id: row.id,
+      name: row.name,
+      sortName: row.sort_name,
+      period: row.period ?? undefined,
+      birthYear: row.birth_year ?? undefined,
+      deathYear: row.death_year ?? undefined,
+      workCount: stats?.workCount ?? 0,
+      recordingCount: stats?.recordingCount ?? 0,
+      albumCount: row.album_count,
+      trackCount: row.track_count,
+      cover: row.cover ?? undefined,
+    };
+  });
+
+  const baseDefault = sortComposers([...allSummaries], "works", "asc");
+  setCachedProjection("composers:default", baseDefault, { persistent: true });
+
+  if (!hasQuery && !targetPeriod && sort === "works" && order === "asc") {
+    return baseDefault;
+  }
+
   const aliasesByPerson = new Map<string, string[]>();
-  if (params.q?.trim()) {
+  if (hasQuery) {
     const aliasRows = database
       .prepare("SELECT person_id, alias_normalized FROM person_aliases")
       .all() as Array<{ person_id: string; alias_normalized: string }>;
@@ -1507,55 +1609,38 @@ export const getComposers = (
   }
 
   const normQuery = params.q?.trim() ? normalizeSearchText(params.q) : "";
-  const targetPeriod = params.period?.trim().toLowerCase();
-
-  const summaries: ComposerSummary[] = rows
-    .filter((row) => {
-      if (targetPeriod && (row.period ?? "").toLowerCase() !== targetPeriod) return false;
-      if (normQuery) {
-        const aliases = aliasesByPerson.get(row.id) ?? [];
-        const matched =
-          normalizeSearchText(row.name).includes(normQuery) ||
-          normalizeSearchText(row.sort_name).includes(normQuery) ||
-          aliases.some((alias) => alias.includes(normQuery));
-        if (!matched) return false;
-      }
-      return true;
-    })
-    .map((row) => {
-      const stats = workStats.get(row.id);
-      return {
-        id: row.id,
-        name: row.name,
-        sortName: row.sort_name,
-        period: row.period ?? undefined,
-        birthYear: row.birth_year ?? undefined,
-        deathYear: row.death_year ?? undefined,
-        workCount: stats?.workCount ?? 0,
-        recordingCount: stats?.recordingCount ?? 0,
-        albumCount: row.album_count,
-        trackCount: row.track_count,
-        cover: row.cover ?? undefined,
-      };
-    });
-
-  const dir = params.order === "desc" ? -1 : 1;
-  const sort = params.sort ?? "works";
-  summaries.sort((a, b) => {
-    if (sort === "name") return dir * a.sortName.localeCompare(b.sortName);
-    if (sort === "birthYear") {
-      return dir * ((a.birthYear ?? 9999) - (b.birthYear ?? 9999));
+  const filtered = baseDefault.filter((item) => {
+    if (targetPeriod && (item.period ?? "").toLowerCase() !== targetPeriod) return false;
+    if (normQuery) {
+      const aliases = aliasesByPerson.get(item.id) ?? [];
+      const matched =
+        normalizeSearchText(item.name).includes(normQuery) ||
+        normalizeSearchText(item.sortName).includes(normQuery) ||
+        aliases.some((alias) => alias.includes(normQuery));
+      if (!matched) return false;
     }
-    if (sort === "tracks") return -dir * (a.trackCount - b.trackCount) || a.sortName.localeCompare(b.sortName);
+    return true;
+  });
+
+  return sort === "works" && order === "asc" ? filtered : sortComposers(filtered, sort, order);
+};
+
+const sortPerformers = (
+  items: PerformerSummary[],
+  sort = "tracks",
+  order: "asc" | "desc" = "asc",
+): PerformerSummary[] => {
+  const dir = order === "desc" ? -1 : 1;
+  items.sort((a, b) => {
+    if (sort === "name") return dir * a.sortName.localeCompare(b.sortName);
+    if (sort === "works") return -dir * (a.workCount - b.workCount) || a.sortName.localeCompare(b.sortName);
     return (
-      -dir * (a.workCount - b.workCount) ||
-      -(a.recordingCount - b.recordingCount) ||
-      -(a.trackCount - b.trackCount) ||
+      -dir * (a.trackCount - b.trackCount) ||
+      -(a.albumCount - b.albumCount) ||
       a.sortName.localeCompare(b.sortName)
     );
   });
-
-  return summaries;
+  return items;
 };
 
 export const getPerformers = (
@@ -1566,144 +1651,158 @@ export const getPerformers = (
     order?: "asc" | "desc";
   } = {},
 ): PerformerSummary[] => {
+  const sort = params.sort ?? "tracks";
+  const order = params.order ?? "asc";
+  const normQuery = params.q?.trim() ? normalizeSearchText(params.q) : "";
+
+  if (!params.role) {
+    const cached = getCachedProjection<PerformerSummary[]>("performers:default", {
+      persistent: true,
+    });
+    if (cached) {
+      if (!normQuery && sort === "tracks" && order === "asc") return cached;
+      const filtered = normQuery
+        ? cached.filter(
+            (item) =>
+              normalizeSearchText(item.name).includes(normQuery) ||
+              normalizeSearchText(item.sortName).includes(normQuery),
+          )
+        : [...cached];
+      return sort === "tracks" && order === "asc"
+        ? filtered
+        : sortPerformers(filtered, sort, order);
+    }
+  }
+
   ensureClassicalIndexes();
   const database = getDb();
-  const rows = database
+  const roleFilterSql = params.role ? "AND tc.role = ?" : "";
+  const queryArgs = params.role ? [params.role] : [];
+
+  const personRows = database
     .prepare(
-      `SELECT p.id, p.name, p.sort_name, tc.role, tc.track_id, t.work_id, t.cover,
-              CASE WHEN t.album IS NOT NULL THEN json_extract(t.album, '$.id') END AS album_id
+      `SELECT p.id, p.name, p.sort_name,
+              COUNT(DISTINCT tc.track_id) AS track_count,
+              COUNT(DISTINCT t.work_id) AS work_count,
+              COUNT(DISTINCT CASE WHEN t.album IS NOT NULL THEN json_extract(t.album, '$.id') END) AS album_count,
+              MAX(t.cover) AS cover
        FROM people p
        JOIN track_credits tc ON tc.person_id = p.id
        JOIN tracks t ON t.id = tc.track_id
-       WHERE tc.role != 'composer'`,
+       WHERE tc.role != 'composer' ${roleFilterSql}
+       GROUP BY p.id`,
     )
-    .all() as Array<{
+    .all(...queryArgs) as Array<{
     id: string;
     name: string;
     sort_name: string;
-    role: ClassicalPersonRole;
-    track_id: string;
-    work_id: string | null;
+    track_count: number;
+    work_count: number;
+    album_count: number;
     cover: string | null;
-    album_id: string | null;
   }>;
 
-  const grouped = new Map<
-    string,
-    {
-      id: string;
-      name: string;
-      sortName: string;
-      roleCounts: Map<ClassicalPersonRole, number>;
-      tracks: Set<string>;
-      works: Set<string>;
-      albums: Set<string>;
-      cover?: string;
-    }
-  >();
+  const roleRows = database
+    .prepare(
+      `SELECT tc.person_id, tc.role, COUNT(*) AS cnt
+       FROM track_credits tc
+       JOIN tracks t ON t.id = tc.track_id
+       WHERE tc.role != 'composer' ${roleFilterSql}
+       GROUP BY tc.person_id, tc.role`,
+    )
+    .all(...queryArgs) as Array<{
+    person_id: string;
+    role: ClassicalPersonRole;
+    cnt: number;
+  }>;
 
-  for (const row of rows) {
-    if (params.role && row.role !== params.role) continue;
-    const entry = grouped.get(row.id) ?? {
+  const rolesByPerson = new Map<string, Array<{ role: ClassicalPersonRole; count: number }>>();
+  for (const row of roleRows) {
+    const list = rolesByPerson.get(row.person_id) ?? [];
+    list.push({ role: row.role, count: row.cnt });
+    rolesByPerson.set(row.person_id, list);
+  }
+
+  const allSummaries: PerformerSummary[] = personRows.map((row) => {
+    const roleEntries = rolesByPerson.get(row.id) ?? [];
+    const roles = roleEntries
+      .map((item) => item.role)
+      .sort((a, b) => ROLE_PRIORITY[a] - ROLE_PRIORITY[b]);
+    const primaryRole =
+      params.role ??
+      [...roleEntries].sort(
+        (a, b) => b.count - a.count || ROLE_PRIORITY[a.role] - ROLE_PRIORITY[b.role],
+      )[0]?.role ??
+      "performer";
+    return {
       id: row.id,
       name: row.name,
       sortName: row.sort_name,
-      roleCounts: new Map<ClassicalPersonRole, number>(),
-      tracks: new Set<string>(),
-      works: new Set<string>(),
-      albums: new Set<string>(),
-      cover: undefined,
+      roles,
+      primaryRole,
+      workCount: row.work_count,
+      albumCount: row.album_count,
+      trackCount: row.track_count,
+      cover: row.cover ?? undefined,
     };
-    entry.roleCounts.set(row.role, (entry.roleCounts.get(row.role) ?? 0) + 1);
-    entry.tracks.add(row.track_id);
-    if (row.work_id) entry.works.add(row.work_id);
-    if (row.album_id) entry.albums.add(row.album_id);
-    if (!entry.cover && row.cover) entry.cover = row.cover;
-    grouped.set(row.id, entry);
-  }
-
-  const normQuery = params.q?.trim() ? normalizeSearchText(params.q) : "";
-  const summaries: PerformerSummary[] = [...grouped.values()]
-    .filter((item) => {
-      if (!normQuery) return true;
-      return (
-        normalizeSearchText(item.name).includes(normQuery) ||
-        normalizeSearchText(item.sortName).includes(normQuery)
-      );
-    })
-    .map((item) => {
-      const roles = [...item.roleCounts.keys()].sort(
-        (a, b) => ROLE_PRIORITY[a] - ROLE_PRIORITY[b],
-      );
-      const primaryRole =
-        params.role ??
-        [...item.roleCounts.entries()].sort(
-          (a, b) => b[1] - a[1] || ROLE_PRIORITY[a[0]] - ROLE_PRIORITY[b[0]],
-        )[0]?.[0] ??
-        "performer";
-      return {
-        id: item.id,
-        name: item.name,
-        sortName: item.sortName,
-        roles,
-        primaryRole,
-        workCount: item.works.size,
-        albumCount: item.albums.size,
-        trackCount: item.tracks.size,
-        cover: item.cover,
-      };
-    });
-
-  const dir = params.order === "desc" ? -1 : 1;
-  const sort = params.sort ?? "tracks";
-  summaries.sort((a, b) => {
-    if (sort === "name") return dir * a.sortName.localeCompare(b.sortName);
-    if (sort === "works") return -dir * (a.workCount - b.workCount) || a.sortName.localeCompare(b.sortName);
-    return (
-      -dir * (a.trackCount - b.trackCount) ||
-      -(a.albumCount - b.albumCount) ||
-      a.sortName.localeCompare(b.sortName)
-    );
   });
 
-  return summaries;
+  if (!params.role) {
+    const baseDefault = sortPerformers([...allSummaries], "tracks", "asc");
+    setCachedProjection("performers:default", baseDefault, { persistent: true });
+    if (!normQuery && sort === "tracks" && order === "asc") return baseDefault;
+    const filtered = normQuery
+      ? baseDefault.filter(
+          (item) =>
+            normalizeSearchText(item.name).includes(normQuery) ||
+            normalizeSearchText(item.sortName).includes(normQuery),
+        )
+      : [...baseDefault];
+    return sort === "tracks" && order === "asc"
+      ? filtered
+      : sortPerformers(filtered, sort, order);
+  }
+
+  const filtered = normQuery
+    ? allSummaries.filter(
+        (item) =>
+          normalizeSearchText(item.name).includes(normQuery) ||
+          normalizeSearchText(item.sortName).includes(normQuery),
+      )
+    : allSummaries;
+  return sortPerformers(filtered, sort, order);
 };
 
-const loadWorkSummaries = (filterTrackIds?: Set<string>): WorkSummary[] => {
-  ensureClassicalIndexes();
-  const database = getDb();
-  const workRows = database
-    .prepare(
-      `SELECT w.id, w.composer_id, p.name AS composer_name, w.title, w.catalog_type,
-              w.catalog_number, w.catalog_sort_key, w.form_genre, w.period
-       FROM works w
-       LEFT JOIN people p ON p.id = w.composer_id`,
-    )
-    .all() as Array<{
-    id: string;
-    composer_id: string | null;
-    composer_name: string | null;
-    title: string;
-    catalog_type: string | null;
-    catalog_number: string | null;
-    catalog_sort_key: string | null;
-    form_genre: string | null;
-    period: string | null;
-  }>;
+interface WorkSummaryRow {
+  id: string;
+  composer_id: string | null;
+  composer_name: string | null;
+  title: string;
+  catalog_type: string | null;
+  catalog_number: string | null;
+  catalog_sort_key: string | null;
+  form_genre: string | null;
+  period: string | null;
+}
 
-  const recRows = database.prepare("SELECT * FROM work_recordings").all() as Array<{
-    id: string;
-    work_id: string;
-    album_id: string;
-    cover: string | null;
-    track_count: number;
-    formats_json: string;
-    conductors_json: string;
-    ensembles_json: string;
-    track_ids_json: string;
-  }>;
+interface WorkRecSummaryRow {
+  id: string;
+  work_id: string;
+  album_id: string;
+  cover: string | null;
+  track_count: number;
+  formats_json: string;
+  conductors_json: string;
+  ensembles_json: string;
+  track_ids_json: string;
+}
 
-  const recsByWork = new Map<string, typeof recRows>();
+const aggregateWorkSummaries = (
+  workRows: WorkSummaryRow[],
+  recRows: WorkRecSummaryRow[],
+  filterTrackIds?: Set<string>,
+): WorkSummary[] => {
+  const recsByWork = new Map<string, WorkRecSummaryRow[]>();
   for (const rec of recRows) {
     if (filterTrackIds) {
       const trackIds = parseJsonSafe<string[]>(rec.track_ids_json) ?? [];
@@ -1762,6 +1861,120 @@ const loadWorkSummaries = (filterTrackIds?: Set<string>): WorkSummary[] => {
   return summaries;
 };
 
+const loadWorkSummaries = (filterTrackIds?: Set<string>): WorkSummary[] => {
+  if (!filterTrackIds) {
+    const cached =
+      getCachedProjection<WorkSummary[]>("works:base") ??
+      getCachedProjection<WorkSummary[]>("works:default", { persistent: true });
+    if (cached) return cached;
+  }
+  ensureClassicalIndexes();
+  const database = getDb();
+  const workRows = database
+    .prepare(
+      `SELECT w.id, w.composer_id, p.name AS composer_name, w.title, w.catalog_type,
+              w.catalog_number, w.catalog_sort_key, w.form_genre, w.period
+       FROM works w
+       LEFT JOIN people p ON p.id = w.composer_id`,
+    )
+    .all() as WorkSummaryRow[];
+
+  const recRows = database.prepare("SELECT * FROM work_recordings").all() as WorkRecSummaryRow[];
+  const summaries = aggregateWorkSummaries(workRows, recRows, filterTrackIds);
+  return filterTrackIds ? summaries : setCachedProjection("works:base", summaries);
+};
+
+const sortWorkSummaries = (
+  summaries: WorkSummary[],
+  sort = "recordings",
+  order: "asc" | "desc" = "asc",
+): WorkSummary[] => {
+  const dir = order === "desc" ? -1 : 1;
+  summaries.sort((a, b) => {
+    if (sort === "catalog") {
+      const aKey = a.catalogSortKey ?? `zzz:${a.title.toLowerCase()}`;
+      const bKey = b.catalogSortKey ?? `zzz:${b.title.toLowerCase()}`;
+      return dir * aKey.localeCompare(bKey);
+    }
+    if (sort === "title") return dir * a.title.localeCompare(b.title);
+    return (
+      -dir * (a.recordingCount - b.recordingCount) ||
+      (a.catalogSortKey ?? "zzz").localeCompare(b.catalogSortKey ?? "zzz") ||
+      a.title.localeCompare(b.title)
+    );
+  });
+  return summaries;
+};
+
+const loadPersonMatchedData = (
+  personId: string,
+  roleFilter?: "composer",
+): { trackIds: Set<string>; albumIds: Set<string> } => {
+  ensureClassicalIndexes();
+  const database = getDb();
+  const roleSql = roleFilter ? "AND tc.role = ?" : "";
+  const queryArgs = roleFilter ? [personId, roleFilter] : [personId];
+  const rows = database
+    .prepare(
+      `SELECT DISTINCT t.id, t.path, t.cue_path, t.cue_audio_path, t.album
+       FROM track_credits tc
+       JOIN tracks t ON t.id = tc.track_id
+       WHERE tc.person_id = ? ${roleSql}`,
+    )
+    .all(...queryArgs) as Array<{
+    id: string;
+    path: string;
+    cue_path: string | null;
+    cue_audio_path: string | null;
+    album: string | null;
+  }>;
+
+  const trackIds = new Set<string>();
+  const albumIds = new Set<string>();
+  for (const row of rows) {
+    trackIds.add(row.id);
+    if (!row.album) continue;
+    const album = parseJsonSafe<Album>(row.album);
+    if (album?.name) {
+      albumIds.add(createLocalAlbumId(album.name, row.cue_path ?? row.cue_audio_path ?? row.path));
+    }
+  }
+  return { trackIds, albumIds };
+};
+
+const loadWorkSummariesForPerson = (
+  personId: string,
+  matchedTrackIds: Set<string>,
+  roleFilter?: "composer",
+): WorkSummary[] => {
+  if (matchedTrackIds.size === 0) return [];
+  const database = getDb();
+  const roleSql = roleFilter ? "AND tc.role = ?" : "";
+  const queryArgs = roleFilter ? [personId, roleFilter] : [personId];
+  const workSubquery = `
+    SELECT DISTINCT t.work_id
+    FROM track_credits tc
+    JOIN tracks t ON t.id = tc.track_id
+    WHERE tc.person_id = ? ${roleSql} AND t.work_id IS NOT NULL
+  `;
+  const workRows = database
+    .prepare(
+      `SELECT w.id, w.composer_id, p.name AS composer_name, w.title, w.catalog_type,
+              w.catalog_number, w.catalog_sort_key, w.form_genre, w.period
+       FROM works w
+       LEFT JOIN people p ON p.id = w.composer_id
+       WHERE w.id IN (${workSubquery})`,
+    )
+    .all(...queryArgs) as WorkSummaryRow[];
+
+  if (workRows.length === 0) return [];
+  const recRows = database
+    .prepare(`SELECT * FROM work_recordings WHERE work_id IN (${workSubquery})`)
+    .all(...queryArgs) as WorkRecSummaryRow[];
+
+  return aggregateWorkSummaries(workRows, recRows, matchedTrackIds);
+};
+
 const hasActiveFilters = (params: LibraryFilterParams = {}): boolean =>
   Boolean(
     params.composerId ||
@@ -1776,27 +1989,55 @@ const hasActiveFilters = (params: LibraryFilterParams = {}): boolean =>
   );
 
 export const getWorks = (params: LibraryFilterParams = {}): WorkSummary[] => {
-  const filterSet = hasActiveFilters(params)
-    ? new Set(filterVisibleTracks(params).tracks.map((t) => t.id))
-    : undefined;
-  const summaries = loadWorkSummaries(filterSet);
-
-  const dir = params.order === "desc" ? -1 : 1;
+  const active = hasActiveFilters(params);
   const sort = params.sort ?? "recordings";
-  summaries.sort((a, b) => {
-    if (sort === "catalog") {
-      const aKey = a.catalogSortKey ?? `zzz:${a.title.toLowerCase()}`;
-      const bKey = b.catalogSortKey ?? `zzz:${b.title.toLowerCase()}`;
-      return dir * aKey.localeCompare(bKey);
-    }
-    if (sort === "title") return dir * a.title.localeCompare(b.title);
-    return (
-      -dir * (a.recordingCount - b.recordingCount) ||
-      (a.catalogSortKey ?? "zzz").localeCompare(b.catalogSortKey ?? "zzz") ||
-      a.title.localeCompare(b.title)
-    );
-  });
+  const order = params.order ?? "asc";
+  if (!active && sort === "recordings" && order === "asc") {
+    const cached = getCachedProjection<WorkSummary[]>("works:default", { persistent: true });
+    if (cached) return cached;
+  }
 
+  const onlyComposer =
+    Boolean(params.composerId) &&
+    !params.performerId &&
+    !params.performerRole &&
+    !params.period &&
+    !params.label &&
+    !params.format &&
+    !params.container &&
+    !params.decade &&
+    !params.q?.trim();
+  const onlyPerformer =
+    Boolean(params.performerId) &&
+    !params.composerId &&
+    !params.performerRole &&
+    !params.period &&
+    !params.label &&
+    !params.format &&
+    !params.container &&
+    !params.decade &&
+    !params.q?.trim();
+
+  let summaries: WorkSummary[];
+  if (onlyComposer && params.composerId) {
+    const matched = loadPersonMatchedData(params.composerId, "composer");
+    summaries = loadWorkSummariesForPerson(params.composerId, matched.trackIds, "composer");
+  } else if (onlyPerformer && params.performerId) {
+    const matched = loadPersonMatchedData(params.performerId);
+    summaries = loadWorkSummariesForPerson(params.performerId, matched.trackIds);
+  } else {
+    const filterSet = active
+      ? new Set(filterVisibleTracks(params).tracks.map((t) => t.id))
+      : undefined;
+    const loaded = loadWorkSummaries(filterSet);
+    summaries = filterSet ? loaded : [...loaded];
+  }
+
+  sortWorkSummaries(summaries, sort, order);
+
+  if (!active && sort === "recordings" && order === "asc") {
+    return setCachedProjection("works:default", summaries, { persistent: true });
+  }
   return summaries;
 };
 
@@ -1871,11 +2112,19 @@ export const getWorkDetail = (id: string): WorkDetail | null => {
 };
 
 export const getComposerDetail = (id: string): ComposerDetail | null => {
+  const cached = getCachedProjection<ComposerDetail>(`composerDetail:${id}`);
+  if (cached) return cached;
+
   const composer = getComposers().find((item) => item.id === id);
   if (!composer) return null;
 
-  const works = getWorks({ composerId: id, sort: "catalog" });
-  const albums = getFilteredAlbums({ composerId: id });
+  const matched = loadPersonMatchedData(id, "composer");
+  const works = sortWorkSummaries(
+    loadWorkSummariesForPerson(id, matched.trackIds, "composer"),
+    "catalog",
+    "asc",
+  );
+  const albums = getAlbumList().filter((album) => matched.albumIds.has(album.id));
 
   const database = getDb();
   const topRows = database
@@ -1895,26 +2144,34 @@ export const getComposerDetail = (id: string): ComposerDetail | null => {
     .map((row) => performerById.get(row.person_id))
     .filter((p): p is PerformerSummary => p !== undefined);
 
-  return {
+  return setCachedProjection(`composerDetail:${id}`, {
     composer,
     works,
     albums,
     topPerformers,
-  };
+  });
 };
 
 export const getPerformerDetail = (id: string): PerformerDetail | null => {
+  const cached = getCachedProjection<PerformerDetail>(`performerDetail:${id}`);
+  if (cached) return cached;
+
   const performer = getPerformers().find((item) => item.id === id);
   if (!performer) return null;
 
-  const works = getWorks({ performerId: id });
-  const albums = getFilteredAlbums({ performerId: id });
+  const matched = loadPersonMatchedData(id);
+  const works = sortWorkSummaries(
+    loadWorkSummariesForPerson(id, matched.trackIds),
+    "recordings",
+    "asc",
+  );
+  const albums = getAlbumList().filter((album) => matched.albumIds.has(album.id));
 
-  return {
+  return setCachedProjection(`performerDetail:${id}`, {
     performer,
     works,
     albums,
-  };
+  });
 };
 
 export const getFilteredTracks = (params: LibraryFilterParams = {}): Track[] => {
@@ -2016,11 +2273,22 @@ const rowToBoxSetSummary = (row: BoxSetRow): BoxSetSummary => ({
 export const getBoxSets = (
   params: { q?: string; sort?: string; order?: "asc" | "desc" } = {},
 ): BoxSetSummary[] => {
-  ensureClassicalIndexes();
-  const rows = getDb().prepare("SELECT * FROM box_sets").all() as BoxSetRow[];
-  let items = rows.map(rowToBoxSetSummary);
-
   const q = params.q?.trim();
+  const sort = params.sort ?? "title";
+  const order = params.order ?? "asc";
+  if (!q && sort === "title" && order === "asc") {
+    const cached = getCachedProjection<BoxSetSummary[]>("boxSets:default", { persistent: true });
+    if (cached) return cached;
+  }
+
+  let base = getCachedProjection<BoxSetSummary[]>("boxSets:base");
+  if (!base) {
+    ensureClassicalIndexes();
+    const rows = getDb().prepare("SELECT * FROM box_sets").all() as BoxSetRow[];
+    base = setCachedProjection("boxSets:base", rows.map(rowToBoxSetSummary));
+  }
+
+  let items = [...base];
   if (q) {
     const normQ = normalizeSearchText(q);
     items = items.filter((item) => {
@@ -2033,8 +2301,7 @@ export const getBoxSets = (
     });
   }
 
-  const sort = params.sort ?? "title";
-  const dir = params.order === "desc" ? -1 : 1;
+  const dir = order === "desc" ? -1 : 1;
   items.sort((a, b) => {
     if (sort === "discs" || sort === "discCount") {
       return (a.discCount - b.discCount) * dir || a.sortTitle.localeCompare(b.sortTitle);
@@ -2048,10 +2315,15 @@ export const getBoxSets = (
     return a.sortTitle.localeCompare(b.sortTitle) * dir;
   });
 
+  if (!q && sort === "title" && order === "asc") {
+    return setCachedProjection("boxSets:default", items, { persistent: true });
+  }
   return items;
 };
 
 export const getBoxSetDetail = (id: string): BoxSetDetail | null => {
+  const cached = getCachedProjection<BoxSetDetail>(`boxSetDetail:${id}`);
+  if (cached) return cached;
   ensureClassicalIndexes();
   const database = getDb();
   const boxRow = database.prepare("SELECT * FROM box_sets WHERE id = ? LIMIT 1").get(id) as
@@ -2184,12 +2456,12 @@ export const getBoxSetDetail = (id: string): BoxSetDetail | null => {
     }
   }
 
-  return {
+  return setCachedProjection(`boxSetDetail:${id}`, {
     boxSet,
     discs,
     works,
     materials: [...materialsByPath.values()],
-  };
+  });
 };
 
 export const applyBoxSetOverride = (request: BoxSetOverrideRequest): BoxSetSummary[] => {
@@ -2316,136 +2588,193 @@ const toSortedFacetOptions = (
       ...(entry.role ? { role: entry.role } : {}),
     }));
 
-export const getLibraryFacets = (params: LibraryFilterParams = {}): LibraryFacets => {
-  ensureClassicalIndexes();
+const FORMAT_ORDER: AudioFormatBucket[] = ["dsd", "hires", "cd", "lossy"];
+const CONTAINER_ORDER: ContainerFilter[] = ["boxset", "multidisc", "single", "sacd", "cue"];
 
-  // 每个维度排除自身筛选条件以支持直观的多选切换，同时受其他活跃条件约束
-  const buildComposerFacets = (): LibraryFacetOption[] => {
-    const { tracks, creditIndex } = filterVisibleTracks(params, { skipFacet: "composerId" });
-    const counts = new Map<string, { label: string; count: number }>();
-    for (const track of tracks) {
-      const seen = new Set<string>();
-      for (const c of creditIndex.creditsByTrack.get(track.id) ?? []) {
-        if (c.role !== "composer" || seen.has(c.personId)) continue;
-        seen.add(c.personId);
-        const person = creditIndex.peopleById.get(c.personId);
-        if (!person) continue;
-        const cur = counts.get(person.id) ?? { label: person.name, count: 0 };
-        cur.count++;
-        counts.set(person.id, cur);
-      }
-    }
-    return toSortedFacetOptions(counts);
-  };
-
-  const buildPerformerFacets = (): LibraryFacetOption[] => {
-    const { tracks, creditIndex } = filterVisibleTracks(params, { skipFacet: "performerId" });
-    const counts = new Map<string, { label: string; count: number; role?: ClassicalPersonRole }>();
-    for (const track of tracks) {
-      const seen = new Set<string>();
-      for (const c of creditIndex.creditsByTrack.get(track.id) ?? []) {
-        if (c.role === "composer") continue;
-        if (params.performerRole && c.role !== params.performerRole) continue;
-        if (seen.has(c.personId)) continue;
-        seen.add(c.personId);
-        const person = creditIndex.peopleById.get(c.personId);
-        if (!person) continue;
-        const cur = counts.get(person.id) ?? { label: person.name, count: 0, role: c.role };
-        cur.count++;
-        if (cur.role && ROLE_PRIORITY[c.role] < ROLE_PRIORITY[cur.role]) cur.role = c.role;
-        counts.set(person.id, cur);
-      }
-    }
-    return toSortedFacetOptions(counts);
-  };
-
-  const buildPeriodFacets = (): LibraryFacetOption[] => {
-    const { tracks, creditIndex } = filterVisibleTracks(params, { skipFacet: "period" });
-    const counts = new Map<string, { label: string; count: number }>();
-    for (const track of tracks) {
-      const periods = new Set<string>();
-      for (const c of creditIndex.creditsByTrack.get(track.id) ?? []) {
-        if (c.role !== "composer") continue;
-        const period = creditIndex.peopleById.get(c.personId)?.period;
-        if (period) periods.add(period);
-      }
-      if (periods.size === 0) {
-        const inferred = inferPeriodFromGenre(track.genre);
-        if (inferred) periods.add(inferred);
-      }
-      for (const period of periods) {
-        const cur = counts.get(period) ?? { label: period, count: 0 };
-        cur.count++;
-        counts.set(period, cur);
-      }
-    }
-    return toSortedFacetOptions(counts, 16);
-  };
-
-  const buildLabelFacets = (): LibraryFacetOption[] => {
-    const { tracks } = filterVisibleTracks(params, { skipFacet: "label" });
-    const counts = new Map<string, { label: string; count: number }>();
-    for (const track of tracks) {
-      const label = track.label?.trim();
-      if (!label) continue;
-      const cur = counts.get(label) ?? { label, count: 0 };
+const buildFacetBundle = (
+  tracksByFacet: {
+    composer: Track[];
+    performer: Track[];
+    period: Track[];
+    label: Track[];
+    format: Track[];
+    container: Track[];
+    decade: Track[];
+  },
+  creditIndex: ReturnType<typeof loadTrackCreditIndex>,
+  albumDiscCounts: Map<string, number>,
+  performerRole?: ClassicalPersonRole,
+): LibraryFacets => {
+  const composerCounts = new Map<string, { label: string; count: number }>();
+  for (const track of tracksByFacet.composer) {
+    const seen = new Set<string>();
+    for (const c of creditIndex.creditsByTrack.get(track.id) ?? []) {
+      if (c.role !== "composer" || seen.has(c.personId)) continue;
+      seen.add(c.personId);
+      const person = creditIndex.peopleById.get(c.personId);
+      if (!person) continue;
+      const cur = composerCounts.get(person.id) ?? { label: person.name, count: 0 };
       cur.count++;
-      counts.set(label, cur);
+      composerCounts.set(person.id, cur);
     }
-    return toSortedFacetOptions(counts);
-  };
+  }
 
-  const buildFormatFacets = (): LibraryFacetOption[] => {
-    const { tracks } = filterVisibleTracks(params, { skipFacet: "format" });
-    const counts = new Map<string, { label: string; count: number }>();
-    for (const track of tracks) {
-      const bucket = classifyAudioFormatBucket(track);
-      const cur = counts.get(bucket) ?? { label: FORMAT_LABELS[bucket], count: 0 };
+  const performerCounts = new Map<string, { label: string; count: number; role?: ClassicalPersonRole }>();
+  for (const track of tracksByFacet.performer) {
+    const seen = new Set<string>();
+    for (const c of creditIndex.creditsByTrack.get(track.id) ?? []) {
+      if (c.role === "composer") continue;
+      if (performerRole && c.role !== performerRole) continue;
+      if (seen.has(c.personId)) continue;
+      seen.add(c.personId);
+      const person = creditIndex.peopleById.get(c.personId);
+      if (!person) continue;
+      const cur = performerCounts.get(person.id) ?? { label: person.name, count: 0, role: c.role };
       cur.count++;
-      counts.set(bucket, cur);
+      if (cur.role && ROLE_PRIORITY[c.role] < ROLE_PRIORITY[cur.role]) cur.role = c.role;
+      performerCounts.set(person.id, cur);
     }
-    const order: AudioFormatBucket[] = ["dsd", "hires", "cd", "lossy"];
-    return order
-      .map((key): LibraryFacetOption | null => {
-        const entry = counts.get(key);
-        return entry ? { value: key, label: entry.label, count: entry.count } : null;
-      })
-      .filter((item): item is LibraryFacetOption => item !== null);
-  };
+  }
 
-  const buildContainerFacets = (): LibraryFacetOption[] => {
-    const { tracks, albumDiscCounts } = filterVisibleTracks(params, { skipFacet: "container" });
-    const keys: ContainerFilter[] = ["boxset", "multidisc", "single", "sacd", "cue"];
-    const result: LibraryFacetOption[] = [];
-    for (const key of keys) {
-      const count = tracks.filter((t) => trackMatchesContainer(t, key, albumDiscCounts)).length;
-      if (count > 0) result.push({ value: key, label: CONTAINER_LABELS[key], count });
+  const periodCounts = new Map<string, { label: string; count: number }>();
+  for (const track of tracksByFacet.period) {
+    const periods = new Set<string>();
+    for (const c of creditIndex.creditsByTrack.get(track.id) ?? []) {
+      if (c.role !== "composer") continue;
+      const period = creditIndex.peopleById.get(c.personId)?.period;
+      if (period) periods.add(period);
     }
-    return result;
-  };
-
-  const buildDecadeFacets = (): LibraryFacetOption[] => {
-    const { tracks } = filterVisibleTracks(params, { skipFacet: "decade" });
-    const counts = new Map<string, { label: string; count: number }>();
-    for (const track of tracks) {
-      const decade = yearToDecade(extractYear(track.recordingDate) ?? track.album?.year);
-      if (!decade) continue;
-      const cur = counts.get(decade) ?? { label: decade, count: 0 };
+    if (periods.size === 0) {
+      const inferred = inferPeriodFromGenre(track.genre);
+      if (inferred) periods.add(inferred);
+    }
+    for (const period of periods) {
+      const cur = periodCounts.get(period) ?? { label: period, count: 0 };
       cur.count++;
-      counts.set(decade, cur);
+      periodCounts.set(period, cur);
     }
-    return [...counts.entries()]
-      .sort((a, b) => b[0].localeCompare(a[0]))
-      .map(([value, entry]) => ({ value, label: entry.label, count: entry.count }));
-  };
+  }
+
+  const labelCounts = new Map<string, { label: string; count: number }>();
+  for (const track of tracksByFacet.label) {
+    const label = track.label?.trim();
+    if (!label) continue;
+    const cur = labelCounts.get(label) ?? { label, count: 0 };
+    cur.count++;
+    labelCounts.set(label, cur);
+  }
+
+  const formatCounts = new Map<AudioFormatBucket, number>();
+  for (const track of tracksByFacet.format) {
+    const bucket = classifyAudioFormatBucket(track);
+    formatCounts.set(bucket, (formatCounts.get(bucket) ?? 0) + 1);
+  }
+  const formats: LibraryFacetOption[] = [];
+  for (const key of FORMAT_ORDER) {
+    const count = formatCounts.get(key) ?? 0;
+    if (count > 0) formats.push({ value: key, label: FORMAT_LABELS[key], count });
+  }
+
+  const containerCounts = new Map<ContainerFilter, number>();
+  for (const track of tracksByFacet.container) {
+    for (const key of CONTAINER_ORDER) {
+      if (trackMatchesContainer(track, key, albumDiscCounts)) {
+        containerCounts.set(key, (containerCounts.get(key) ?? 0) + 1);
+      }
+    }
+  }
+  const containers: LibraryFacetOption[] = [];
+  for (const key of CONTAINER_ORDER) {
+    const count = containerCounts.get(key) ?? 0;
+    if (count > 0) containers.push({ value: key, label: CONTAINER_LABELS[key], count });
+  }
+
+  const decadeCounts = new Map<string, { label: string; count: number }>();
+  for (const track of tracksByFacet.decade) {
+    const decade = yearToDecade(extractYear(track.recordingDate) ?? track.album?.year);
+    if (!decade) continue;
+    const cur = decadeCounts.get(decade) ?? { label: decade, count: 0 };
+    cur.count++;
+    decadeCounts.set(decade, cur);
+  }
+  const decades = [...decadeCounts.entries()]
+    .sort((a, b) => b[0].localeCompare(a[0]))
+    .map(([value, entry]) => ({ value, label: entry.label, count: entry.count }));
 
   return {
-    composers: buildComposerFacets(),
-    performers: buildPerformerFacets(),
-    periods: buildPeriodFacets(),
-    labels: buildLabelFacets(),
-    formats: buildFormatFacets(),
-    containers: buildContainerFacets(),
-    decades: buildDecadeFacets(),
+    composers: toSortedFacetOptions(composerCounts),
+    performers: toSortedFacetOptions(performerCounts),
+    periods: toSortedFacetOptions(periodCounts, 16),
+    labels: toSortedFacetOptions(labelCounts),
+    formats,
+    containers,
+    decades,
   };
+};
+
+export const getLibraryFacets = (params: LibraryFilterParams = {}): LibraryFacets => {
+  const active = hasActiveFilters(params);
+  if (!active) {
+    const cached = getCachedProjection<LibraryFacets>("facets:default", { persistent: true });
+    if (cached) return cached;
+  }
+
+  const dataset = loadVisibleTrackDataset();
+  if (!active) {
+    const result = buildFacetBundle(
+      {
+        composer: dataset.visible,
+        performer: dataset.visible,
+        period: dataset.visible,
+        label: dataset.visible,
+        format: dataset.visible,
+        container: dataset.visible,
+        decade: dataset.visible,
+      },
+      dataset.creditIndex,
+      dataset.albumDiscCounts,
+      params.performerRole,
+    );
+    return setCachedProjection("facets:default", result, { persistent: true });
+  }
+
+  // 无过滤时共享单次扫描，有过滤时仅按维度排除自身筛选条件且复用同份底座数据
+  return buildFacetBundle(
+    {
+      composer: filterDatasetTracks(dataset, params, { skipFacet: "composerId" }),
+      performer: filterDatasetTracks(dataset, params, { skipFacet: "performerId" }),
+      period: filterDatasetTracks(dataset, params, { skipFacet: "period" }),
+      label: filterDatasetTracks(dataset, params, { skipFacet: "label" }),
+      format: filterDatasetTracks(dataset, params, { skipFacet: "format" }),
+      container: filterDatasetTracks(dataset, params, { skipFacet: "container" }),
+      decade: filterDatasetTracks(dataset, params, { skipFacet: "decade" }),
+    },
+    dataset.creditIndex,
+    dataset.albumDiscCounts,
+    params.performerRole,
+  );
+};
+
+export const warmLibraryProjectionCache = (shouldContinue: () => boolean = () => true): void => {
+  const steps: Array<() => void> = [
+    () => getAlbumList(),
+    () => getComposers(),
+    () => getWorks(),
+    () => getPerformers(),
+    () => getBoxSets(),
+    () => getLibraryFacets(),
+  ];
+  const runStep = (index: number): void => {
+    if (index >= steps.length || !shouldContinue() || !isDbOpen()) return;
+    try {
+      steps[index]!();
+    } catch {
+    }
+    if (index + 1 < steps.length && shouldContinue() && isDbOpen()) {
+      const timer = setTimeout(() => runStep(index + 1), 40);
+      timer.unref?.();
+    }
+  };
+  const initialTimer = setTimeout(() => runStep(0), 40);
+  initialTimer.unref?.();
 };

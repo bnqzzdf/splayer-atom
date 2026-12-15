@@ -33,6 +33,20 @@ const searchQuery = ref("");
 const selectedPeriod = ref("");
 const sortMode = ref<SortMode>("works");
 const sortOrder = ref<SortOrder>("desc");
+const nameCollator = new Intl.Collator(undefined, { sensitivity: "base" });
+
+const listHostRef = ref<HTMLElement | null>(null);
+const { width: hostWidth } = useElementSize(listHostRef);
+let lastValidWidth = 0;
+
+const columnCount = computed(() => {
+  if (hostWidth.value > 0) lastValidWidth = hostWidth.value;
+  const w = hostWidth.value > 0 ? hostWidth.value : lastValidWidth;
+  if (w >= 1000) return 4;
+  if (w >= 740) return 3;
+  if (w >= 500) return 2;
+  return 1;
+});
 
 const sortOptions = computed<SSelectOption[]>(() => [
   { value: "works", label: t("classical.composers.sortWorks") },
@@ -92,12 +106,31 @@ const filteredItems = computed(() => {
         break;
       }
       case "name":
-        diff = a.sortName.localeCompare(b.sortName) * dir;
+        diff = nameCollator.compare(a.sortName, b.sortName) * dir;
         break;
     }
-    return diff || a.sortName.localeCompare(b.sortName);
+    return diff || nameCollator.compare(a.sortName, b.sortName);
   });
 });
+
+interface ComposerRow {
+  id: string;
+  items: ComposerSummary[];
+}
+
+const composerRows = computed<ComposerRow[]>(() => {
+  const cols = columnCount.value;
+  const list = filteredItems.value;
+  if (list.length === 0) return [];
+  const rows: ComposerRow[] = [];
+  for (let i = 0; i < list.length; i += cols) {
+    const slice = list.slice(i, i + cols);
+    rows.push({ id: slice[0]?.id ?? `__pad_${i}`, items: slice });
+  }
+  return rows;
+});
+
+const getComposerRowKey = (row: ComposerRow): string => row.id;
 
 const loadComposers = async (): Promise<void> => {
   if (loadState.value === "loading") return;
@@ -234,7 +267,7 @@ onDeactivated(() => {
 
     <MetadataRefreshBanner />
 
-    <div class="flex min-h-0 flex-1 flex-col">
+    <div ref="listHostRef" class="flex min-h-0 flex-1 flex-col">
       <div
         v-if="loadState === 'error'"
         role="alert"
@@ -246,59 +279,73 @@ onDeactivated(() => {
         <SButton variant="secondary" @click="loadComposers">{{ t("common.retry") }}</SButton>
       </div>
 
-      <div
-        v-if="filteredItems.length > 0"
-        class="min-h-0 flex-1 overflow-y-auto px-5 pt-1"
-        :class="isFloatingBar ? 'pb-28' : 'pb-8'"
+      <SVirtualList
+        v-if="composerRows.length > 0"
+        :items="composerRows"
+        :item-height="128"
+        item-fixed
+        :buffer-size="3"
+        :get-item-key="getComposerRowKey"
+        :padding-top="4"
+        :padding-bottom="isFloatingBar ? 112 : 32"
+        height="100%"
       >
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          <button
-            v-for="composer in filteredItems"
-            :key="composer.id"
-            type="button"
-            class="group flex items-center gap-3.5 rounded-2xl border border-solid border-primary/12 bg-surface-panel p-3.5 text-left transition-all duration-200 hover:border-primary/35 hover:bg-primary/6"
-            @click="openComposer(composer)"
+        <template #default="{ item: row }: { item: ComposerRow }">
+          <div
+            class="grid px-5 pb-3"
+            :style="{
+              gridTemplateColumns: `repeat(${columnCount}, minmax(0, 1fr))`,
+              gap: '12px',
+            }"
           >
-            <div
-              class="relative flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-primary/10 text-primary"
+            <button
+              v-for="composer in row.items"
+              :key="composer.id"
+              type="button"
+              class="group flex h-[116px] items-center gap-3.5 rounded-2xl border border-solid border-primary/12 bg-surface-panel p-3.5 text-left transition-all duration-200 hover:border-primary/35 hover:bg-primary/6"
+              @click="openComposer(composer)"
             >
-              <SImg
-                v-if="composer.cover"
-                :src="composer.cover"
-                :alt="composer.name"
-                class="size-full transition-transform duration-300 group-hover:scale-105"
-              />
-              <IconFeather v-else class="size-7 opacity-75" />
-            </div>
-            <div class="min-w-0 flex-1">
               <div
-                class="line-clamp-2 break-words text-base font-semibold leading-snug text-on-surface group-hover:text-primary"
+                class="relative flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-primary/10 text-primary"
               >
-                {{ composer.name }}
+                <SImg
+                  v-if="composer.cover"
+                  :src="composer.cover"
+                  :alt="composer.name"
+                  class="size-full transition-transform duration-300 group-hover:scale-105"
+                />
+                <IconFeather v-else class="size-7 opacity-75" />
               </div>
-              <div
-                v-if="composer.period || lifeYearsText(composer)"
-                class="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-on-surface-variant/70"
-              >
-                <span v-if="lifeYearsText(composer)" class="tabular-nums">
-                  {{ lifeYearsText(composer) }}
-                </span>
-                <span
-                  v-if="composer.period"
-                  class="rounded bg-on-surface/7 px-1.5 py-0.5 text-[11px]"
+              <div class="min-w-0 flex-1">
+                <div
+                  class="line-clamp-2 break-words text-base font-semibold leading-snug text-on-surface group-hover:text-primary"
                 >
-                  {{ composer.period }}
-                </span>
+                  {{ composer.name }}
+                </div>
+                <div
+                  v-if="composer.period || lifeYearsText(composer)"
+                  class="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-on-surface-variant/70"
+                >
+                  <span v-if="lifeYearsText(composer)" class="tabular-nums">
+                    {{ lifeYearsText(composer) }}
+                  </span>
+                  <span
+                    v-if="composer.period"
+                    class="rounded bg-on-surface/7 px-1.5 py-0.5 text-[11px]"
+                  >
+                    {{ composer.period }}
+                  </span>
+                </div>
+                <div class="mt-1.5 truncate text-xs tabular-nums text-on-surface-variant/55">
+                  {{ t("classical.composers.worksCount", { count: composer.workCount }) }}
+                  · {{ t("classical.composers.recordingsCount", { count: composer.recordingCount }) }}
+                  · {{ t("classical.composers.albumsCount", { count: composer.albumCount }) }}
+                </div>
               </div>
-              <div class="mt-1.5 truncate text-xs tabular-nums text-on-surface-variant/55">
-                {{ t("classical.composers.worksCount", { count: composer.workCount }) }}
-                · {{ t("classical.composers.recordingsCount", { count: composer.recordingCount }) }}
-                · {{ t("classical.composers.albumsCount", { count: composer.albumCount }) }}
-              </div>
-            </div>
-          </button>
-        </div>
-      </div>
+            </button>
+          </div>
+        </template>
+      </SVirtualList>
 
       <div
         v-else-if="loadState === 'idle' || loadState === 'loading'"

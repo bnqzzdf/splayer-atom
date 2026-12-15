@@ -15,6 +15,7 @@ import {
   getComposers,
   getFilteredAlbums,
   getFilteredTracks,
+  getLibraryDataVersion,
   getLibraryFacets,
   getLocalMetadataStatus,
   getMetadataAudit,
@@ -184,6 +185,35 @@ const hasFilterQuery = (params: LibraryFilterParams): boolean =>
 export const buildAtomCompatRoutes = (): Hono => {
   const api = new Hono();
 
+  const jsonWithLibraryEtag = <T>(c: Context, cacheKey: string, producer: () => T) => {
+    const etag = `W/"lv-${getLibraryDataVersion()}-${cacheKey}"`;
+    c.header("ETag", etag);
+    c.header("Cache-Control", "private, no-cache");
+    if (c.req.header("if-none-match") === etag) {
+      return c.body(null, 304);
+    }
+    return c.json({ data: producer() });
+  };
+
+  const jsonEntityWithLibraryEtag = <T>(
+    c: Context,
+    cacheKey: string,
+    notFoundError: string,
+    producer: () => T | null,
+  ) => {
+    const etag = `W/"lv-${getLibraryDataVersion()}-${cacheKey}"`;
+    if (c.req.header("if-none-match") === etag) {
+      c.header("ETag", etag);
+      c.header("Cache-Control", "private, no-cache");
+      return c.body(null, 304);
+    }
+    const data = producer();
+    if (!data) return c.json({ error: notFoundError }, 404);
+    c.header("ETag", etag);
+    c.header("Cache-Control", "private, no-cache");
+    return c.json({ data });
+  };
+
   api.get("/library/tracks", (c) => {
     try {
       const params = parseFilterParams(c);
@@ -197,7 +227,8 @@ export const buildAtomCompatRoutes = (): Hono => {
   api.get("/library/albums", (c) => {
     try {
       const params = parseFilterParams(c);
-      return c.json({ data: hasFilterQuery(params) ? getFilteredAlbums(params) : getAlbumList() });
+      if (hasFilterQuery(params)) return c.json({ data: getFilteredAlbums(params) });
+      return jsonWithLibraryEtag(c, "albums", () => getAlbumList());
     } catch (error) {
       return c.json({ error: errorMessage(error) }, 500);
     }
@@ -206,6 +237,9 @@ export const buildAtomCompatRoutes = (): Hono => {
   api.get("/library/box-sets", (c) => {
     try {
       const params = parseFilterParams(c);
+      if (!params.q && !params.sort && !params.order) {
+        return jsonWithLibraryEtag(c, "boxSets", () => getBoxSets());
+      }
       return c.json({
         data: getBoxSets({
           q: params.q,
@@ -220,9 +254,10 @@ export const buildAtomCompatRoutes = (): Hono => {
 
   api.get("/library/box-sets/:id", (c) => {
     try {
-      const detail = getBoxSetDetail(c.req.param("id"));
-      if (!detail) return c.json({ error: "BOX_SET_NOT_FOUND" }, 404);
-      return c.json({ data: detail });
+      const id = c.req.param("id");
+      return jsonEntityWithLibraryEtag(c, `boxSet:${id}`, "BOX_SET_NOT_FOUND", () =>
+        getBoxSetDetail(id),
+      );
     } catch (error) {
       return c.json({ error: errorMessage(error) }, 500);
     }
@@ -258,6 +293,9 @@ export const buildAtomCompatRoutes = (): Hono => {
   api.get("/library/composers", (c) => {
     try {
       const params = parseFilterParams(c);
+      if (!params.q && !params.period && !params.sort && !params.order) {
+        return jsonWithLibraryEtag(c, "composers", () => getComposers());
+      }
       return c.json({
         data: getComposers({
           q: params.q,
@@ -273,9 +311,10 @@ export const buildAtomCompatRoutes = (): Hono => {
 
   api.get("/library/composers/:id", (c) => {
     try {
-      const detail = getComposerDetail(c.req.param("id"));
-      if (!detail) return c.json({ error: "COMPOSER_NOT_FOUND" }, 404);
-      return c.json({ data: detail });
+      const id = c.req.param("id");
+      return jsonEntityWithLibraryEtag(c, `composer:${id}`, "COMPOSER_NOT_FOUND", () =>
+        getComposerDetail(id),
+      );
     } catch (error) {
       return c.json({ error: errorMessage(error) }, 500);
     }
@@ -283,7 +322,11 @@ export const buildAtomCompatRoutes = (): Hono => {
 
   api.get("/library/works", (c) => {
     try {
-      return c.json({ data: getWorks(parseFilterParams(c)) });
+      const params = parseFilterParams(c);
+      if (!hasFilterQuery(params) && !params.sort && !params.order) {
+        return jsonWithLibraryEtag(c, "works", () => getWorks());
+      }
+      return c.json({ data: getWorks(params) });
     } catch (error) {
       return c.json({ error: errorMessage(error) }, 500);
     }
@@ -291,9 +334,8 @@ export const buildAtomCompatRoutes = (): Hono => {
 
   api.get("/library/works/:id", (c) => {
     try {
-      const detail = getWorkDetail(c.req.param("id"));
-      if (!detail) return c.json({ error: "WORK_NOT_FOUND" }, 404);
-      return c.json({ data: detail });
+      const id = c.req.param("id");
+      return jsonEntityWithLibraryEtag(c, `work:${id}`, "WORK_NOT_FOUND", () => getWorkDetail(id));
     } catch (error) {
       return c.json({ error: errorMessage(error) }, 500);
     }
@@ -302,6 +344,9 @@ export const buildAtomCompatRoutes = (): Hono => {
   api.get("/library/performers", (c) => {
     try {
       const params = parseFilterParams(c);
+      if (!params.performerRole && !params.q && !params.sort && !params.order) {
+        return jsonWithLibraryEtag(c, "performers", () => getPerformers());
+      }
       return c.json({
         data: getPerformers({
           role: params.performerRole,
@@ -317,9 +362,10 @@ export const buildAtomCompatRoutes = (): Hono => {
 
   api.get("/library/performers/:id", (c) => {
     try {
-      const detail = getPerformerDetail(c.req.param("id"));
-      if (!detail) return c.json({ error: "PERFORMER_NOT_FOUND" }, 404);
-      return c.json({ data: detail });
+      const id = c.req.param("id");
+      return jsonEntityWithLibraryEtag(c, `performer:${id}`, "PERFORMER_NOT_FOUND", () =>
+        getPerformerDetail(id),
+      );
     } catch (error) {
       return c.json({ error: errorMessage(error) }, 500);
     }
@@ -327,7 +373,11 @@ export const buildAtomCompatRoutes = (): Hono => {
 
   api.get("/library/facets", (c) => {
     try {
-      return c.json({ data: getLibraryFacets(parseFilterParams(c)) });
+      const params = parseFilterParams(c);
+      if (!hasFilterQuery(params)) {
+        return jsonWithLibraryEtag(c, "facets", () => getLibraryFacets());
+      }
+      return c.json({ data: getLibraryFacets(params) });
     } catch (error) {
       return c.json({ error: errorMessage(error) }, 500);
     }
@@ -353,9 +403,11 @@ export const buildAtomCompatRoutes = (): Hono => {
 
   api.get("/library/albums/:albumId/classical", (c) => {
     try {
-      return c.json({
-        data: getAlbumClassicalDetail(c.req.param("albumId"), c.req.query("name")),
-      });
+      const albumId = c.req.param("albumId");
+      const name = c.req.query("name");
+      return jsonWithLibraryEtag(c, `albumClassical:${albumId}:${name ?? ""}`, () =>
+        getAlbumClassicalDetail(albumId, name),
+      );
     } catch (error) {
       return c.json({ error: errorMessage(error) }, 500);
     }
@@ -413,7 +465,7 @@ export const buildAtomCompatRoutes = (): Hono => {
       const issue = VALID_AUDIT_ISSUES.has(issueRaw as MetadataAuditIssue | "all")
         ? (issueRaw as MetadataAuditIssue | "all")
         : "all";
-      return c.json({ data: getMetadataAudit(issue) });
+      return jsonWithLibraryEtag(c, `audit:${issue}`, () => getMetadataAudit(issue));
     } catch (error) {
       return c.json({ error: errorMessage(error) }, 500);
     }

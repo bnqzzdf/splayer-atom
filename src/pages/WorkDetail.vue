@@ -91,6 +91,13 @@ watch(
   { immediate: true },
 );
 
+watch(
+  () => libraryStore.revision,
+  () => {
+    if (detail.value) void loadDetail();
+  },
+);
+
 const conductorOptions = computed<SSelectOption[]>(() => {
   const names = new Set<string>();
   for (const rec of detail.value?.recordings ?? []) {

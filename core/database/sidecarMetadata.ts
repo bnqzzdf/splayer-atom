@@ -9,6 +9,7 @@ import type {
 import { normalizeSearchText } from "@main/utils/classicalGrouping";
 import { sacdIsoPathFromVirtual } from "@main/utils/localPhysicalSource";
 import { getDb, isDbOpen } from "./index";
+import { invalidateLibraryProjectionCache } from "./projectionCache";
 import {
   getAllTrackOverrides,
   getTrackOverride,
@@ -365,6 +366,7 @@ export const replaceSidecarMetadataForTracks = (
       upsertStmt.run(item.trackId, item.sourcePath, item.sourceMtime, item.patchJson, now);
     }
   })();
+  invalidateLibraryProjectionCache();
   return true;
 };
 

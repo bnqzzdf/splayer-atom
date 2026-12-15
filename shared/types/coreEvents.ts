@@ -16,7 +16,7 @@ export type CorePlayerProjectionEvent = Extract<
 export type CoreControlEvent =
   | { type: "providerSessions"; data: ProviderSessionsSnapshot }
   | { type: "libraryScanProgress"; data: ScanProgress }
-  | { type: "libraryChanged"; data: { revision: number } }
+  | { type: "libraryChanged"; data: { revision: number; libraryVersion?: string } }
   | { type: "libraryLikesChanged"; data: { ids: string[] } }
   | { type: "libraryRootsChanged"; data: { paths: string[] } }
   | { type: "folderPinsChanged"; data: { paths: string[] } }

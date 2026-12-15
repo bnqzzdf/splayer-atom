@@ -9,8 +9,10 @@ import { getEngine } from "./engine";
 
 const GENERATED_COVER_FILE = /^(?:cover|directory_cover)_[0-9a-f]{16}_thumb\.jpg$/i;
 const repairs = new Map<string, Promise<boolean>>();
+const waitQueue: Array<() => void> = [];
 const MAX_CONCURRENT_REPAIRS = 4;
-const REPAIR_WAIT_MS = 2_000;
+const MAX_QUEUED_REPAIRS = 64;
+const REPAIR_WAIT_MS = 6_000;
 let activeRepairs = 0;
 
 const repair = async (filename: string): Promise<boolean> => {
@@ -34,16 +36,34 @@ const repair = async (filename: string): Promise<boolean> => {
   }
 };
 
+const enqueueRepair = (filename: string): Promise<boolean> => {
+  const run = (): Promise<boolean> => {
+    activeRepairs++;
+    return repair(filename).finally(() => {
+      repairs.delete(filename);
+      activeRepairs--;
+      const next = waitQueue.shift();
+      if (next) next();
+    });
+  };
+
+  if (activeRepairs < MAX_CONCURRENT_REPAIRS) return run();
+  if (waitQueue.length >= MAX_QUEUED_REPAIRS) return Promise.resolve(false);
+
+  return new Promise<boolean>((resolve) => {
+    waitQueue.push(() => {
+      void run().then(resolve, () => resolve(false));
+    });
+  });
+};
+
 export const repairMissingCoverCache = (filename: string): Promise<boolean> => {
   let pending = repairs.get(filename);
   if (!pending) {
-    if (activeRepairs >= MAX_CONCURRENT_REPAIRS) return Promise.resolve(false);
-    activeRepairs++;
-    pending = repair(filename).finally(() => {
-      repairs.delete(filename);
-      activeRepairs--;
-    });
-    repairs.set(filename, pending);
+    pending = enqueueRepair(filename);
+    if (activeRepairs > 0 || waitQueue.length > 0) {
+      repairs.set(filename, pending);
+    }
   }
   let timer: ReturnType<typeof setTimeout> | undefined;
   return Promise.race([

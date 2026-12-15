@@ -56,6 +56,13 @@ watch(composerId, () => {
   void loadDetail();
 }, { immediate: true });
 
+watch(
+  () => libraryStore.revision,
+  () => {
+    if (detail.value) void loadDetail();
+  },
+);
+
 const lifeYearsText = computed(() => {
   const c = detail.value?.composer;
   if (!c) return "";
@@ -229,65 +236,80 @@ onMounted(() => {
       </div>
 
       <div class="min-h-0 flex-1">
-        <div
-          v-if="activeTab === 'works'"
-          class="h-full overflow-y-auto px-5 pt-2"
-          :class="isFloatingBar ? 'pb-28' : 'pb-8'"
-        >
-          <div v-if="filteredWorks.length > 0" class="flex flex-col gap-2">
-            <button
-              v-for="work in filteredWorks"
-              :key="work.id"
-              type="button"
-              class="group flex items-center gap-3.5 rounded-xl border border-solid border-primary/12 bg-surface-panel px-4 py-3 text-left transition-all hover:border-primary/35 hover:bg-primary/6"
-              @click="openWork(work)"
-            >
-              <SImg
-                v-if="work.cover"
-                :src="work.cover"
-                :alt="work.title"
-                class="size-12 shrink-0 rounded-lg"
-              />
-              <div
-                v-else
-                class="flex size-12 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"
-              >
-                <IconLayers class="size-5" />
-              </div>
-              <div class="min-w-0 flex-1">
-                <div class="flex flex-wrap items-center gap-1.5">
-                  <STag v-if="work.catalogNumber" type="primary" size="small" round>
-                    {{ work.catalogNumber }}
-                  </STag>
-                  <STag type="default" size="small" round>
-                    {{ t("classical.works.recordingsBadge", { count: work.recordingCount }) }}
-                  </STag>
-                  <STag v-for="fmt in work.formats.slice(0, 3)" :key="fmt" type="default" size="small" round>
-                    {{ fmt }}
-                  </STag>
-                </div>
-                <div
-                  class="mt-1 line-clamp-2 break-words text-sm sm:text-base font-semibold text-on-surface group-hover:text-primary"
+        <template v-if="activeTab === 'works'">
+          <SVirtualList
+            v-if="filteredWorks.length > 0"
+            :items="filteredWorks"
+            :item-height="96"
+            :buffer-size="4"
+            :get-item-key="(item: WorkSummary) => item.id"
+            :padding-top="8"
+            :padding-bottom="isFloatingBar ? 112 : 32"
+            height="100%"
+          >
+            <template #default="{ item: work }: { item: WorkSummary }">
+              <div class="px-5 pb-2">
+                <button
+                  type="button"
+                  class="group flex w-full items-center gap-3.5 rounded-xl border border-solid border-primary/12 bg-surface-panel px-4 py-3 text-left transition-all hover:border-primary/35 hover:bg-primary/6"
+                  @click="openWork(work)"
                 >
-                  {{ work.title }}
-                </div>
-                <div
-                  v-if="work.conductors.length || work.ensembles.length"
-                  class="mt-0.5 truncate text-xs text-on-surface-variant/65"
-                >
-                  {{ [...work.conductors.slice(0, 3), ...work.ensembles.slice(0, 2)].join(" · ") }}
-                </div>
+                  <SImg
+                    v-if="work.cover"
+                    :src="work.cover"
+                    :alt="work.title"
+                    class="size-12 shrink-0 rounded-lg"
+                  />
+                  <div
+                    v-else
+                    class="flex size-12 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"
+                  >
+                    <IconLayers class="size-5" />
+                  </div>
+                  <div class="min-w-0 flex-1">
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <STag v-if="work.catalogNumber" type="primary" size="small" round>
+                        {{ work.catalogNumber }}
+                      </STag>
+                      <STag type="default" size="small" round>
+                        {{ t("classical.works.recordingsBadge", { count: work.recordingCount }) }}
+                      </STag>
+                      <STag
+                        v-for="fmt in work.formats.slice(0, 3)"
+                        :key="fmt"
+                        type="default"
+                        size="small"
+                        round
+                      >
+                        {{ fmt }}
+                      </STag>
+                    </div>
+                    <div
+                      class="mt-1 line-clamp-2 break-words text-sm sm:text-base font-semibold text-on-surface group-hover:text-primary"
+                    >
+                      {{ work.title }}
+                    </div>
+                    <div
+                      v-if="work.conductors.length || work.ensembles.length"
+                      class="mt-0.5 truncate text-xs text-on-surface-variant/65"
+                    >
+                      {{ [...work.conductors.slice(0, 3), ...work.ensembles.slice(0, 2)].join(" · ") }}
+                    </div>
+                  </div>
+                  <IconChevronRight
+                    class="size-4 shrink-0 text-on-surface-variant/35 group-hover:text-primary"
+                  />
+                </button>
               </div>
-              <IconChevronRight class="size-4 shrink-0 text-on-surface-variant/35 group-hover:text-primary" />
-            </button>
-          </div>
+            </template>
+          </SVirtualList>
           <div
             v-else
             class="flex h-48 items-center justify-center text-sm text-on-surface-variant/50"
           >
             {{ t("classical.works.noMatch") }}
           </div>
-        </div>
+        </template>
 
         <CoverList
           v-else-if="activeTab === 'albums'"

@@ -7,6 +7,7 @@ import type { ManagedProviderPlatform } from "../../../shared/types/apis";
 import { runtimeEnvironment } from "./environment";
 import { CORE_NODE_RANGE, CORE_NODE_REFERENCE } from "./nodeRuntime";
 import { HOST_API_LEVEL } from "@shared/defaults/plugin-api";
+import { getLibraryDataVersion, isDbOpen } from "@main/database";
 
 interface NativeBuildMetadata {
   diretta?: boolean;
@@ -99,6 +100,7 @@ export const getCoreInfo = (): CoreInfo => {
         : null,
     protocol: { version: CORE_PROTOCOL_VERSION },
     pluginApiLevel: HOST_API_LEVEL,
+    ...(isDbOpen() ? { libraryVersion: getLibraryDataVersion() } : {}),
     capabilities: getCoreCapabilities(),
   };
 };
