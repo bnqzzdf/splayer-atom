@@ -42,10 +42,16 @@ import type { ClassicalMetadataPatch } from "@shared/types/library";
 
 export const CURRENT_METADATA_VERSION = 2;
 
+let lastScanPermissionErrors = 0;
 let lastScanIoErrors = 0;
 let lastScanIoErrorSamples: string[] = [];
 
-export const setLastScanIoErrors = (count: number, samples: readonly string[]): void => {
+export const setLastScanIoErrors = (
+  count: number,
+  samples: readonly string[],
+  permissionErrors = 0,
+): void => {
+  lastScanPermissionErrors = permissionErrors;
   lastScanIoErrors = Math.max(0, Math.trunc(count));
   lastScanIoErrorSamples = samples.slice(0, 10);
   invalidateLibraryProjectionCache({ memoryOnlyKey: "metadataStatus:default" });
@@ -1057,9 +1063,10 @@ export const getLocalMetadataStatus = (): LocalMetadataStatus => {
     totalTracks: row.totalTracks,
     staleTracks: row.staleTracks,
     needsRefresh: row.staleTracks > 0,
-    ...(lastScanIoErrors > 0
+    ...(lastScanIoErrors > 0 || lastScanPermissionErrors > 0
       ? {
           lastScanIoErrors,
+          lastScanPermissionErrors,
           lastScanIoErrorSamples: [...lastScanIoErrorSamples],
         }
       : {}),

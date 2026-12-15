@@ -185,7 +185,7 @@ const parseState = (content: string): CueSheetState => {
     if (command === "FILE") {
       currentFile = { path: readToken(value), tracks: [] };
       state.files.push(currentFile);
-      currentTrack = null;
+      if (currentTrack?.index01Frame75 != null) currentTrack = null;
       continue;
     }
 
@@ -193,7 +193,6 @@ const parseState = (content: string): CueSheetState => {
       const number = Number(value.trim().split(/\s+/)[0]);
       if (!currentFile || !Number.isFinite(number)) continue;
       currentTrack = { number };
-      currentFile.tracks.push(currentTrack);
       continue;
     }
 
@@ -237,11 +236,14 @@ const parseState = (content: string): CueSheetState => {
       continue;
     }
 
-    if (command === "INDEX" && currentTrack) {
+    if (command === "INDEX" && currentTrack && currentFile) {
       const parts = value.trim().split(/\s+/);
       if (parts[0] !== "01") continue;
       const frame = parseIndexFrame75(parts[1] ?? "");
-      if (frame != null) currentTrack.index01Frame75 = frame;
+      if (frame == null || currentTrack.index01Frame75 != null) continue;
+      // EAC 可在上一文件写 INDEX 00，直到下一文件的 INDEX 01 才能确定分轨归属。
+      currentTrack.index01Frame75 = frame;
+      currentFile.tracks.push(currentTrack);
     }
   }
 

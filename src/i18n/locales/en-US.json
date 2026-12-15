@@ -637,6 +637,8 @@
     "scanProgress": "Scanning {scanned}/{total}",
     "scanDiscovering": "Finding files…",
     "scanFinalizing": "Updating the library…",
+    "scanPermissionError": "Scan access denied on {count} read attempts",
+    "scanPermissionHint": "Grant the SPlayer service account directory access and file read permissions, then run a full scan.",
     "scanIoErrorLive": "{count} disk I/O read errors (EIO) skipped",
     "scanIoErrorToast": "Scan finished with {count} disk I/O read failures (EIO) skipped",
     "scanIoErrorSummary": "Last scan skipped {count} files due to underlying disk I/O read errors (EIO)",

@@ -102,6 +102,29 @@ test("scoped scan lifecycle keeps CUE/SACD cleanup local and reports actual chan
         assert.equal(getLibraryRevision(), revision);
       },
     );
+    await t.test("scan reports permission failures separately from disk errors", async () => {
+      scanner.startScan([scope], false);
+      callback({
+        eventType: "progress",
+        total: 3,
+        scanned: 3,
+        readErrors: [
+          { path: physical, code: "EACCES" },
+          { path: iso, code: "EPERM" },
+          { path: cue, code: "EIO" },
+        ],
+      });
+      assert.equal(scanner.getScanProgress().permissionErrorCount, 2);
+      const progress = await finish({ total: 3, scanned: 3 });
+      assert.equal(progress.permissionErrorCount, 2);
+      assert.equal(progress.ioErrorCount, 1);
+      const status = database.getLocalMetadataStatus();
+      assert.equal(status.lastScanPermissionErrors, 2);
+      assert.deepEqual(status.lastScanIoErrorSamples, [physical, iso, cue]);
+      scanner.startScan([scope]);
+      await finish();
+      assert.equal(database.getLocalMetadataStatus().lastScanPermissionErrors, undefined);
+    });
     await t.test(
       "CUE sync resolves only its backing audio and preserves unchanged splits",
       async () => {

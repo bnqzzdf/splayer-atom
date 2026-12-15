@@ -61,6 +61,7 @@ export interface LocalMetadataStatus {
   totalTracks: number;
   staleTracks: number;
   needsRefresh: boolean;
+  lastScanPermissionErrors?: number;
   lastScanIoErrors?: number;
   lastScanIoErrorSamples?: string[];
 }
@@ -521,6 +522,7 @@ export interface ScanProgress {
   scopeDirs?: string[];
   incremental?: boolean;
   changed?: boolean;
+  permissionErrorCount?: number;
   ioErrorCount?: number;
   ioErrorSamples?: string[];
 }

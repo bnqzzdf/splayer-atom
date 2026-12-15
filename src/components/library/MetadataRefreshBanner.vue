@@ -31,18 +31,23 @@ const visible = computed(
 );
 
 const ioErrorCount = computed(() =>
-  Math.max(metadataStatus.value?.lastScanIoErrors ?? 0, scanProgress.value?.ioErrorCount ?? 0),
+  scanning.value ? scanProgress.value?.ioErrorCount ?? 0 : metadataStatus.value?.lastScanIoErrors ?? 0,
+);
+const permissionErrorCount = computed(() =>
+  scanning.value
+    ? scanProgress.value?.permissionErrorCount ?? 0
+    : metadataStatus.value?.lastScanPermissionErrors ?? 0,
+);
+const ioErrorSamples = computed(() =>
+  (scanning.value
+    ? scanProgress.value?.ioErrorSamples
+    : metadataStatus.value?.lastScanIoErrorSamples
+  )?.slice(0, 10) ?? [],
 );
 
-const ioErrorSamples = computed<string[]>(() => {
-  const raw =
-    metadataStatus.value?.lastScanIoErrorSamples?.length
-      ? metadataStatus.value.lastScanIoErrorSamples
-      : (scanProgress.value?.ioErrorSamples ?? []);
-  return raw.slice(0, 10);
-});
-
-const ioWarningVisible = computed(() => !ioWarningDismissed.value && ioErrorCount.value > 0);
+const ioWarningVisible = computed(
+  () => !ioWarningDismissed.value && (ioErrorCount.value > 0 || permissionErrorCount.value > 0),
+);
 
 const triggerRefreshScan = (): void => {
   if (scanning.value) return;
@@ -52,6 +57,10 @@ const triggerRefreshScan = (): void => {
 watch(
   () => [libraryStore.revision, scanning.value] as const,
   ([, isScanning], prev) => {
+    if (isScanning && !prev?.[1]) {
+      ioWarningDismissed.value = false;
+      ioSamplesExpanded.value = false;
+    }
     if (!isScanning && (!prev || prev[1] || prev[0] !== libraryStore.revision)) {
       void refreshStatus();
     }
@@ -108,10 +117,18 @@ onMounted(() => {
         <div class="flex min-w-0 flex-1 items-start gap-2">
           <IconTriangleAlert class="mt-0.5 size-4 shrink-0 text-amber-500" />
           <div class="min-w-0 flex-1">
-            <div class="text-xs sm:text-sm font-medium leading-snug">
+            <template v-if="permissionErrorCount">
+              <div class="text-xs sm:text-sm font-medium leading-snug">
+                {{ t("library.scanPermissionError", { count: permissionErrorCount }) }}
+              </div>
+              <div class="mt-0.5 text-[11px] sm:text-xs text-on-surface-variant/80">
+                {{ t("library.scanPermissionHint") }}
+              </div>
+            </template>
+            <div v-if="ioErrorCount" class="text-xs sm:text-sm font-medium leading-snug">
               {{ t("classical.ioError.scanBannerTitle", { count: ioErrorCount }) }}
             </div>
-            <div class="mt-0.5 text-[11px] sm:text-xs text-on-surface-variant/80">
+            <div v-if="ioErrorCount" class="mt-0.5 text-[11px] sm:text-xs text-on-surface-variant/80">
               {{ t("classical.ioError.scanBannerHint") }}
             </div>
           </div>

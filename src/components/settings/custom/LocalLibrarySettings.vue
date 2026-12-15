@@ -8,6 +8,7 @@ const { t } = useI18n();
 const libraryStore = useLibraryStore();
 const { scanDirs, scanning, scanProgress } = storeToRefs(libraryStore);
 
+const lastPermissionErrors = ref(0);
 const lastIoErrors = ref(0);
 const lastIoErrorSamples = ref<string[]>([]);
 const samplesExpanded = ref(false);
@@ -19,11 +20,13 @@ const scanPercent = computed(() => {
   return Math.min(100, Math.round((scanProgress.value.scanned / scanProgress.value.total) * 100));
 });
 
+const livePermissionErrors = computed(() => scanProgress.value?.permissionErrorCount ?? 0);
 const liveIoErrors = computed(() => scanProgress.value?.ioErrorCount ?? 0);
 
 const syncLastIoErrors = async (): Promise<void> => {
   const res = await libraryStore.getMetadataStatus().catch(() => null);
   if (disposed || !res?.success || !res.data) return;
+  lastPermissionErrors.value = res.data.lastScanPermissionErrors ?? 0;
   lastIoErrors.value = res.data.lastScanIoErrors ?? 0;
   lastIoErrorSamples.value = res.data.lastScanIoErrorSamples ?? [];
 };
@@ -32,17 +35,14 @@ onMounted(() => {
   void libraryStore.syncScanProgress();
   void syncLastIoErrors();
   unsubscribeScan = subscribeCoreControlEvent("libraryScanProgress", (data) => {
-    const count = data.ioErrorCount ?? 0;
-    if (data.phase === "scanning") {
-      if (count > 0) {
-        lastIoErrors.value = count;
-        lastIoErrorSamples.value = data.ioErrorSamples ?? [];
-      }
-      return;
-    }
     if (data.phase === "done") {
+      const count = data.ioErrorCount ?? 0;
+      lastPermissionErrors.value = data.permissionErrorCount ?? 0;
       lastIoErrors.value = count;
       lastIoErrorSamples.value = data.ioErrorSamples ?? [];
+      if (lastPermissionErrors.value) {
+        toast.warning(t("library.scanPermissionError", { count: lastPermissionErrors.value }));
+      }
       if (count > 0) {
         toast.warning(t("library.scanIoErrorToast", { count }));
       }
@@ -130,24 +130,30 @@ onBeforeUnmount(() => {
           {{ scanPercent }}%
         </span>
         <span
-          v-if="liveIoErrors > 0"
+          v-if="liveIoErrors || livePermissionErrors"
           class="ml-auto inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300"
         >
           <IconLucideAlertTriangle class="size-3.5 shrink-0" />
-          {{ t("library.scanIoErrorLive", { count: liveIoErrors }) }}
+          <span v-if="livePermissionErrors">
+            {{ t("library.scanPermissionError", { count: livePermissionErrors }) }}
+          </span>
+          <span v-if="liveIoErrors">{{ t("library.scanIoErrorLive", { count: liveIoErrors }) }}</span>
         </span>
       </div>
       <p v-else class="text-xs text-on-surface-variant/50">{{ t("library.scanIdleHint") }}</p>
 
       <div
-        v-if="!scanning && lastIoErrors > 0"
+        v-if="!scanning && (lastIoErrors || lastPermissionErrors)"
         role="alert"
         class="flex flex-col gap-2 rounded-xl border border-solid border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-200"
       >
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-2 font-medium">
             <IconLucideAlertTriangle class="size-4 shrink-0 text-amber-600 dark:text-amber-300" />
-            <span>{{ t("library.scanIoErrorSummary", { count: lastIoErrors }) }}</span>
+            <span v-if="lastPermissionErrors">
+              {{ t("library.scanPermissionError", { count: lastPermissionErrors }) }}
+            </span>
+            <span v-if="lastIoErrors">{{ t("library.scanIoErrorSummary", { count: lastIoErrors }) }}</span>
           </div>
           <button
             v-if="lastIoErrorSamples.length > 0"
@@ -162,7 +168,12 @@ onBeforeUnmount(() => {
             }}
           </button>
         </div>
-        <p class="m-0 leading-relaxed opacity-85">{{ t("library.scanIoErrorHint") }}</p>
+        <p v-if="lastPermissionErrors" class="m-0 leading-relaxed opacity-85">
+          {{ t("library.scanPermissionHint") }}
+        </p>
+        <p v-if="lastIoErrors" class="m-0 leading-relaxed opacity-85">
+          {{ t("library.scanIoErrorHint") }}
+        </p>
         <ul
           v-if="samplesExpanded && lastIoErrorSamples.length > 0"
           class="m-0 flex flex-col gap-1 rounded-lg bg-black/5 px-3 py-2 font-mono text-[11px] dark:bg-white/5"

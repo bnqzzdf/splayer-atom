@@ -316,6 +316,28 @@ describe("Phase 4 EIO diagnostics & BoxSetDetail UI", () => {
     wrapper.unmount();
   });
 
+  it("reports insufficient permissions without a disk failure warning", async () => {
+    libraryStoreMockState.getMetadataStatus.mockResolvedValue({
+      success: true,
+      data: {
+        currentVersion: 2,
+        totalTracks: 734,
+        staleTracks: 734,
+        needsRefresh: true,
+        lastScanPermissionErrors: 734,
+        lastScanIoErrorSamples: ["/music/denied.flac"],
+      },
+    });
+    const wrapper = mount(MetadataRefreshBanner, {
+      global: { plugins: [createTestI18n()], stubs: { SButton: true } },
+    });
+    await flushPromises();
+    expect(wrapper.text()).toContain("734 次读取因权限不足被拒绝");
+    expect(wrapper.text()).toContain("文件读取权限");
+    expect(wrapper.text()).not.toContain("EIO");
+    wrapper.unmount();
+  });
+
   it("displays structured EIO storage warning in MaterialViewerDialog for text and PDF 503 EIO", async () => {
     folderClientMocks.readText.mockRejectedValueOnce(
       Object.assign(new Error("HTTP 503: EIO"), { status: 503, code: "EIO" }),

@@ -96,6 +96,7 @@ let currentScanProgress: ScanProgress = { phase: "done", total: 0, scanned: 0 };
 let scanGeneration = 0;
 let pendingSacdSyncs: Promise<number>[] = [];
 let scanChanged = false;
+let scanPermissionErrorCount = 0;
 let scanIoErrorCount = 0;
 let scanIoErrorSamples: string[] = [];
 
@@ -117,26 +118,34 @@ export const isIoReadError = (error: unknown): boolean => {
 };
 
 export const recordScanIoError = (filePath: string, error?: unknown): boolean => {
-  if (error !== undefined && !isIoReadError(error)) return false;
-  scanIoErrorCount++;
+  const err = error as NodeJS.ErrnoException | undefined;
+  if (err?.code === "EACCES" || err?.code === "EPERM") {
+    scanPermissionErrorCount++;
+  } else if (error === undefined || isIoReadError(error)) {
+    scanIoErrorCount++;
+  } else {
+    return false;
+  }
   const clean = filePath.trim();
   if (clean && scanIoErrorSamples.length < MAX_IO_ERROR_SAMPLES && !scanIoErrorSamples.includes(clean)) {
     scanIoErrorSamples.push(clean);
   }
-  setLastScanIoErrors(scanIoErrorCount, scanIoErrorSamples);
+  setLastScanIoErrors(scanIoErrorCount, scanIoErrorSamples, scanPermissionErrorCount);
   return true;
 };
 
-export const resetScanIoErrorsForTest = (): void => {
+export const resetScanIoErrors = (): void => {
+  scanPermissionErrorCount = 0;
   scanIoErrorCount = 0;
   scanIoErrorSamples = [];
   setLastScanIoErrors(0, []);
 };
 
 const withIoTelemetry = (progress: ScanProgress): ScanProgress =>
-  scanIoErrorCount > 0
+  scanIoErrorCount > 0 || scanPermissionErrorCount > 0
     ? {
         ...progress,
+        permissionErrorCount: scanPermissionErrorCount,
         ioErrorCount: scanIoErrorCount,
         ioErrorSamples: [...scanIoErrorSamples],
       }
@@ -957,7 +966,7 @@ const finishScan = async (
   if (generation !== scanGeneration) return;
   if (boxMaterialsChanged) scanChanged = true;
 
-  setLastScanIoErrors(scanIoErrorCount, scanIoErrorSamples);
+  setLastScanIoErrors(scanIoErrorCount, scanIoErrorSamples, scanPermissionErrorCount);
   scanning = false;
   const changed = scanChanged;
   if (scanChanged) publishLibraryRevision();
@@ -970,6 +979,9 @@ const finishScan = async (
     incremental,
     changed,
   });
+  if (scanPermissionErrorCount > 0) {
+    libraryLog.warn(`扫描读取权限不足 ${scanPermissionErrorCount} 次，异常路径示例：${scanIoErrorSamples.join("、")}`);
+  }
   libraryLog.info(
     `扫描完成: ${event.scanned}/${event.total} 个文件，CUE 分轨 ${cueCount} 首，SACD 分轨 ${sacdCount} 首${scanIoErrorCount > 0 ? `，I/O 读取错误 ${scanIoErrorCount} 次` : ""}`,
   );
@@ -993,9 +1005,7 @@ export const startScan = (dirs: string[], incremental = true): boolean => {
   const normalizedDirs = [...new Set(dirs.map((dir) => path.resolve(dir)))];
   scanning = true;
   scanChanged = false;
-  scanIoErrorCount = 0;
-  scanIoErrorSamples = [];
-  setLastScanIoErrors(0, []);
+  resetScanIoErrors();
   const generation = ++scanGeneration;
   pendingSacdSyncs = [];
   publishScanProgress({
@@ -1015,9 +1025,8 @@ export const startScan = (dirs: string[], incremental = true): boolean => {
     switch (event.eventType) {
       case "progress": {
         probingAt ??= performance.now();
-        const eventError = (event as { error?: unknown }).error;
-        if (eventError && event.current) {
-          recordScanIoError(event.current, eventError);
+        for (const error of event.readErrors ?? []) {
+          recordScanIoError(error.path, error);
         }
         if (event.tracks && event.tracks.length > 0) {
           const ordinary = event.tracks.filter((track) => !isSacdAggregate(track));

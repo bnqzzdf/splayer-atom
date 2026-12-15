@@ -2,6 +2,7 @@
 use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, OnceLock};
@@ -83,6 +84,7 @@ pub enum ScanEvent {
         total: u32,
         current: Option<String>,
         tracks: Vec<ScannedTrack>,
+        read_errors: Vec<(String, &'static str)>,
     },
     Done {
         scanned: u32,
@@ -128,14 +130,14 @@ pub fn probe_fast(path: &str, cover_cache_dir: Option<&str>) -> Option<ScannedTr
         let source = metadata::find_directory_cover(Path::new(path))?;
         Some(DirectoryCover::new(source, cache_dir))
     });
-    probe_fast_with_directory_cover(path, cover_cache_dir, directory_cover.as_ref())
+    probe_fast_with_directory_cover(path, cover_cache_dir, directory_cover.as_ref()).ok()
 }
 
 fn probe_fast_with_directory_cover(
     path: &str,
     cover_cache_dir: Option<&str>,
     directory_cover: Option<&DirectoryCover>,
-) -> Option<ScannedTrack> {
+) -> io::Result<ScannedTrack> {
     let directory_cover_thumbnail = || directory_cover?.thumbnail(cover_cache_dir?).cloned();
     if crate::sacd::is_sacd_iso_path(path) {
         if let Ok(mut reader) = crate::sacd::IsoReader::open(path) {
@@ -163,7 +165,7 @@ fn probe_fast_with_directory_cover(
                             .clone()
                             .or_else(|| disc.album_publisher.clone());
                         let genres = (!disc.genres.is_empty()).then(|| disc.genres.clone());
-                        return Some(ScannedTrack {
+                        return Ok(ScannedTrack {
                             path: path.to_string(),
                             title: disc.album_title.clone().or_else(|| t.title.clone()),
                             artist: disc.album_artist.clone().or_else(|| t.artist.clone()),
@@ -202,7 +204,7 @@ fn probe_fast_with_directory_cover(
     if crate::cue::is_cue_path(path) {
         if let Ok(cue) = crate::cue::CueSheet::parse_file(path) {
             let total_dur: f64 = cue.tracks.iter().filter_map(|t| t.duration).sum();
-            return Some(ScannedTrack {
+            return Ok(ScannedTrack {
                 path: path.to_string(),
                 title: cue.global_title.clone(),
                 artist: cue.global_performer.clone(),
@@ -312,7 +314,7 @@ fn probe_fast_with_directory_cover(
 
         if let Some((codec, duration, sample_rate, channels, file_size)) = format {
             let tags = merged_tags.unwrap_or_default();
-            return Some(ScannedTrack {
+            return Ok(ScannedTrack {
                 path: path.to_string(),
                 title: tags.title.or_else(|| {
                     Path::new(path)
@@ -364,8 +366,8 @@ fn probe_fast_with_directory_cover(
         }
     }
 
-    let file = fs::File::open(path).ok()?;
-    let reader = AudioReader::new(file).ok()?;
+    let file = fs::File::open(path)?;
+    let reader = AudioReader::new(file).map_err(|_| io::ErrorKind::InvalidData)?;
 
     let duration = reader.duration().map(|d| d.as_secs_f64()).unwrap_or(0.0);
 
@@ -393,7 +395,7 @@ fn probe_fast_with_directory_cover(
         )
     });
 
-    Some(ScannedTrack {
+    Ok(ScannedTrack {
         path: path.to_string(),
         title: tags.title,
         artist: tags.artist,
@@ -500,7 +502,7 @@ struct ProbeResult {
     ctime: u64,
     size: u64,
     has_directory_cover: bool,
-    track: Option<ScannedTrack>,
+    track: io::Result<ScannedTrack>,
     elapsed_ms: u128,
 }
 
@@ -594,6 +596,16 @@ pub fn file_stat(path: &Path) -> Option<(u64, u64, u64)> {
     Some((mtime, ctime, meta.len()))
 }
 
+fn record_read_error(errors: &mut Vec<(String, &'static str)>, path: &Path, error: &io::Error) {
+    let code = match error.raw_os_error() {
+        Some(libc::EACCES) => "EACCES",
+        Some(libc::EPERM) => "EPERM",
+        Some(libc::EIO) => "EIO",
+        _ => return,
+    };
+    errors.push((path.to_string_lossy().into_owned(), code));
+}
+
 pub fn scan_directories(
     dirs: &[String],
     cover_cache_dir: Option<&str>,
@@ -625,6 +637,7 @@ pub fn scan_directories(
     let mut cue_files: Vec<String> = Vec::new();
     let mut directory_cover_cache = HashMap::new();
     let mut unavailable_dirs: Vec<String> = Vec::new();
+    let mut read_errors = Vec::new();
 
     for dir in dirs {
         if cancel.load(Ordering::Relaxed) {
@@ -632,7 +645,11 @@ pub fn scan_directories(
             return;
         }
         let dir_path = Path::new(dir);
-        if !dir_path.is_dir() {
+        let metadata = fs::metadata(dir_path);
+        if let Err(error) = &metadata {
+            record_read_error(&mut read_errors, dir_path, error);
+        }
+        if !metadata.is_ok_and(|meta| meta.is_dir()) {
             warn!("跳过无效目录: {dir}");
             unavailable_dirs.push(dir.clone());
             continue;
@@ -640,6 +657,7 @@ pub fn scan_directories(
         let real_root = match fs::canonicalize(dir_path) {
             Ok(path) => path,
             Err(error) => {
+                record_read_error(&mut read_errors, dir_path, &error);
                 warn!(directory = dir, error = %error, "无法解析扫描根目录真实路径");
                 unavailable_dirs.push(dir.clone());
                 continue;
@@ -682,6 +700,13 @@ pub fn scan_directories(
                 Ok(entry) => entry,
                 Err(error) => {
                     had_traversal_error.set(true);
+                    if let Some(cause) = error.io_error() {
+                        record_read_error(
+                            &mut read_errors,
+                            error.path().unwrap_or(dir_path),
+                            cause,
+                        );
+                    }
                     warn!(directory = dir, error = %error, "目录遍历不完整，本轮不计算该目录下的删除项");
                     continue;
                 }
@@ -752,6 +777,7 @@ pub fn scan_directories(
         total,
         current: None,
         tracks: Vec::new(),
+        read_errors: std::mem::take(&mut read_errors),
     });
     let mut scanned: u32 = 0;
     let mut batch: Vec<ScannedTrack> = Vec::with_capacity(BATCH_SIZE);
@@ -771,7 +797,7 @@ pub fn scan_directories(
             && result
                 .track
                 .as_ref()
-                .is_some_and(|track| track.cover.is_none());
+                .is_ok_and(|track| track.cover.is_none());
         if result.elapsed_ms >= SLOW_PROBE_THRESHOLD_MS {
             slow_probes += 1;
             warn!(
@@ -787,24 +813,26 @@ pub fn scan_directories(
         }
 
         match result.track {
-            Some(mut track) => {
+            Ok(mut track) => {
                 track.file_size = result.size;
                 track.mtime = result.mtime;
                 track.ctime = result.ctime;
                 batch.push(track);
             }
-            None => {
-                debug!("跳过文件 {}: FFmpeg 无法解析", result.path);
+            Err(error) => {
+                record_read_error(&mut read_errors, Path::new(&result.path), &error);
+                debug!("跳过文件 {}: {}", result.path, error);
             }
         }
 
         scanned += 1;
 
-        if batch.len() >= BATCH_SIZE || scanned == total {
+        if batch.len() + read_errors.len() >= BATCH_SIZE || scanned == total {
             callback(ScanEvent::Progress {
                 scanned,
                 total,
                 current: current_name,
+                read_errors: std::mem::take(&mut read_errors),
                 tracks: std::mem::replace(&mut batch, Vec::with_capacity(BATCH_SIZE)),
             });
         }

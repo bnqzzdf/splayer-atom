@@ -161,7 +161,7 @@ test("sidecar precedence (override > sidecar > tags), export/import routes, box 
   const {
     isIoReadError,
     recordScanIoError,
-    resetScanIoErrorsForTest,
+    resetScanIoErrors,
     syncSidecarMetadataForDirs,
   } = await import("@main/services/scanner");
 
@@ -184,7 +184,7 @@ test("sidecar precedence (override > sidecar > tags), export/import routes, box 
 
   try {
     database.initDatabase();
-    resetScanIoErrorsForTest();
+    resetScanIoErrors();
 
     database.upsertTracks([
       makeUpsert({
@@ -368,7 +368,7 @@ test("sidecar precedence (override > sidecar > tags), export/import routes, box 
     assert.equal(statusBody.data.lastScanIoErrors, 12);
     assert.equal(statusBody.data.lastScanIoErrorSamples?.length, 10);
   } finally {
-    resetScanIoErrorsForTest();
+    resetScanIoErrors();
     database.closeDatabase();
     rmSync(musicDir, { recursive: true, force: true });
   }

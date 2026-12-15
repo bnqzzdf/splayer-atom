@@ -637,6 +637,8 @@
     "scanProgress": "正在扫描 {scanned}/{total}",
     "scanDiscovering": "正在查找文件…",
     "scanFinalizing": "正在整理曲库…",
+    "scanPermissionError": "扫描时有 {count} 次读取因权限不足被拒绝",
+    "scanPermissionHint": "请为 SPlayer 服务账户授予目录访问权限和文件读取权限，然后重新全量扫描。",
     "scanIoErrorLive": "已跳过 {count} 个磁盘 I/O 失败文件 (EIO)",
     "scanIoErrorToast": "扫描完成，但检测到 {count} 个文件底层磁盘 I/O 读取失败 (EIO)，已自动跳过",
     "scanIoErrorSummary": "上次扫描检测到 {count} 个文件底层磁盘 I/O 读取失败（EIO），已跳过",

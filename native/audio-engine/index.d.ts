@@ -138,9 +138,15 @@ export interface JsScanEvent {
   total: number
   current?: string
   tracks?: Array<JsScannedTrack>
+  readErrors?: Array<JsScanReadError>
   removedPaths?: Array<string>
   cueFiles?: Array<string>
   unavailableDirs?: Array<string>
+}
+
+export interface JsScanReadError {
+  path: string
+  code: string
 }
 
 export interface JsScannedTrack {

@@ -117,6 +117,12 @@ impl From<scanner::ScannedTrack> for JsScannedTrack {
 }
 
 #[napi(object)]
+pub struct JsScanReadError {
+    pub path: String,
+    pub code: String,
+}
+
+#[napi(object)]
 #[derive(Default)]
 pub struct JsScanEvent {
     pub event_type: String,
@@ -124,6 +130,7 @@ pub struct JsScanEvent {
     pub total: u32,
     pub current: Option<String>,
     pub tracks: Option<Vec<JsScannedTrack>>,
+    pub read_errors: Option<Vec<JsScanReadError>>,
     pub removed_paths: Option<Vec<String>>,
     pub cue_files: Option<Vec<String>>,
     pub unavailable_dirs: Option<Vec<String>>,
@@ -164,11 +171,21 @@ pub fn scan_dirs(
                     total,
                     current,
                     tracks,
+                    read_errors,
                 } => JsScanEvent {
                     event_type: "progress".into(),
                     scanned,
                     total,
                     current,
+                    read_errors: Some(
+                        read_errors
+                            .into_iter()
+                            .map(|(path, code)| JsScanReadError {
+                                path,
+                                code: code.into(),
+                            })
+                            .collect(),
+                    ),
                     tracks: Some(tracks.into_iter().map(JsScannedTrack::from).collect()),
                     ..Default::default()
                 },

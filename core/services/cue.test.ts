@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
+import { decodeAuto } from "../utils/encoding";
 import { getCueAudioPaths, inspectCueSheet, parseCueSheet, toCueTrackPath } from "./cue";
 
 const sample = `
@@ -22,6 +23,40 @@ FILE "Serge Prokofiev - Archive Recordings.flac" WAVE
 `;
 
 describe("parseCueSheet", () => {
+  it("区分西欧 CUE、GBK 与 UTF-8", () => {
+    for (const title of ["Tänze", "»Rasumowsky«", "Frédéric", "Plötzlich größer"]) {
+      const text = `TITLE "${title}"`;
+      assert.equal(decodeAuto(Buffer.from(text, "latin1"), true), text);
+      assert.equal(decodeAuto(Buffer.from(text), true), text);
+    }
+    assert.equal(decodeAuto(Buffer.from("d6d0cec4", "hex"), true), "中文");
+    assert.equal(decodeAuto(Buffer.from("939294", "hex"), true), "“’”");
+  });
+
+  it("EAC 跨文件分轨按 INDEX 01 归属并保留 TRACK 元数据", () => {
+    const cue = `TITLE "Tänze"
+FILE "01.flac" WAVE
+  TRACK 01 AUDIO
+    INDEX 01 00:00:00
+  TRACK 02 AUDIO
+    TITLE "Dance No. 2"
+    INDEX 00 02:52:63
+FILE "02.flac" WAVE
+    INDEX 01 00:00:01
+FILE "03.flac" WAVE
+  TRACK 03 AUDIO
+    INDEX 01 00:00:00`;
+    const file = "/music/dances.cue";
+    const paths = getCueAudioPaths(cue, file);
+    const tracks = parseCueSheet(cue, file, new Map(paths.map((p) => [p, 176000])));
+    assert.equal(inspectCueSheet(cue, file)?.indexedTrackCount, 3);
+    assert.deepEqual(tracks.map((t) => t.cueAudioPath), paths);
+    assert.equal(tracks[0].duration, 176000);
+    assert.equal(tracks[1].title, "Dance No. 2");
+    assert.equal(tracks[1].cueStartFrame75, 1);
+    assert.equal(tracks[2].album?.name, "Tänze");
+  });
+
   it("解析单文件 CUE 并生成分轨时间", () => {
     const cuePath = path.join("C:", "Music", "Archive Recordings.cue");
     const tracks = parseCueSheet(sample, cuePath, 1_200_000);

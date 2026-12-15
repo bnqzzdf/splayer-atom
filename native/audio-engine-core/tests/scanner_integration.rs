@@ -480,3 +480,34 @@ fn incremental_scan_repairs_shared_cover_without_probing_unchanged_audio() {
     assert_eq!(fs::read(records[2].cover_path.as_ref().unwrap()).unwrap(), original);
     fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn scan_reports_denied_files_but_not_invalid_audio_as_read_errors() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let denied = dir.path().join("denied.wav");
+    write_test_wav(&denied);
+    fs::set_permissions(&denied, fs::Permissions::from_mode(0o000)).unwrap();
+    fs::write(dir.path().join("invalid.wav"), b"invalid").unwrap();
+    let sink = EventSink::default();
+    audio_engine_core::scanner::scan_directories(
+        &[dir.path().to_string_lossy().into_owned()],
+        None,
+        None,
+        false,
+        &AtomicBool::new(false),
+        &|event| sink.0.lock().unwrap().push(event),
+    );
+    let mut errors = Vec::new();
+    for event in sink.take_events() {
+        if let ScanEvent::Progress { read_errors, .. } = event {
+            errors.extend(read_errors);
+        }
+    }
+    if fs::File::open(&denied).is_err() {
+        assert_eq!(errors, [(denied.to_string_lossy().into_owned(), "EACCES")]);
+    } else {
+        assert!(errors.is_empty());
+    }
+}
