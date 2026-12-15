@@ -1,25 +1,43 @@
 # SPlayer Atom 路线图
 
-> 最后更新：2026-12-13
+> 最后更新：2026-12-15
 
 ## 产品范围
 
-SPlayer Atom 运行在 Linux x86-64 或 aarch64，由 Core 和浏览器中的 Web Control 组成，核心定位为**本地古典音乐库管理与 Diretta / ALSA 高保真 Source Direct 播放**。产品面向可信局域网中的单用户，只使用一个活动输出。Node 是默认运行时，Bun 为实验性选项。
+SPlayer Atom 面向可信局域网中的单用户，提供本地古典曲库管理和高保真播放。Core 运行在 Linux x86-64 或 aarch64 主机上，默认使用 Node.js，Bun 为实验选项。多台设备上的浏览器共享播放状态，同一时间使用一个输出设备。
+
+## 近期完成（`dev`）
+
+| 方向 | 进展 |
+| --- | --- |
+| 首页与历史 | 首页展示「今日选碟」，播放历史可按最近专辑和最近单曲浏览。 |
+| 全局搜索 | 搜索框与结果页同步搜索来源，可切换本机曲库、媒体服务器和已登录的在线平台。本机结果按作品、作曲家、专辑和曲目分栏。 |
+| 古典曲库 | 调整跨专辑作品归组和录音版本对比，改进曲库导航与元数据巡检。 |
+| 大曲库性能 | Core 重启后可复用古典曲库查询缓存。作曲家和演绎者列表按可见区域渲染，封面按需加载。 |
+| Squeezelite | Squeezelite 客户端通过 SlimProto 连接 Core，支持直接串流，无需生成临时音频文件。M4A 中的 ALAC 由 Core 无损解码为 PCM 后传输。 |
 
 ## 已完成里程碑
 
-- **高保真播放与部署基线**：Diretta Source Direct（PCM / 原生 DSD）、ALSA 直通与处理模式、UPnP Renderer、CUE 与 SACD 立体声分轨、多架构打包与 systemd / OpenRC / AudioSys 部署验收。
-- **古典音乐管理 Phase 1（采集与呈现）**：多格式多值古典标签解析（含 DSF / DFF / SACD TOC / 多 FILE CUE）、专辑内作品→乐章分组、大套装碟片副标题导航、内嵌 PDF 册页与扫描图浏览、作品级随机与原子入队、Source Direct Signal Path 透明展示与全屏古典上下文面板。
-- **古典音乐管理 Phase 2（领域模型与多版本对比）**：规范化古典索引（SQLite v12 + FTS5）、跨专辑与大套装作品自动归并、作曲家 / 作品 / 演绎者一级视图、多录音版本对比页、MinimServer 风格 Focus 多维分面筛选、单部作品循环 / 上下部作品跳转 / 播完当前作品定时停止与作品分组队列重排。
-- **古典音乐管理 Phase 3（整理与收藏家体验）**：Core 非破坏性元数据覆盖层与批量古典标签编辑、缺失元数据巡检、限速（1 req/s）按需 MusicBrainz 识别与 ListenBrainz MBID 透传、本机实体级收藏、作品分组歌单重排、按聆听时长加权的古典统计与 Core 统一听歌历史。
-- **古典音乐管理 Phase 4（原封大套装、便携侧车与曲库精度升级）**：原封大套装（Original Jacket Box Set）双策略自动识别（目录编号型 + 发行系列前缀型）、原封封面网格、跨碟作品检索与手动重命名/解散/折叠单碟；便携侧车元数据 `atom-metadata.json` 只读扫描与 Web 导出/导入；真实古典曲库解析精度升级（独立单乐章作品、子乐章编号 `Ia/IVa-b`、智能演职员拆分与指挥/乐团识别）；底层存储 `EIO` 故障结构化诊断（HTTP 503）与扫描/册页容错提示。
+### 古典曲库管理
 
-## 后续开发
+| 阶段 | 交付内容 |
+| --- | --- |
+| 1 · 采集与展示 | 读取多值标签、多文件 CUE 和 SACD 曲目信息。按作品和乐章组织专辑，展示分碟标题、册页和扫描图。支持整部作品入队和按作品随机播放。 |
+| 2 · 作品与录音 | 跨专辑和套装归并作品，按作曲家、作品和演绎者浏览。支持 Focus 多条件筛选、录音版本对比、作品循环、切换到上一部或下一部作品、队列重排和播完作品后停止。 |
+| 3 · 整理与收藏 | 支持不改写源文件的批量标签编辑、缺失标签巡检和按需 MusicBrainz 识别。提供本机收藏、按作品分组的歌单、统一播放历史和按聆听时长统计。 |
+| 4 · 套装与元数据 | 自动识别原封大套装，支持跨碟检索、套装重命名与解散。支持扫描、导入和导出 `atom-metadata.json`，改进单乐章作品、子乐章编号和演职员识别，提供磁盘 I/O 错误诊断。 |
 
-当前主线古典管理 Phase 1–4 已完成。发布候选包仍按[硬件清单](./hardware-release-checklist.md)和[在线服务清单](./live-provider-acceptance.md)验证实际播放及真实账号；后续需求或缺陷确认后再列入待办。
+### 播放与部署
 
-## 版本与发布
+- 支持 Diretta Source Direct（PCM 和原生 DSD）、ALSA 直通与处理模式、UPnP 渲染器和 Squeezelite 客户端。播放页展示信号路径。
+- 支持从源码构建 x86-64 和 aarch64 安装包，支持 systemd、OpenRC 和 AudioSys 部署。
 
-源码采用日期版本，以 `package.json` 和[发版流程](./build-and-packaging.md#发布标签)为准。已发布产物见 [GitHub Releases](https://github.com/bnqzzdf/splayer-atom/releases)，构建和安装要求见[多架构指南](./multiarch-build.md)。
+## 后续工作
+
+古典曲库管理四个阶段均已完成，暂无已排期的新阶段。每个发布候选包仍需按[硬件清单](./hardware-release-checklist.md)验证实际播放，并按[在线服务清单](./live-provider-acceptance.md)使用真实账号验证。
+
+## 版本与构建
+
+源码采用日期版本，以 `package.json` 为准。目前未提供预编译安装包。参见[构建与打包](./build-and-packaging.md)和[多架构构建与安装](./multiarch-build.md)。
 
 仓库长期约束见 [AGENTS.md](https://github.com/bnqzzdf/splayer-atom/blob/dev/AGENTS.md)，开发流程见[开发指南](./atom-development.md)。

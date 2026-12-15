@@ -10,7 +10,7 @@ const SYNC_SCRIPT = "scripts/atom/sync-doc-timestamps.ts";
 const STAMP = /^> (?:最后更新：|Last updated: )(\d{4}-\d{2}-\d{2})$/;
 
 const trackedDocs = (): string[] =>
-  execFileSync("git", ["ls-files", "docs/*.md", "docs/**/*.md", "README.md", "README.en.md"], {
+  execFileSync("git", ["ls-files", "docs/*.md", "docs/**/*.md"], {
     cwd: repoRoot,
     encoding: "utf8",
   })
@@ -20,7 +20,7 @@ const trackedDocs = (): string[] =>
 
 test("每份文档都有且只有一个格式正确、位置正确的最后更新时间戳", () => {
   const docs = trackedDocs();
-  for (const entry of ["README.md", "docs/index.md", "docs/en/index.md"]) {
+  for (const entry of ["docs/index.md", "docs/en/index.md"]) {
     assert.ok(docs.includes(entry), entry);
   }
   const problems: string[] = [];

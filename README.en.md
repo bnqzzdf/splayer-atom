@@ -1,92 +1,69 @@
 # SPlayer Atom
 
-> Last updated: 2026-11-30
+[![Build Dev](https://github.com/bnqzzdf/splayer-atom/actions/workflows/dev.yml/badge.svg?branch=dev)](https://github.com/bnqzzdf/splayer-atom/actions/workflows/dev.yml?query=branch%3Adev)
+[![Commits on dev](https://img.shields.io/github/commit-activity/t/bnqzzdf/splayer-atom/dev?label=commits)](https://github.com/bnqzzdf/splayer-atom/commits/dev/)
+[![License: AGPL v3](https://img.shields.io/badge/license-AGPL%20v3-blue)](./LICENSE)
 
 [简体中文](./README.md) · **English**
 
-SPlayer Atom is a music player for Linux hosts, based on [SPlayer-Next](https://github.com/SPlayer-Dev/SPlayer-Next). The Core defaults to Node.js; an experimental Bun flavor uses the same sources and packaging pipeline.
+SPlayer Atom is a Linux music player for local classical music collections and high-fidelity playback. It is based on [SPlayer-Next](https://github.com/SPlayer-Dev/SPlayer-Next).
 
-It runs as a background service and is controlled from a browser on any computer, tablet, or phone on your LAN. Closing the page doesn't stop playback, and every device sees the same playback state. It's meant to live on a music server or HiFi host.
+The Core runs in the background. Computers, tablets, and phones on your LAN control the same player from a browser. Playback continues when you close the page.
 
 ## Features
 
-- **Local library**: folder scanning with incremental updates, album / artist / folder browsing, tag editing, CUE and stereo SACD track splitting
-- **Lyrics**: LRC, QRC, YRC, KRC, TTML, LyS, SRT, ASS, with word-by-word and bilingual display
-- **Audio output**
-  - ALSA, with EQ, loudness, and playback speed
-  - Diretta: sample rate, bit depth, and channels are sent unchanged and DSD is sent natively, with no processing; formats the target doesn't support fail with an explicit error
-  - UPnP renderers: SACD DST tracks pass through as DST-compressed DFF by default; fall back to DSF when the renderer does not support DST
-- **Also**: Classic / Fullscreen Cover player layouts, gapless playback, plugins (compatible with LX Music `user_api` scripts), ListenBrainz scrobbling, downloads, listening stats
+- **Browse the library** by composer, work, performer, or box set. Filter by period, label, or audio format. Switch between your library, media servers, and online services. Local search groups results into works, composers, albums, and tracks.
+- **Compare recordings** of the same work. View conductors, orchestras, years, audio formats, and movement durations side by side.
+- **Manage your library** with incremental scans, CUE and stereo SACD track splitting, original jacket box set detection, booklet browsing, missing tag reports, and MusicBrainz lookup. Edit tags in bulk without modifying the original files or import and export metadata with `atom-metadata.json`.
+- **Queue complete works** for immediate or later playback, or repeat a single work. Shuffle works while keeping movements in order, or stop after the current work.
+- **Track your listening** with local favorites, playlists, recent albums and tracks, listening time statistics, and ListenBrainz.
+- **Playback and extensions** include gapless playback, fullscreen cover art, word-by-word and bilingual lyrics, downloads, and LX Music `user_api` plugins.
 
+## Audio output
 
-## Download and installation
+One output is active at a time. The player shows the signal path.
 
-Prebuilt packages are published on [GitHub Releases](https://github.com/bnqzzdf/splayer-atom/releases),
-split by architecture:
+| Output | Playback device | Lossless PCM passthrough | Lossless DSD transmission | DSP |
+| --- | --- | :---: | :---: | :---: |
+| ALSA | Local sound card or DAC | ✓ | ✓ | ✓ |
+| Diretta\* | Diretta Target | ✓ | ✓ | — |
+| UPnP | UPnP renderer | ✓ | ✓ | — |
+| Squeezelite | SlimProto client | ✓ | ✓ | — |
 
-- `linux-x86_64-multi`: `v1/v2/v3/v4/zen4`; `v1` is ALSA-only, the others include Diretta.
-- `linux-aarch64-multi`: `arm64`, with Diretta.
+The table shows the Core’s output capabilities. ALSA supports direct playback and processed PCM. Diretta strictly follows Source Direct. For UPnP and Squeezelite, the receiving device and its configuration determine the final audio output mode.
 
-```bash
-tar -xzf splayer-atom-core-*-linux-x86_64-multi.tar.gz
-cd splayer-atom-core-*-linux-x86_64-multi
-sudo ./install.sh --cpu auto
-```
+\* Diretta output requires a Core [built with the Diretta Host SDK](#packaging-and-deployment). SPlayer Atom provides only the integration code. The respective rights holders retain copyright in the Diretta software and SDK. Their use is subject to [Diretta’s licensing terms](https://help.diretta.link/support/solutions/articles/73000661107-diretta-host-sdk).
 
-The installer defaults to `/opt/splayer-atom-core`, selects a CPU variant automatically, preserves
-existing `data/`, and supports systemd / OpenRC. On OpenRC hosts (such as GentooPlayer) use the same
-`./install.sh --init auto`. AudioSys/Buildroot is detected automatically and installs to
-`/audiosys/splayer-atom-core`, adds the CONFIG boot hook, and registers the
-"01. Playback Settings → SPlayer Atom Settings" web-menu card; `./install.sh --init audiosys` is also available.
+## Build and run from source
 
-Then open `http://<host IP>:14558` in a browser.
+Prebuilt packages are currently unavailable. Build on Linux x86-64 or aarch64 with Git, stable Rust, Node.js 24.22.2, and pnpm 11.5.2. Node.js is the default runtime. Bun 1.4.4 is experimental.
 
-- If you access Atom through a domain name or reverse proxy, allow that host with `ATOM_ALLOWED_HOSTS`.
-- The library, settings, and login credentials live in `data/` under the install directory. Keep it when upgrading. See [Core deployment and upgrades](./docs/en/core-deployment.md) for upgrade and rollback steps.
-- See [multi-architecture build and installation](./docs/multiarch-build.md) for variants, package layout and installer options.
-- If you must build from source, see [Building from source](#building-from-source) below.
-
-## Building from source
-
-Requirements:
-
-- Linux x86-64 or aarch64
-- Node.js 24.22.2 (required by packaging; running a Node Core needs `>=22.19.0`)
-- Bun 1.4.4 (only required when building or running the Bun flavor)
-- pnpm `>=10`
-- Rust stable
-- ALSA development headers, Clang, pkg-config
-
-System packages on Debian / Ubuntu:
+This Debian / Ubuntu example uses mise to install Node.js, pnpm, and Bun. Skip `mise install` if Node.js and pnpm are already installed.
 
 ```bash
-sudo apt-get install --no-install-recommends -y libasound2-dev pkg-config clang
-```
-
-Package:
-
-```bash
+sudo apt-get install --no-install-recommends -y build-essential libasound2-dev pkg-config clang
+git clone --branch dev https://github.com/bnqzzdf/splayer-atom.git
+cd splayer-atom
+mise install
 pnpm install
-pnpm package:core            # uses the host's Node.js
-pnpm package:core:bundled    # ships its own Node.js
-pnpm package:core:bun        # uses the host's Bun
-pnpm package:core:bun:bundled # ships its own Bun
+pnpm build
+pnpm start
 ```
 
-The checked-in `mise.toml` pins Node `24.22.2` and Bun `1.4.4` (run `mise install` if you use mise).
-Both runtimes use the shared `--runtime=node|bun` and `--bundle-runtime` packaging options;
-`ATOM_BUN_BIN` can specify a custom Bun executable. Node remains the default release baseline.
-The Bun flavor is **experimental**, pending long-running playback, plugin, deployment and
-target-device acceptance. See [Build and Packaging](./docs/en/build-and-packaging.md#core-package).
+Open `http://<host IP>:14558` in a browser. For access through a domain name or reverse proxy, allow the hostname in `ATOM_ALLOWED_HOSTS`.
 
-Diretta builds need the Diretta Host SDK and a variant matching the target CPU (`v2` / `v3` / `v4` / `zen4`, see [CPU variants](./docs/en/multiarch-build.md#build-matrix)):
+### Packaging and deployment
+
+Run `pnpm package:core:bundled` from the repository root to create an archive with Node.js included in `out/`. Extract it into the installation directory and run `./bin/splayer-atom-core` there. Keep `data/` when upgrading.
+
+Diretta builds require the Diretta Host SDK. Select a [CPU variant](./docs/en/multiarch-build.md#build-matrix) for the target host. This example uses `v2`.
 
 ```bash
 DIRETTA_SDK_ROOT=/path/to/DirettaHostSDK \
-  pnpm exec tsx scripts/atom/build-core-system.ts --require-diretta --diretta-variant=v2
+  pnpm exec tsx scripts/atom/build-core-system.ts --bundle-runtime --require-diretta --diretta-variant=v2
 ```
 
-See [Build and packaging](./docs/en/build-and-packaging.md) for more options.
+See [Build and packaging](./docs/en/build-and-packaging.md) for package options and [Core deployment and upgrades](./docs/en/core-deployment.md) for service installation.
 
 ## Development
 
@@ -95,7 +72,7 @@ pnpm install
 pnpm dev    # builds debug native modules, then starts the Core and Web dev servers
 ```
 
-Checks before committing:
+### Checks before committing
 
 ```bash
 pnpm typecheck && pnpm lint && pnpm test
@@ -103,21 +80,13 @@ cargo clippy --workspace --all-targets
 cargo test --workspace
 ```
 
-Layout:
-
-| Directory                  | Contents                                                                           |
-| -------------------------- | ---------------------------------------------------------------------------------- |
-| `core/`                    | Core (Node/Bun): library, queue, playback control, HTTP / WebSocket API            |
-| `src/`                     | Web control UI (Vue 3)                                                             |
-| `native/`                  | Rust native modules: audio engine, protocol extensions, Diretta SDK bindings       |
-| `shared/types/`            | Types shared by Core and Web                                                       |
-| `scripts/atom/`, `docker/` | Build and packaging scripts                                                        |
+The Core lives in `core/`, the web UI in `src/`, and the Rust audio engine in `native/`.
 
 ## Documentation
 
 - [User guide](./docs/en/guide.md)
 - [Core deployment and upgrades](./docs/en/core-deployment.md) · [GentooPlayer (OpenRC) service management](./docs/en/gentooplayer-openrc.md)
-- [Build and packaging](./docs/en/build-and-packaging.md)
+- [Build and packaging](./docs/en/build-and-packaging.md) · [Multi-architecture installation](./docs/en/multiarch-build.md)
 - [Development setup](./docs/en/atom-development.md) · [Roadmap](./docs/en/atom-roadmap.md)
 - [Plugin development](./docs/en/plugins/)
 - [Hardware release acceptance](./docs/en/hardware-release-checklist.md)

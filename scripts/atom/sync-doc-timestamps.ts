@@ -23,7 +23,7 @@ const git = (args: string[]): string => {
 };
 
 const collectDocs = (): string[] => {
-  const listed = git(["ls-files", "docs/*.md", "docs/**/*.md", "README.md", "README.en.md"]);
+  const listed = git(["ls-files", "docs/*.md", "docs/**/*.md"]);
   return listed
     .split("\n")
     .map((line) => line.trim())
@@ -37,8 +37,7 @@ const withoutStamp = (text: string): string =>
     .filter((line) => !STAMP_LINE.test(line.trim()))
     .join("\n");
 
-const isEnglish = (file: string): boolean =>
-  file.startsWith("docs/en/") || file.endsWith("README.en.md");
+const isEnglish = (file: string): boolean => file.startsWith("docs/en/");
 
 const stampLineFor = (file: string, date: string): string =>
   isEnglish(file) ? `> Last updated: ${date}` : `> 最后更新：${date}`;
