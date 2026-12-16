@@ -70,6 +70,7 @@ export const defaultSystemConfig: SystemConfig = {
     enabled: false,
     sendNowPlaying: true,
   },
+  preferences: {},
   system: {
     uiZoom: 100,
     onboardingCompleted: false,

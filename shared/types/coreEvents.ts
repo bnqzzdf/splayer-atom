@@ -5,6 +5,7 @@ import type { PlayerEvent } from "./player";
 import type { NowPlayingLyricOffsetSync } from "./nowPlaying";
 import type { PluginInfo } from "./plugin";
 import type { StreamingConfigSnapshot } from "./streaming";
+import type { UserPreferencesSettings } from "./settings";
 
 export type CorePlayerProjectionEvent = Extract<
   PlayerEvent,
@@ -25,5 +26,6 @@ export type CoreControlEvent =
   | { type: "streamingConfigUpdated"; data: StreamingConfigSnapshot }
   | { type: "streamingLibraryUpdated"; data: { serverId: string } }
   | { type: "lyricOffset"; data: NowPlayingLyricOffsetSync }
+  | { type: "preferencesChanged"; data: UserPreferencesSettings }
   | { type: "pluginStatus"; data: PluginInfo }
   | CorePlayerProjectionEvent;

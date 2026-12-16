@@ -2,6 +2,7 @@ import type {
   PlayerSettings,
   LyricSettings,
   AppearanceSettings,
+  LyricSourcePreference,
   SidebarNavGroup,
   SidebarPlaylistOrder,
   SpringPreset,
@@ -17,9 +18,15 @@ import {
   SPRING_PRESETS,
   resolvePlayerLayout,
 } from "@/types/settings";
-import { isCoreSettingPath, type SystemConfig, type LocaleCode } from "@shared/types/settings";
+import {
+  isCoreSettingPath,
+  type SystemConfig,
+  type LocaleCode,
+  type UserPreferencesSettings,
+} from "@shared/types/settings";
 import { defaultSystemConfig } from "@shared/defaults/settings";
 import { setByPath } from "@shared/utils/path";
+import { subscribeCoreControlEvent } from "@/core/controlEventClient";
 import { settingsClient } from "@/core/settingsClient";
 import { normalizeSongSortPreferences } from "@/types/list";
 
@@ -269,6 +276,168 @@ export const useSettingsStore = defineStore(
       }
     };
 
+    const extractPreferencesSnapshot = (): UserPreferencesSettings => ({
+      locale: locale.value,
+      sidebarNavGroups: appearance.sidebarNavGroups.map((group) => ({
+        name: group.name,
+        showName: group.showName,
+        keys: [...group.keys],
+      })),
+      sidebarHiddenKeys: [...appearance.sidebarHiddenKeys],
+      sidebarKeepEmptyDivider: appearance.sidebarKeepEmptyDivider,
+      sidebarNameWithDivider: appearance.sidebarNameWithDivider,
+      sidebarPlaylistOrder: {
+        myLocal: [...appearance.sidebarPlaylistOrder.myLocal],
+        myOnline: [...appearance.sidebarPlaylistOrder.myOnline],
+        subscribed: [...appearance.sidebarPlaylistOrder.subscribed],
+      },
+      sidebarPlaylistCover: appearance.sidebarPlaylistCover,
+      showStatsInSidebar: appearance.showStatsInSidebar,
+      songSortPreferences: Object.fromEntries(
+        Object.entries(appearance.songSortPreferences).map(([k, v]) => [k, { ...v }]),
+      ),
+      folderBrowseSort: appearance.folderBrowseSort,
+      folderBrowseOrder: appearance.folderBrowseOrder,
+      lyricSourcePreference: lyric.lyricSourcePreference,
+      lyricSourceOrder: [...lyric.lyricSourceOrder],
+      lyricFormatOrder: [...lyric.lyricFormatOrder],
+      smartPreferOnline: lyric.smartPreferOnline,
+      preferPluginLyric: lyric.preferPluginLyric,
+      detectBackgroundLyrics: lyric.detectBackgroundLyrics,
+      showTranslation: lyric.showTranslation,
+      showRomanization: lyric.showRomanization,
+      amllShowLineRomanization: lyric.amllShowLineRomanization,
+      amllShowWordRomanization: lyric.amllShowWordRomanization,
+      enableExcludeLyrics: lyric.enableExcludeLyrics,
+      excludeLyricsUserKeywords: [...lyric.excludeLyricsUserKeywords],
+      excludeLyricsUserRegexes: [...lyric.excludeLyricsUserRegexes],
+    });
+
+    let corePreferencesReady = false;
+    let lastSyncedPreferencesJson = "";
+    let unsubscribePreferencesChanged: (() => void) | null = null;
+
+    const applyPreferencesSnapshot = (prefs: UserPreferencesSettings | undefined): void => {
+      if (!prefs || typeof prefs !== "object") return;
+      if (prefs.locale === "zh-CN" || prefs.locale === "en-US") {
+        locale.value = prefs.locale;
+      }
+      if (Array.isArray(prefs.sidebarNavGroups)) {
+        appearance.sidebarNavGroups = reconcileNavGroups(prefs.sidebarNavGroups);
+      }
+      if (Array.isArray(prefs.sidebarHiddenKeys)) {
+        appearance.sidebarHiddenKeys = reconcileHiddenKeys(
+          prefs.sidebarHiddenKeys.filter((key): key is string => typeof key === "string"),
+        );
+      }
+      if (typeof prefs.sidebarKeepEmptyDivider === "boolean") {
+        appearance.sidebarKeepEmptyDivider = prefs.sidebarKeepEmptyDivider;
+      }
+      if (typeof prefs.sidebarNameWithDivider === "boolean") {
+        appearance.sidebarNameWithDivider = prefs.sidebarNameWithDivider;
+      }
+      if (prefs.sidebarPlaylistOrder && typeof prefs.sidebarPlaylistOrder === "object") {
+        appearance.sidebarPlaylistOrder = reconcilePlaylistOrder(prefs.sidebarPlaylistOrder);
+      }
+      if (typeof prefs.sidebarPlaylistCover === "boolean") {
+        appearance.sidebarPlaylistCover = prefs.sidebarPlaylistCover;
+      }
+      if (typeof prefs.showStatsInSidebar === "boolean") {
+        appearance.showStatsInSidebar = prefs.showStatsInSidebar;
+      }
+      if (prefs.songSortPreferences && typeof prefs.songSortPreferences === "object") {
+        appearance.songSortPreferences = normalizeSongSortPreferences(prefs.songSortPreferences);
+      }
+      if (
+        prefs.folderBrowseSort === "name" ||
+        prefs.folderBrowseSort === "mtime" ||
+        prefs.folderBrowseSort === "track"
+      ) {
+        appearance.folderBrowseSort = prefs.folderBrowseSort;
+      }
+      if (prefs.folderBrowseOrder === "asc" || prefs.folderBrowseOrder === "desc") {
+        appearance.folderBrowseOrder = prefs.folderBrowseOrder;
+      }
+      if (
+        prefs.lyricSourcePreference === "auto" ||
+        prefs.lyricSourcePreference === "self" ||
+        (SUPPORTED_LYRIC_PLATFORMS as readonly string[]).includes(prefs.lyricSourcePreference ?? "")
+      ) {
+        lyric.lyricSourcePreference = prefs.lyricSourcePreference as LyricSourcePreference;
+      }
+      if (Array.isArray(prefs.lyricSourceOrder)) {
+        lyric.lyricSourceOrder = reconcileOrder(
+          prefs.lyricSourceOrder as LyricSettings["lyricSourceOrder"],
+          SUPPORTED_LYRIC_PLATFORMS,
+        );
+      }
+      if (Array.isArray(prefs.lyricFormatOrder)) {
+        lyric.lyricFormatOrder = reconcileOrder(
+          prefs.lyricFormatOrder as LyricSettings["lyricFormatOrder"],
+          DEFAULT_LYRIC_FORMAT_ORDER,
+        );
+      }
+      if (typeof prefs.smartPreferOnline === "boolean") {
+        lyric.smartPreferOnline = prefs.smartPreferOnline;
+      }
+      if (typeof prefs.preferPluginLyric === "boolean") {
+        lyric.preferPluginLyric = prefs.preferPluginLyric;
+      }
+      if (typeof prefs.detectBackgroundLyrics === "boolean") {
+        lyric.detectBackgroundLyrics = prefs.detectBackgroundLyrics;
+      }
+      if (typeof prefs.showTranslation === "boolean") {
+        lyric.showTranslation = prefs.showTranslation;
+      }
+      if (typeof prefs.showRomanization === "boolean") {
+        lyric.showRomanization = prefs.showRomanization;
+      }
+      if (typeof prefs.amllShowLineRomanization === "boolean") {
+        lyric.amllShowLineRomanization = prefs.amllShowLineRomanization;
+      }
+      if (typeof prefs.amllShowWordRomanization === "boolean") {
+        lyric.amllShowWordRomanization = prefs.amllShowWordRomanization;
+      }
+      if (typeof prefs.enableExcludeLyrics === "boolean") {
+        lyric.enableExcludeLyrics = prefs.enableExcludeLyrics;
+      }
+      if (Array.isArray(prefs.excludeLyricsUserKeywords)) {
+        lyric.excludeLyricsUserKeywords = prefs.excludeLyricsUserKeywords.filter(
+          (item): item is string => typeof item === "string",
+        );
+      }
+      if (Array.isArray(prefs.excludeLyricsUserRegexes)) {
+        lyric.excludeLyricsUserRegexes = prefs.excludeLyricsUserRegexes.filter(
+          (item): item is string => typeof item === "string",
+        );
+      }
+      lastSyncedPreferencesJson = JSON.stringify(extractPreferencesSnapshot());
+    };
+
+    const pushPreferencesToCore = useDebounceFn((): void => {
+      if (!corePreferencesReady) return;
+      const snapshot = extractPreferencesSnapshot();
+      const nextJson = JSON.stringify(snapshot);
+      if (nextJson === lastSyncedPreferencesJson) return;
+      lastSyncedPreferencesJson = nextJson;
+      void settingsClient.set("preferences", snapshot).catch((err) => {
+        console.error("[settings] preferences sync failed", err);
+      });
+    }, 250);
+
+    watch(
+      () => JSON.stringify(extractPreferencesSnapshot()),
+      (nextJson) => {
+        if (!corePreferencesReady || nextJson === lastSyncedPreferencesJson) return;
+        pushPreferencesToCore();
+      },
+    );
+
+    onScopeDispose(() => {
+      unsubscribePreferencesChanged?.();
+      unsubscribePreferencesChanged = null;
+    });
+
     const syncSystem = async (): Promise<void> => {
       try {
         for (const [keyPath, value] of Object.entries(loadWebControlEntries())) {
@@ -281,6 +450,23 @@ export const useSettingsStore = defineStore(
           system as unknown as Record<string, unknown>,
           coreSettings as unknown as Record<string, unknown>,
         );
+        const corePrefs = coreSettings.preferences;
+        if (corePrefs && typeof corePrefs === "object" && Object.keys(corePrefs).length > 0) {
+          applyPreferencesSnapshot(corePrefs);
+        } else {
+          const snapshot = extractPreferencesSnapshot();
+          lastSyncedPreferencesJson = JSON.stringify(snapshot);
+          await settingsClient.set("preferences", snapshot);
+        }
+        corePreferencesReady = true;
+        if (!unsubscribePreferencesChanged) {
+          unsubscribePreferencesChanged = subscribeCoreControlEvent(
+            "preferencesChanged",
+            (nextPrefs) => {
+              applyPreferencesSnapshot(nextPrefs);
+            },
+          );
+        }
       } catch {}
     };
 

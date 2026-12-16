@@ -51,6 +51,7 @@ export const isCoreControlEvent = (event: ControlEvent): event is CoreControlEve
       event.type === "streamingConfigUpdated" ||
       event.type === "streamingLibraryUpdated" ||
       event.type === "lyricOffset" ||
+      event.type === "preferencesChanged" ||
       event.type === "pluginStatus"));
 
 const projectCoreEvent = (event: CoreControlEvent): CoreControlEvent => {

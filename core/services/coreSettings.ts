@@ -14,6 +14,7 @@ import {
   syncSqueezeliteServerFromSettings,
 } from "@main/services/playbackSession";
 import { applyListenBrainzSettingChange } from "@main/services/listenbrainz";
+import { publishCoreControlEvent } from "@main/services/coreControlEvents";
 import { isCoreSettingPath, type CoreSettingsSnapshot } from "@shared/types/settings";
 
 const SAMPLE_PROCESSING_SETTING_PATHS = new Set([
@@ -68,6 +69,14 @@ const applyCoreSettingChange = (keyPath: string): void => {
     case "listenbrainz.sendNowPlaying":
       applyListenBrainzSettingChange(keyPath);
       break;
+    default:
+      if (keyPath === "preferences" || keyPath.startsWith("preferences.")) {
+        publishCoreControlEvent({
+          type: "preferencesChanged",
+          data: store.get("preferences"),
+        });
+      }
+      break;
   }
 };
 
@@ -80,6 +89,7 @@ export const getCoreSettingsSnapshot = (): CoreSettingsSnapshot => ({
   download: store.get("download"),
   streaming: store.get("streaming"),
   listenbrainz: store.get("listenbrainz"),
+  preferences: store.get("preferences"),
   system: {
     neteaseRealIp: store.get("system.neteaseRealIp"),
     networkProxy: store.get("system.networkProxy"),
@@ -91,6 +101,12 @@ export const getCoreSettingsSnapshot = (): CoreSettingsSnapshot => ({
 export const setCoreSetting = (keyPath: string, value: unknown): void => {
   if (!isCoreSettingPath(keyPath)) {
     throw new Error(`非 Core Settings 路径: ${keyPath}`);
+  }
+  if (
+    keyPath === "preferences" &&
+    (typeof value !== "object" || value === null || Array.isArray(value))
+  ) {
+    throw new Error("invalid_preferences");
   }
   if (SAMPLE_PROCESSING_SETTING_PATHS.has(keyPath)) {
     assertSampleProcessingAvailable();

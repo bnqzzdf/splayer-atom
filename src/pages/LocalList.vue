@@ -5,6 +5,7 @@ import type { CoverItem } from "@/types/artist";
 import type { SSelectOption } from "@/components/ui/SSelect.vue";
 import type { AlbumSummary, LibraryFilterParams } from "@shared/types/library";
 import { useLibraryStore, type LibraryLoadState } from "@/stores/library";
+import { useResponsiveLayout } from "@/composables/useResponsiveLayout";
 import { useSettingsDialog } from "@/settings/useSettingsDialog";
 import CoverList from "@/components/list/CoverList.vue";
 import LibraryFilterBar from "@/components/library/LibraryFilterBar.vue";
@@ -21,6 +22,7 @@ type SortOrder = "asc" | "desc";
 
 const { t } = useI18n();
 const libraryStore = useLibraryStore();
+const { isMobile } = useResponsiveLayout();
 const settingsDialog = useSettingsDialog();
 
 const sortMode = ref<SortMode>("addedAt");
@@ -257,7 +259,11 @@ onDeactivated(() => {
       </div>
     </div>
     <MetadataRefreshBanner />
-    <LibraryFilterBar v-model="albumFilters" :has-items="source.length > 0 || hasAlbumFilters" />
+    <LibraryFilterBar
+      v-model="albumFilters"
+      :collapsible="isMobile"
+      :has-items="source.length > 0 || hasAlbumFilters"
+    />
     <div class="flex-1 min-h-0 flex flex-col">
       <div
         v-if="loadState === 'error'"

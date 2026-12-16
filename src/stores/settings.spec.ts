@@ -1,8 +1,31 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
-import { createApp } from "vue";
+import { createApp, nextTick } from "vue";
 import piniaPersistedstate from "pinia-plugin-persistedstate";
+import type { UserPreferencesSettings } from "@shared/types/settings";
 import { DEFAULT_SIDEBAR_NAV_GROUPS } from "@/types/settings";
+import { defaultSystemConfig } from "@shared/defaults/settings";
+
+const mocks = vi.hoisted(() => ({
+  getSnapshot: vi.fn(),
+  setSetting: vi.fn().mockResolvedValue(undefined),
+  listeners: new Set<(prefs: UserPreferencesSettings) => void>(),
+}));
+
+vi.mock("@/core/settingsClient", () => ({
+  settingsClient: {
+    getSnapshot: mocks.getSnapshot,
+    set: mocks.setSetting,
+  },
+}));
+
+vi.mock("@/core/controlEventClient", () => ({
+  subscribeCoreControlEvent: vi.fn((type: string, cb: (prefs: UserPreferencesSettings) => void) => {
+    if (type === "preferencesChanged") mocks.listeners.add(cb);
+    return () => mocks.listeners.delete(cb);
+  }),
+}));
+
 import { reconcileHiddenKeys, reconcileNavGroups, useSettingsStore } from "./settings";
 
 describe("folder browse display preference", () => {
@@ -157,5 +180,134 @@ describe("sidebar navigation migration", () => {
     expect(reconcileHiddenKeys(["/library", "/songs", "/artists/local", "/stats"])).toEqual([
       "/stats",
     ]);
+  });
+});
+
+describe("Core user preferences synchronization", () => {
+  afterEach(() => {
+    localStorage.removeItem("settings");
+    mocks.listeners.clear();
+    vi.clearAllMocks();
+    vi.useRealTimers();
+  });
+
+  const makeCoreSnapshot = (preferences: UserPreferencesSettings) => ({
+    player: structuredClone(defaultSystemConfig.player),
+    library: structuredClone(defaultSystemConfig.library),
+    lyric: structuredClone(defaultSystemConfig.lyric),
+    localLyric: structuredClone(defaultSystemConfig.localLyric),
+    cache: structuredClone(defaultSystemConfig.cache),
+    download: structuredClone(defaultSystemConfig.download),
+    streaming: structuredClone(defaultSystemConfig.streaming),
+    listenbrainz: structuredClone(defaultSystemConfig.listenbrainz),
+    preferences,
+    system: {
+      neteaseRealIp: false,
+      networkProxy: structuredClone(defaultSystemConfig.system.networkProxy),
+      neteaseScrobbleEnabled: false,
+      neteaseScrobbleMode: "ncbl" as const,
+    },
+  });
+
+  it("applies non-empty Core preferences over local defaults without echoing back", async () => {
+    mocks.getSnapshot.mockResolvedValue(
+      makeCoreSnapshot({
+        locale: "en-US",
+        sidebarHiddenKeys: ["/cloud", "/history"],
+        songSortPreferences: { album: { field: "track", order: "desc" } },
+        showTranslation: false,
+      }),
+    );
+
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const settings = useSettingsStore();
+
+    await settings.syncSystem();
+    await nextTick();
+
+    expect(settings.locale).toBe("en-US");
+    expect(settings.appearance.sidebarHiddenKeys).toEqual(["/cloud", "/history"]);
+    expect(settings.appearance.songSortPreferences).toEqual({
+      album: { field: "track", order: "desc" },
+    });
+    expect(settings.lyric.showTranslation).toBe(false);
+    expect(mocks.setSetting).not.toHaveBeenCalled();
+  });
+
+  it("migrates browser preferences up to Core when Core preferences are initially empty", async () => {
+    mocks.getSnapshot.mockResolvedValue(makeCoreSnapshot({}));
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const settings = useSettingsStore();
+    settings.appearance.sidebarHiddenKeys = ["/stats"];
+    settings.locale = "en-US";
+
+    await settings.syncSystem();
+
+    expect(mocks.setSetting).toHaveBeenCalledTimes(1);
+    expect(mocks.setSetting).toHaveBeenCalledWith(
+      "preferences",
+      expect.objectContaining({
+        locale: "en-US",
+        sidebarHiddenKeys: ["/stats"],
+      }),
+    );
+  });
+
+  it("pushes synced preference changes to Core while keeping device-local settings local", async () => {
+    vi.useFakeTimers();
+    mocks.getSnapshot.mockResolvedValue(
+      makeCoreSnapshot({
+        locale: "zh-CN",
+        sidebarHiddenKeys: [],
+      }),
+    );
+
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const settings = useSettingsStore();
+    await settings.syncSystem();
+    mocks.setSetting.mockClear();
+
+    settings.appearance.sidebarCollapsed = true;
+    settings.appearance.songListDensity = "compact";
+    await nextTick();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(mocks.setSetting).not.toHaveBeenCalled();
+
+    settings.appearance.sidebarHiddenKeys = ["/history"];
+    await nextTick();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(mocks.setSetting).toHaveBeenCalledTimes(1);
+    expect(mocks.setSetting).toHaveBeenCalledWith(
+      "preferences",
+      expect.objectContaining({ sidebarHiddenKeys: ["/history"] }),
+    );
+  });
+
+  it("updates local store when Core broadcasts preferencesChanged", async () => {
+    mocks.getSnapshot.mockResolvedValue(
+      makeCoreSnapshot({
+        locale: "zh-CN",
+        sidebarHiddenKeys: [],
+      }),
+    );
+
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const settings = useSettingsStore();
+    await settings.syncSystem();
+
+    for (const cb of mocks.listeners) {
+      cb({
+        locale: "en-US",
+        sidebarHiddenKeys: ["/stats"],
+      });
+    }
+    await nextTick();
+
+    expect(settings.locale).toBe("en-US");
+    expect(settings.appearance.sidebarHiddenKeys).toEqual(["/stats"]);
   });
 });

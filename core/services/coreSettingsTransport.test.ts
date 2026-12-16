@@ -22,6 +22,8 @@ test("Core Settings ownership excludes Host and dedicated domain paths", () => {
   assert.equal(isCoreSettingPath("download.quality"), true);
   assert.equal(isCoreSettingPath("cache.songCache.enabled"), true);
   assert.equal(isCoreSettingPath("localLyric.repoDir"), true);
+  assert.equal(isCoreSettingPath("preferences"), true);
+  assert.equal(isCoreSettingPath("preferences.locale"), true);
 
   assert.equal(isCoreSettingPath("player.outputDevice"), false);
   assert.equal(isCoreSettingPath("cache.dir"), false);
@@ -35,6 +37,7 @@ test("Core Settings ownership excludes Host and dedicated domain paths", () => {
   assert.equal(isCoreOwnedSettingPath("library.scanDirs"), true);
   assert.equal(isCoreOwnedSettingPath("cache.dir"), true);
   assert.equal(isCoreOwnedSettingPath("download.dir"), true);
+  assert.equal(isCoreOwnedSettingPath("preferences.sidebarNavGroups"), true);
   assert.equal(isCoreOwnedSettingPath("system.onboardingCompleted"), false);
   assert.equal(isCoreOwnedSettingPath("update.channel"), false);
 });
@@ -73,6 +76,9 @@ test("Core Settings service owns its snapshot and runtime mutation side effects"
   assert.match(serviceSource, /export const getCoreSettingsSnapshot/);
   assert.match(serviceSource, /player: store\.get\("player"\)/);
   assert.match(serviceSource, /library: store\.get\("library"\)/);
+  assert.match(serviceSource, /preferences: store\.get\("preferences"\)/);
+  assert.match(serviceSource, /publishCoreControlEvent\(/);
+  assert.match(serviceSource, /type: "preferencesChanged"/);
   assert.match(serviceSource, /networkProxy: store\.get\("system\.networkProxy"\)/);
   assert.doesNotMatch(
     serviceSource,

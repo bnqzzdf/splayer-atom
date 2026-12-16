@@ -116,6 +116,50 @@ export type NeteaseScrobbleMode = "legacy" | "ncbl";
 
 export type KugouLoginVersion = "standard" | "concept";
 
+export interface SyncedSidebarNavGroup {
+  name: string;
+  showName: boolean;
+  keys: string[];
+}
+
+export interface SyncedSidebarPlaylistOrder {
+  myLocal: string[];
+  myOnline: string[];
+  subscribed: string[];
+}
+
+export interface SyncedSongSortPreference {
+  field: string;
+  order: "asc" | "desc";
+}
+
+export interface UserPreferencesSettings {
+  locale?: LocaleCode;
+  sidebarNavGroups?: SyncedSidebarNavGroup[];
+  sidebarHiddenKeys?: string[];
+  sidebarKeepEmptyDivider?: boolean;
+  sidebarNameWithDivider?: boolean;
+  sidebarPlaylistOrder?: SyncedSidebarPlaylistOrder;
+  sidebarPlaylistCover?: boolean;
+  showStatsInSidebar?: boolean;
+  songSortPreferences?: Record<string, SyncedSongSortPreference>;
+  folderBrowseSort?: "name" | "mtime" | "track";
+  folderBrowseOrder?: "asc" | "desc";
+  lyricSourcePreference?: string;
+  lyricSourceOrder?: string[];
+  lyricFormatOrder?: string[];
+  smartPreferOnline?: boolean;
+  preferPluginLyric?: boolean;
+  detectBackgroundLyrics?: boolean;
+  showTranslation?: boolean;
+  showRomanization?: boolean;
+  amllShowLineRomanization?: boolean;
+  amllShowWordRomanization?: boolean;
+  enableExcludeLyrics?: boolean;
+  excludeLyricsUserKeywords?: string[];
+  excludeLyricsUserRegexes?: string[];
+}
+
 export interface SystemConfig {
   player: PlayerSettings;
   library: LibrarySettings;
@@ -125,6 +169,7 @@ export interface SystemConfig {
   download: DownloadSettings;
   streaming: StreamingSettings;
   listenbrainz: ListenBrainzSettings;
+  preferences: UserPreferencesSettings;
   system: {
     uiZoom: number;
     onboardingCompleted: boolean;
@@ -146,6 +191,7 @@ export interface CoreSettingsSnapshot {
   download: DownloadSettings;
   streaming: StreamingSettings;
   listenbrainz: ListenBrainzSettings;
+  preferences: UserPreferencesSettings;
   system: Pick<
     SystemConfig["system"],
     "neteaseRealIp" | "networkProxy" | "neteaseScrobbleEnabled" | "neteaseScrobbleMode"
@@ -161,6 +207,7 @@ const CORE_OWNED_SETTING_PREFIXES = [
   "download.",
   "streaming.",
   "listenbrainz.",
+  "preferences.",
   "system.networkProxy.",
 ] as const;
 
@@ -171,11 +218,13 @@ const CORE_SETTING_PREFIXES = [
   "cache.songCache.",
   "download.",
   "listenbrainz.",
+  "preferences.",
   "system.networkProxy.",
 ] as const;
 
 const CORE_SETTING_PATHS = new Set([
   "streaming.enabled",
+  "preferences",
   "system.neteaseRealIp",
   "system.neteaseScrobbleEnabled",
   "system.neteaseScrobbleMode",

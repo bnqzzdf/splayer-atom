@@ -191,7 +191,7 @@ const controls = computed<FacetControl[]>(() => {
 
 const hasAnyFacet = computed(() => controls.value.length > 0 || activeCount.value > 0);
 const showFilterBar = computed(
-  () => hasAnyFacet.value || (props.collapsible && props.hasItems && facets.value === null),
+  () => hasAnyFacet.value || (props.hasItems && facets.value === null),
 );
 
 const facetFilterScope = computed<LibraryFilterParams>(() => {
@@ -320,6 +320,13 @@ watch(
 watch(expanded, (isExpanded) => {
   if (isExpanded) ensureFacetsLoaded();
 });
+
+watch(
+  () => props.collapsible,
+  (isCollapsible) => {
+    if (!isCollapsible) ensureFacetsLoaded();
+  },
+);
 
 watch(
   () => libraryStore.revision,

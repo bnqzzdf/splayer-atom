@@ -5,6 +5,7 @@ import type { LibraryFilterParams, WorkSummary } from "@shared/types/library";
 import type { SSelectOption } from "@/components/ui/SSelect.vue";
 import { useLibraryStore, type LibraryLoadState } from "@/stores/library";
 import { useFloatingPlayerBar } from "@/composables/useFloatingPlayerBar";
+import { useResponsiveLayout } from "@/composables/useResponsiveLayout";
 import { useSettingsDialog } from "@/settings/useSettingsDialog";
 import LibraryFilterBar from "@/components/library/LibraryFilterBar.vue";
 import MetadataRefreshBanner from "@/components/library/MetadataRefreshBanner.vue";
@@ -23,6 +24,7 @@ type SortOrder = "asc" | "desc";
 const { t } = useI18n();
 const router = useRouter();
 const libraryStore = useLibraryStore();
+const { isMobile } = useResponsiveLayout();
 const settingsDialog = useSettingsDialog();
 const { isFloatingBar } = useFloatingPlayerBar();
 
@@ -202,7 +204,11 @@ onDeactivated(() => {
     </div>
 
     <MetadataRefreshBanner />
-    <LibraryFilterBar v-model="filters" :has-items="source.length > 0 || hasActiveFilters" />
+    <LibraryFilterBar
+      v-model="filters"
+      :collapsible="isMobile"
+      :has-items="source.length > 0 || hasActiveFilters"
+    />
 
     <div class="flex min-h-0 flex-1 flex-col">
       <div
