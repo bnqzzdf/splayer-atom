@@ -2569,37 +2569,87 @@ export const applyBoxSetOverride = (request: BoxSetOverrideRequest): BoxSetSumma
     database
       .prepare("DELETE FROM box_set_overrides WHERE target_key = ? OR target_key = ?")
       .run(targetKey, boxId);
-  } else {
-    const cleanTitle = request.title?.trim() || null;
-    const cleanAlbumIds =
-      request.albumIds && request.albumIds.length > 0
-        ? JSON.stringify([...new Set(request.albumIds.map((id) => id.trim()).filter(Boolean))])
-        : null;
-    const existingOverride = database
-      .prepare("SELECT action, album_ids_json FROM box_set_overrides WHERE target_key = ? LIMIT 1")
-      .get(targetKey) as { action: string; album_ids_json: string | null } | undefined;
-    const effectiveAction =
-      request.action === "rename" && existingOverride?.action === "include"
-        ? "include"
-        : request.action;
-    const effectiveAlbumIds =
-      cleanAlbumIds ?? (effectiveAction === "include" ? (existingOverride?.album_ids_json ?? null) : null);
-    database
-      .prepare(
-        `INSERT INTO box_set_overrides (target_key, action, title, album_ids_json, updated_at)
-         VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT(target_key) DO UPDATE SET
-           action = excluded.action,
-           title = excluded.title,
-           album_ids_json = excluded.album_ids_json,
-           updated_at = excluded.updated_at`,
-      )
-      .run(targetKey, effectiveAction, cleanTitle, effectiveAlbumIds, now);
+    rebuildClassicalIndexes();
+    publishLibraryRevision();
+    return getBoxSets();
   }
 
+  const previousOverride =
+    request.action === "include"
+      ? (database
+          .prepare(
+            "SELECT target_key, action, title, album_ids_json, updated_at FROM box_set_overrides WHERE target_key = ? LIMIT 1",
+          )
+          .get(targetKey) as
+          | {
+              target_key: string;
+              action: string;
+              title: string | null;
+              album_ids_json: string | null;
+              updated_at: number;
+            }
+          | undefined)
+      : undefined;
+
+  const cleanTitle = request.title?.trim() || null;
+  const cleanAlbumIds =
+    request.albumIds && request.albumIds.length > 0
+      ? JSON.stringify([...new Set(request.albumIds.map((id) => id.trim()).filter(Boolean))])
+      : null;
+  const existingOverride = database
+    .prepare("SELECT action, album_ids_json FROM box_set_overrides WHERE target_key = ? LIMIT 1")
+    .get(targetKey) as { action: string; album_ids_json: string | null } | undefined;
+  const effectiveAction =
+    request.action === "rename" && existingOverride?.action === "include"
+      ? "include"
+      : request.action;
+  const effectiveAlbumIds =
+    cleanAlbumIds ?? (effectiveAction === "include" ? (existingOverride?.album_ids_json ?? null) : null);
+  database
+    .prepare(
+      `INSERT INTO box_set_overrides (target_key, action, title, album_ids_json, updated_at)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(target_key) DO UPDATE SET
+         action = excluded.action,
+         title = excluded.title,
+         album_ids_json = excluded.album_ids_json,
+         updated_at = excluded.updated_at`,
+    )
+    .run(targetKey, effectiveAction, cleanTitle, effectiveAlbumIds, now);
+
   rebuildClassicalIndexes();
+  const nextBoxSets = getBoxSets();
+  if (request.action === "include") {
+    const targetBoxId = makeBoxSetId(targetKey);
+    if (!nextBoxSets.some((item) => item.id === targetBoxId)) {
+      if (previousOverride) {
+        database
+          .prepare(
+            `INSERT INTO box_set_overrides (target_key, action, title, album_ids_json, updated_at)
+             VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT(target_key) DO UPDATE SET
+               action = excluded.action,
+               title = excluded.title,
+               album_ids_json = excluded.album_ids_json,
+               updated_at = excluded.updated_at`,
+          )
+          .run(
+            previousOverride.target_key,
+            previousOverride.action,
+            previousOverride.title,
+            previousOverride.album_ids_json,
+            previousOverride.updated_at,
+          );
+      } else {
+        database.prepare("DELETE FROM box_set_overrides WHERE target_key = ?").run(targetKey);
+      }
+      rebuildClassicalIndexes();
+      throw new Error("box_set_no_matching_albums");
+    }
+  }
+
   publishLibraryRevision();
-  return getBoxSets();
+  return nextBoxSets;
 };
 
 const FORMAT_LABELS: Record<AudioFormatBucket, string> = {

@@ -910,6 +910,83 @@ test("deduplicates cross-disc opera acts and interleaved movements while preserv
     assert.ok(op18Detail.recordings[0]!.ensembles.includes("Mariinsky Orchestra"));
     assert.ok(op18Detail.recordings[0]!.soloists.includes("Lang Lang"));
     assert.equal(op18Detail.recordings[0]!.soloists.includes("Valery Gergiev"), false);
+
+    assert.throws(
+      () =>
+        database.applyBoxSetOverride({
+          action: "include",
+          rootDir: "/music/NoSuchBoxFolder",
+          title: "Empty Box",
+        }),
+      /box_set_no_matching_albums/,
+    );
+    const orphanCount = database
+      .getDb()
+      .prepare("SELECT COUNT(*) as c FROM box_set_overrides")
+      .get() as { c: number };
+    assert.equal(orphanCount.c, 0);
+
+    database.upsertTracks([
+      {
+        id: "twobox-1",
+        path: "/music/TwoDiscBox/Disc A/01.flac",
+        title: "Sonata A",
+        track: 1,
+        disc: 1,
+        artists: [{ name: "Artist A" }],
+        album: { id: "two-disc-a", name: "Two Disc A", year: 2020 },
+        duration: 200_000,
+        codec: "flac",
+        sampleRate: 44_100,
+        bitsPerSample: 16,
+        channels: 2,
+        fileSize: 100,
+        mtime: 10,
+        ctime: 10,
+        composer: "Johann Sebastian Bach",
+        genre: "Classical",
+      },
+      {
+        id: "twobox-2",
+        path: "/music/TwoDiscBox/Disc B/01.flac",
+        title: "Sonata B",
+        track: 1,
+        disc: 1,
+        artists: [{ name: "Artist B" }],
+        album: { id: "two-disc-b", name: "Two Disc B", year: 2020 },
+        duration: 210_000,
+        codec: "flac",
+        sampleRate: 44_100,
+        bitsPerSample: 16,
+        channels: 2,
+        fileSize: 100,
+        mtime: 10,
+        ctime: 10,
+        composer: "Johann Sebastian Bach",
+        genre: "Classical",
+      },
+    ]);
+    database.rebuildClassicalIndexes();
+
+    const afterFolderBox = database.applyBoxSetOverride({
+      action: "include",
+      rootDir: "/music/TwoDiscBox",
+      title: "Folder Two Disc Box",
+    });
+    const folderBox = afterFolderBox.find((b) => b.title === "Folder Two Disc Box");
+    assert.ok(folderBox);
+    assert.equal(folderBox.source, "manual");
+    assert.equal(folderBox.albumCount, 2);
+
+    const afterAlbumBox = database.applyBoxSetOverride({
+      action: "include",
+      albumIds: [mravinskyAlbumId, historicalAlbumId],
+      title: "Custom Album Box",
+    });
+    const albumBox = afterAlbumBox.find((b) => b.title === "Custom Album Box");
+    assert.ok(albumBox);
+    assert.equal(albumBox.source, "manual");
+    assert.equal(albumBox.albumCount, 2);
   } finally {
     database.closeDatabase();
     if (previousDataDir === undefined) delete process.env.ATOM_DATA_DIR;

@@ -15,7 +15,12 @@ import type {
   FolderRootEntry,
   FolderSearchResult,
 } from "@shared/types/folderBrowser";
-import type { AlbumMaterialItem, AlbumMaterialKind, ScanProgress } from "@shared/types/library";
+import type {
+  AlbumMaterialItem,
+  AlbumMaterialKind,
+  BoxSetSummary,
+  ScanProgress,
+} from "@shared/types/library";
 import type { Track } from "@shared/types/player";
 import type { DropdownMenuItem } from "@/components/ui/SDropdownMenu.vue";
 import type { SVirtualListExposed } from "@/components/ui/SVirtualList.vue";
@@ -33,6 +38,7 @@ import { appendFolderPath, folderPathWithinRoot } from "@/utils/folderPath";
 import { navigateToAlbum, navigateToArtist } from "@/utils/navigate";
 import * as player from "@/core/player";
 import MaterialViewerDialog from "@/components/library/MaterialViewerDialog.vue";
+import CreateBoxSetDialog from "@/components/modals/CreateBoxSetDialog.vue";
 import IconFolder from "~icons/lucide/folder";
 import IconFolderOpen from "~icons/lucide/folder-open";
 import IconMusic from "~icons/lucide/music";
@@ -60,6 +66,7 @@ import IconArrowLeftRight from "~icons/lucide/arrow-left-right";
 import IconArrowUp from "~icons/lucide/arrow-up";
 import IconArrowDown from "~icons/lucide/arrow-down";
 import IconArrowUpDown from "~icons/lucide/arrow-up-down";
+import IconPackage from "~icons/lucide/package";
 import IconX from "~icons/lucide/x";
 
 type ViewRow =
@@ -233,6 +240,21 @@ const createBatchTargets = shallowRef<FolderBatchTarget[] | null>(null);
 
 const viewerOpen = ref(false);
 const viewerInitialId = ref<string | null>(null);
+const boxSetDialogOpen = ref(false);
+const boxSetTargetPath = ref("");
+
+const isScanRootPath = (dir: string): boolean => roots.value.some((item) => item.path === dir);
+
+const openCreateBoxSet = (dir: string): void => {
+  boxSetTargetPath.value = dir;
+  boxSetDialogOpen.value = true;
+};
+
+const handleBoxSetCreated = (boxSet: BoxSetSummary | null): void => {
+  if (boxSet?.id) {
+    void router.push({ name: "box-set-detail", params: { id: boxSet.id } });
+  }
+};
 
 const resolveFolderMaterialKind = (entry: FolderMaterialEntry): AlbumMaterialKind => {
   if (entry.materialType === "pdf") return "booklet_pdf";
@@ -998,6 +1020,15 @@ const folderMenuItems = computed<DropdownMenuItem[]>(() => [
     label: currentPinned.value ? t("folder.unpin") : t("folder.pin"),
     icon: currentPinned.value ? IconPinOff : IconPin,
   },
+  ...(currentPath.value && !isScanRootPath(currentPath.value)
+    ? [
+        {
+          key: "createBoxSet",
+          label: t("classical.boxSets.setAsBoxSet"),
+          icon: IconPackage,
+        },
+      ]
+    : []),
 ]);
 
 const handlePathAction = (path: string, key: string): void => {
@@ -1027,6 +1058,7 @@ const handleFolderMenu = (key: string): void => {
   if (key === "batchManage") enterBatch();
   else if (key === "rescan") void handleScan(false);
   else if (key === "pin" || key === "unpin") void togglePin();
+  else if (key === "createBoxSet" && currentPath.value) openCreateBoxSet(currentPath.value);
   else handlePathAction(currentPath.value, key);
 };
 
@@ -1052,6 +1084,15 @@ const entryMenu = (entry: FolderBrowseEntry): DropdownMenuItem[] => {
             label: pinned ? t("folder.unpin") : t("folder.pin"),
             icon: pinned ? IconPinOff : IconPin,
           },
+          ...(!isScanRootPath(entry.path)
+            ? [
+                {
+                  key: "createBoxSet",
+                  label: t("classical.boxSets.setAsBoxSet"),
+                  icon: IconPackage,
+                },
+              ]
+            : []),
         ]
       : []),
   ];
@@ -1064,6 +1105,8 @@ const handleEntryMenu = (entry: FolderBrowseEntry, key: string): void => {
     void request
       .then((value) => (pins.value = value))
       .catch((value) => toast.error(value instanceof Error ? value.message : String(value)));
+  } else if (key === "createBoxSet" && entry.kind === "directory") {
+    openCreateBoxSet(entry.path);
   } else {
     handlePathAction(entry.path, key);
   }
@@ -2055,6 +2098,13 @@ onBeforeUnmount(() => {
       v-model:open="viewerOpen"
       :materials="folderMaterials"
       :initial-material-id="viewerInitialId"
+    />
+
+    <CreateBoxSetDialog
+      v-model:open="boxSetDialogOpen"
+      initial-mode="folder"
+      :initial-folder-path="boxSetTargetPath"
+      @created="handleBoxSetCreated"
     />
   </div>
 </template>

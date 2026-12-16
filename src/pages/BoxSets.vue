@@ -8,11 +8,13 @@ import { useFloatingPlayerBar } from "@/composables/useFloatingPlayerBar";
 import { useSettingsDialog } from "@/settings/useSettingsDialog";
 import { formatTime } from "@/utils/time";
 import MetadataRefreshBanner from "@/components/library/MetadataRefreshBanner.vue";
+import CreateBoxSetDialog from "@/components/modals/CreateBoxSetDialog.vue";
 import IconArrowDown from "~icons/lucide/arrow-down";
 import IconArrowUp from "~icons/lucide/arrow-up";
 import IconArrowUpDown from "~icons/lucide/arrow-up-down";
 import IconBookOpen from "~icons/lucide/book-open";
 import IconPackage from "~icons/lucide/package";
+import IconPlus from "~icons/lucide/plus";
 import IconSearch from "~icons/lucide/search";
 import IconSettings2 from "~icons/lucide/settings-2";
 
@@ -35,6 +37,7 @@ let loadSeq = 0;
 const searchQuery = ref("");
 const sortMode = ref<SortMode>("discs");
 const sortOrder = ref<SortOrder>("desc");
+const createOpen = ref(false);
 
 const sortOptions = computed<SSelectOption[]>(() => [
   { value: "discs", label: t("classical.boxSets.sortDiscs") },
@@ -112,6 +115,11 @@ const openBoxSet = (boxSet: BoxSetSummary): void => {
   void router.push({ name: "box-set-detail", params: { id: boxSet.id } });
 };
 
+const handleBoxSetCreated = async (boxSet: BoxSetSummary | null): Promise<void> => {
+  await loadBoxSets();
+  if (boxSet?.id) openBoxSet(boxSet);
+};
+
 watch([() => libraryStore.revision, loadState], () => {
   if (active.value && loadState.value === "success" && loadedRevision !== libraryStore.revision) {
     void loadBoxSets();
@@ -183,6 +191,16 @@ onDeactivated(() => {
               <IconArrowUp v-if="sortOrder === 'asc'" />
               <IconArrowDown v-else />
             </template>
+          </SButton>
+          <SButton
+            type="primary"
+            variant="secondary"
+            round
+            data-testid="create-box-set-btn"
+            @click="createOpen = true"
+          >
+            <template #icon><IconPlus class="size-4" /></template>
+            {{ t("classical.boxSets.createAction") }}
           </SButton>
         </div>
       </div>
@@ -324,12 +342,20 @@ onDeactivated(() => {
           <IconPackage class="mx-auto mb-3 size-12 opacity-30" />
           <div class="mb-1 text-sm">{{ t("classical.boxSets.empty") }}</div>
           <div class="mb-4 text-xs opacity-70">{{ t("library.configureHint") }}</div>
-          <SButton type="primary" variant="secondary" @click="settingsDialog.show('localLibrary')">
-            <template #icon><IconSettings2 /></template>
-            {{ t("library.openSettings") }}
-          </SButton>
+          <div class="flex flex-wrap items-center justify-center gap-2">
+            <SButton type="primary" variant="secondary" round @click="createOpen = true">
+              <template #icon><IconPlus class="size-4" /></template>
+              {{ t("classical.boxSets.createAction") }}
+            </SButton>
+            <SButton variant="secondary" round @click="settingsDialog.show('localLibrary')">
+              <template #icon><IconSettings2 /></template>
+              {{ t("library.openSettings") }}
+            </SButton>
+          </div>
         </div>
       </div>
     </div>
+
+    <CreateBoxSetDialog v-model:open="createOpen" @created="handleBoxSetCreated" />
   </div>
 </template>
