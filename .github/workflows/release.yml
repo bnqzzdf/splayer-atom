@@ -3,12 +3,13 @@ name: Release fnOS FPK
 on:
   workflow_dispatch:
     inputs:
-      publish:
-        description: 发布到 GitHub Releases
-        type: boolean
-        default: true
+      build:
+        description: Build Dev 摘要中的 Release build（运行 ID-尝试序号）
+        type: string
+        required: true
 
 permissions:
+  actions: read
   contents: write
 
 concurrency:
@@ -22,11 +23,27 @@ jobs:
   release:
     if: github.ref == 'refs/heads/dev'
     runs-on: ubuntu-24.04
+    env:
+      BUILD: ${{ inputs.build }}
     steps:
-      - name: Check out dev
+      - name: Resolve successful Build Dev run
+        id: build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$BUILD" =~ ^[1-9][0-9]*-[1-9][0-9]*$ ]]
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/${BUILD%-*}/attempts/${BUILD#*-}" | jq -er \
+            --arg repo "$GITHUB_REPOSITORY" '
+              select((.path | split("@")[0]) == ".github/workflows/dev.yml" and
+                     .head_repository.full_name == $repo and .head_branch == "dev" and
+                     (.event == "push" or .event == "workflow_dispatch") and
+                     .status == "completed" and .conclusion == "success") | .head_sha')
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - name: Check out tested commit
         uses: actions/checkout@v5
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ steps.build.outputs.sha }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -39,46 +56,20 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile --ignore-scripts
 
-      - name: Check source
-        run: pnpm typecheck && pnpm lint && pnpm test
-
-      - name: Install fnpack
-        run: |
-          mkdir -p "$RUNNER_TEMP/fnpack"
-          fnpack="$RUNNER_TEMP/fnpack/fnpack"
-          curl --fail --location --retry 3 --output "$fnpack" \
-            https://raw.githubusercontent.com/fnnas-apps/fnpack/ea254f2f0ec7fa88faf157a38c242b74d59766d1/archives/fnpack-1.2.3-linux-amd64
-          printf '%s  %s\n' 54b97fa7b70968c4d05c79840f5daeff508957d0bb2062fdb0376d00d9615c93 "$fnpack" | sha256sum --check
-          chmod +x "$fnpack"
-          echo "$RUNNER_TEMP/fnpack" >> "$GITHUB_PATH"
-
-      - name: Read commit version
+      - name: Download and verify tested FPK
         id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          gh run download "${BUILD%-*}" --name "splayer-atom-fnos-x86_64-${BUILD#*-}" --dir out
           version=$(pnpm --silent release:version)
+          asset="splayer-atom-${version}-fnos-x86_64.fpk"
+          (cd out && sha256sum "$asset" | diff - "$asset.sha256")
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
-      - name: Build Debian 11 fnOS package
-        env:
-          PUBLISH: ${{ inputs.publish }}
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          if [[ "$PUBLISH" == true ]]; then
-            pnpm package:core:fnos
-          else
-            pnpm package:core:fnos --allow-unpublished
-          fi
-          set -- out/*-fnos.fpk
-          test "$#" -eq 1
-          test -f "$1"
-          asset="splayer-atom-${VERSION}-fnos-x86_64.fpk"
-          mv -- "$1" "out/$asset"
-          (cd out && sha256sum "$asset" > "$asset.sha256")
-
       - name: Publish GitHub Release
-        if: inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

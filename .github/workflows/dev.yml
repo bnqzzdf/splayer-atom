@@ -11,6 +11,9 @@ on:
       - "shared/**"
       - "public/**"
       - "scripts/**"
+      - "docker/**"
+      - "index.html"
+      - "pnpm-workspace.yaml"
       - "docs/**"
       - "package.json"
       - "mise.toml"
@@ -21,6 +24,13 @@ on:
       - "tsconfig*.json"
       - ".github/workflows/dev.yml"
   workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-dev-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   NODE_VERSION: 24.22.2
@@ -34,6 +44,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v6
@@ -55,7 +66,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y \
-            libasound2-dev pkg-config clang libarchive-tools
+            libasound2-dev pkg-config clang
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -78,14 +89,52 @@ jobs:
       - name: Rust tests
         run: pnpm test:native
 
-      - name: Build Core and Web Control
-        run: pnpm build
+      - name: Install fnpack
+        run: |
+          mkdir -p "$RUNNER_TEMP/fnpack"
+          fnpack="$RUNNER_TEMP/fnpack/fnpack"
+          curl --fail --location --retry 3 --output "$fnpack" \
+            https://raw.githubusercontent.com/fnnas-apps/fnpack/ea254f2f0ec7fa88faf157a38c242b74d59766d1/archives/fnpack-1.2.3-linux-amd64
+          printf '%s  %s\n' 54b97fa7b70968c4d05c79840f5daeff508957d0bb2062fdb0376d00d9615c93 "$fnpack" | sha256sum --check
+          chmod +x "$fnpack"
+          echo "$RUNNER_TEMP/fnpack" >> "$GITHUB_PATH"
 
-      - name: Build system-runtime artifact
-        run: pnpm package:core
+      - name: Build Debian 11 Core and fnOS FPK
+        run: pnpm package:core:fnos
+
+      - name: Verify Linux archive on Ubuntu and prepare downloads
+        run: |
+          version=$(pnpm --silent release:version)
+          set -- out/splayer-atom-core-*-system-linux-x64-debian11-without-diretta.tar.gz
+          test "$#" -eq 1
+          archive="${1%-debian11-without-diretta.tar.gz}.tar.gz"
+          mv -- "$1" "$archive"
+          tar -xzf "$archive" -C out ./native/build.json
+          runtime=$(tar -xOf "$archive" ./runtime.json)
+          jq -e --arg sha "$GITHUB_SHA" --arg version "$version" \
+            '.atomCommit == $sha and .atomVersion == $version and .sourceDirty == false' <<< "$runtime"
+          ATOM_BUILD_DATE=$(jq -r '.buildDate | gsub("-"; "")' <<< "$runtime") \
+            pnpm exec tsx scripts/atom/check-core-artifact.ts
+
+          asset="splayer-atom-${version}-fnos-x86_64.fpk"
+          mv -- "${1%.tar.gz}-fnos.fpk" "out/$asset"
+          cd out
+          sha256sum "${archive##*/}" > "${archive##*/}.sha256"
+          sha256sum "$asset" > "$asset.sha256"
+          echo "Release build: $GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT · v$version · $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload Linux Core artifact
         uses: actions/upload-artifact@v7
         with:
-          name: splayer-atom-core-system-linux-x64
-          path: out/splayer-atom-core-*-system-linux-x64.tar.gz
+          name: splayer-atom-core-system-linux-x64-${{ github.run_attempt }}
+          path: out/splayer-atom-core-*-system-linux-x64.tar.gz*
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload fnOS artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: splayer-atom-fnos-x86_64-${{ github.run_attempt }}
+          path: out/splayer-atom-*-fnos-x86_64.fpk*
+          if-no-files-found: error
+          retention-days: 7

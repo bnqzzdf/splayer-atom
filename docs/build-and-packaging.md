@@ -1,6 +1,6 @@
 # SPlayer Atom 构建与打包
 
-> 最后更新：2026-12-15
+> 最后更新：2026-12-16
 
 本文描述 Linux x86-64/aarch64 Core + Web Control 的构建。**Node 是默认正式基线**；
 Bun 是共用构建与验收流程的**实验性 Runtime Flavor**，尚待真实播放/发布验收。
@@ -26,7 +26,6 @@ x86 与 arm64 发布包的构建矩阵见[多架构构建与安装](./multiarch-
 - `mise.toml` 固定 Node `24.22.2` / Bun `1.4.4`，可使用 `mise install` 准备工具链
 - Rust stable
 - ALSA headers、Clang、pkg-config
-- `libarchive-tools`：仅 CI 的依赖安装行需要（`.github/workflows/dev.yml:54-58`）；仓库脚本没有使用它（打包与解包都用 GNU `tar`），本地构建可以省略
 
 ## 完整构建
 
@@ -215,7 +214,7 @@ pnpm package:core:fnos
 `out/*-fnos.fpk`。默认不带 Diretta，可传入上面的 Diretta 参数。
 `manifest` 声明 `nodejs_v24` 依赖，Node 由应用中心安装。
 
-FPK 沿用 Core 版本。fnOS 工作流直接打包触发时的提交，不再向 `dev` 推送版本变更。本地测试可传入 `--allow-unpublished`。
+FPK 沿用 Core 版本。本地测试可传入 `--allow-unpublished`。
 
 在飞牛应用中心选择「手动安装」并上传 `.fpk`。桌面入口打开 Web Control，默认端口为
 `14558`。在「应用设置 → 可访问的文件」授权音乐目录后，应用会将授权目录同步到曲库。
@@ -235,12 +234,16 @@ Core 的持久数据位于飞牛的 `$TRIM_PKGVAR/data`，缓存位于 `$TRIM_PK
 
 ## CI
 
-`.github/workflows/dev.yml` 在 `ubuntu-24.04` Linux x86-64 环境中使用 Node `24.22.2`
-与 Rust `1.98.0` 构建 Core/Web。该 workflow 依次执行 `pnpm typecheck`、`pnpm lint`、`pnpm test`、
-`cargo clippy --workspace --all-targets`、`pnpm test:native`、`pnpm build`、`pnpm package:core`，
-并用 `actions/upload-artifact` 上传 `out/splayer-atom-core-*-system-linux-x64.tar.gz`
-（`.github/workflows/dev.yml:66-91`）。
-Debian 11 容器是单独的打包环境；发布时应记录实际使用的构建环境、源码提交与产物 hash。
+向 `dev` 推送匹配 `.github/workflows/dev.yml` 路径的改动，或手动运行 **Build Dev**。
+Ubuntu 24.04 上的类型检查、Lint、测试、文档检查、Clippy 和原生测试通过后，
+`pnpm package:core:fnos` 在 Debian 11 中构建一次 Core 和 Web Control，
+将验收通过的 Linux x86-64 system-runtime 归档封装为 FPK。Ubuntu 会再对同一归档做冒烟测试。
+两种安装包及各自的 SHA-256 校验文件可在 Actions 中下载，保留 7 天。
+
+在飞牛上测试通过后，复制成功运行摘要中的 **Release build**（例如 `123456789-1`，即运行 ID 和尝试序号）。
+在 `dev` 上手动运行 **Release fnOS FPK**，将该值填入 `build`。
+工作流核对运行记录、版本及校验值后，为测试过的提交打标签，发布原 FPK 和校验文件。
+若产物已过期，请重新构建并测试。
 
 ## 发布前门禁
 

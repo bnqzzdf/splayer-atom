@@ -1,6 +1,6 @@
 # SPlayer Atom Build and Packaging
 
-> Last updated: 2026-12-15
+> Last updated: 2026-12-16
 
 This covers Linux x86-64/aarch64 Core + Web Control builds. **Node is the default release baseline**;
 Bun is an **experimental runtime flavor** using the same build and artifact verification pipeline,
@@ -27,7 +27,6 @@ uses Rustls and the target system's CA certificates, without dynamic OpenSSL lib
 - `mise.toml` pins Node `24.22.2` / Bun `1.4.4`; `mise install` can provision both
 - Rust stable
 - ALSA headers, Clang, pkg-config
-- `libarchive-tools`: needed only by the CI dependency install line (`.github/workflows/dev.yml:54-58`); no repository script uses it (packaging and extraction both use GNU `tar`), so local builds can omit it
 
 ## Full build
 
@@ -260,7 +259,7 @@ The command builds and verifies a Debian 11 x86-64 system-runtime archive, then 
 archive as `out/*-fnos.fpk`. It defaults to a build without Diretta and accepts the Diretta options
 above. The manifest declares `nodejs_v24`, which the fnOS App Center installs.
 
-The FPK uses the Core version. The fnOS workflow builds the selected commit without pushing a version change to `dev`.
+The FPK uses the Core version.
 For local testing, pass `--allow-unpublished`.
 
 Upload the `.fpk` using Manual Install in the fnOS App Center. The desktop entry opens Web Control
@@ -283,13 +282,16 @@ chain. The checks include:
 
 ## CI
 
-`.github/workflows/dev.yml` builds Core/Web on `ubuntu-24.04` Linux x86-64 with Node `24.22.2`
-and Rust `1.98.0`. The workflow runs `pnpm typecheck`, `pnpm lint`, `pnpm test`,
-`cargo clippy --workspace --all-targets`, `pnpm test:native`, `pnpm build`, and
-`pnpm package:core` in order, then uploads
-`out/splayer-atom-core-*-system-linux-x64.tar.gz` with `actions/upload-artifact`
-(`.github/workflows/dev.yml:66-91`). The Debian 11 container is a separate packaging environment.
-Record the actual build environment, source commit, and artifact hash for a release.
+Push a change matching the paths in `.github/workflows/dev.yml` to `dev`, or run **Build Dev** manually.
+Ubuntu 24.04 runs type checking, lint, tests, documentation checks, Clippy and native tests.
+`pnpm package:core:fnos` builds Core and Web Control once in Debian 11 and wraps the verified
+Linux x86-64 system-runtime archive in an FPK. Ubuntu runs the archive smoke tests again.
+Download either artifact with its SHA-256 checksum within seven days.
+
+To publish the tested FPK, copy **Release build** from the successful run summary
+(e.g. `123456789-1`, the run ID and attempt number). Run **Release fnOS FPK** on `dev`
+and paste it into `build`. The workflow verifies the run, version and checksum, tags the
+tested commit and publishes the FPK and checksum. If the artifact expires, build and test again.
 
 ## Release gates
 
