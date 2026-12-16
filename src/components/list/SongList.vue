@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { createReusableTemplate } from "@vueuse/core";
 import type { AlbumWorkGroup } from "@shared/types/library";
 import type { Artist, PlaybackContext, Track, TrackSource } from "@shared/types/player";
 import type { CollectionType } from "@/types/collection";
@@ -62,6 +63,7 @@ const props = withDefaults(
     canRemove?: boolean;
     hasMore?: boolean;
     loadingMore?: boolean;
+    scrollableHeader?: boolean;
   }>(),
   {
     searchQuery: "",
@@ -84,8 +86,11 @@ const props = withDefaults(
     canRemove: true,
     hasMore: false,
     loadingMore: false,
+    scrollableHeader: false,
   },
 );
+
+const [DefineListHeader, ListHeader] = createReusableTemplate({ inheritAttrs: false });
 
 const { t } = useI18n();
 const media = useMediaStore();
@@ -452,6 +457,190 @@ defineExpose({
           </div>
         </div>
       </template>
+      <DefineListHeader>
+        <slot name="topInfo" />
+
+        <div class="pr-1.5">
+
+          <div
+            v-if="batch.active.value"
+            class="flex items-center flex-wrap gap-1.5 sm:gap-2 pl-3 pr-3 mx-3 min-h-10 py-1 text-sm"
+          >
+            <div v-if="showIndex" class="w-8 shrink-0 flex items-center justify-center">
+              <SCheckbox
+                :checked="batch.isAllSelected.value"
+                :indeterminate="batch.isPartial.value"
+                size="small"
+                @update:checked="batch.toggleSelectAll"
+                @click.stop
+              />
+            </div>
+            <span class="text-on-surface-variant tabular-nums shrink-0">
+              {{ t("songList.batch.selected", { count: batch.selectedCount.value }) }}
+            </span>
+            <SDivider vertical />
+            <SButton
+              variant="ghost"
+              size="small"
+              :disabled="batch.selectedCount.value === 0"
+              @click="batch.invertSelection"
+            >
+              <template #icon><IconLucideArrowLeftRight class="size-3.5" /></template>
+              <span>{{ t("songList.batch.invert") }}</span>
+            </SButton>
+            <SButton
+              variant="ghost"
+              size="small"
+              :disabled="batch.selectedCount.value === 0"
+              @click="batch.addToQueue"
+            >
+              <template #icon><IconLucideListEnd class="size-3.5" /></template>
+              <span>{{ t("songList.batch.addToQueue") }}</span>
+            </SButton>
+            <SButton
+              v-if="source !== 'local' && settings.system.download.enabled"
+              variant="ghost"
+              size="small"
+              :disabled="batch.selectedCount.value === 0"
+              @click="batch.batchDownload"
+            >
+              <template #icon><IconLucideDownload class="size-3.5" /></template>
+              <span>{{ t("songList.batch.download") }}</span>
+            </SButton>
+            <SButton
+              v-if="source === 'local'"
+              variant="ghost"
+              size="small"
+              :disabled="batch.selectedCount.value === 0"
+              @click="openBatchClassicalEditor"
+            >
+              <template #icon><IconLucidePencil class="size-3.5" /></template>
+              <span>{{ t("classical.editor.batchAction") }}</span>
+            </SButton>
+            <SButton
+              v-if="source === 'local' || source === 'netease'"
+              variant="ghost"
+              size="small"
+              :disabled="batch.selectedCount.value === 0"
+              @click="openPicker(batch.selectedItems.value)"
+            >
+              <template #icon><IconLucideListPlus class="size-3.5" /></template>
+              <span>{{ t("collection.addTo", { type: t("collection.playlist") }) }}</span>
+            </SButton>
+            <SButton
+              v-if="batch.canRemove.value"
+              variant="ghost"
+              size="small"
+              :disabled="batch.selectedCount.value === 0"
+              @click="batch.batchRemove"
+            >
+              <template #icon><IconLucideListMinus class="size-3.5" /></template>
+              <span>
+                {{ t("collection.removeFrom", { type: batch.collectionTypeLabel.value }) }}
+              </span>
+            </SButton>
+            <SButton
+              v-if="batch.canRemoveFromCloud.value"
+              type="error"
+              variant="ghost"
+              size="small"
+              :disabled="batch.selectedCount.value === 0"
+              @click="batch.batchRemoveFromCloud"
+            >
+              <template #icon><IconLucideCloudOff class="size-3.5" /></template>
+              <span>{{ t("cloud.removeAction") }}</span>
+            </SButton>
+            <SDivider vertical />
+            <SButton variant="ghost" size="small" @click="batch.exit">
+              <template #icon><IconLucideX class="size-3.5" /></template>
+              <span>{{ t("songList.batch.exit") }}</span>
+            </SButton>
+          </div>
+
+          <div
+            v-else
+            class="flex items-center gap-3 pl-2 pr-3 mx-2 sm:pl-3 sm:pr-6 sm:mx-3 h-8 sm:h-10 text-sm text-on-surface-variant/60"
+          >
+            <div v-if="showIndex" class="w-8 shrink-0 flex items-center justify-center">
+              <span>#</span>
+            </div>
+            <div class="flex-1 min-w-0 flex items-center gap-3">
+              <div
+                class="min-w-0"
+                :class="$slots.headerActions ? 'shrink-0 max-w-[min(50%,28rem)]' : 'flex-1'"
+              >
+                <SPopover
+                  v-if="enableSort"
+                  :side-offset="6"
+                  trigger="click"
+                  side="bottom"
+                  align="start"
+                  block
+                >
+                  <template #trigger>
+                    <div
+                      class="w-full h-full px-1.5 py-1 rounded-md cursor-pointer transition-colors hover:bg-on-surface/8"
+                    >
+                      {{ sortTitleText }}
+                    </div>
+                  </template>
+                  <div class="w-60 flex flex-col gap-3 text-sm">
+                    <div class="flex items-center gap-2 text-xs">
+                      <IconArrowUpDown class="size-3.5" />
+                      <span>{{ t("songList.sort.mode") }}</span>
+                    </div>
+                    <SRadioGroup v-model:value="sortField" size="small">
+                      <SRadio value="none" :label="t('songList.sort.default')" />
+                      <SRadio value="title" :label="t('songList.sort.byTitle')" />
+                      <SRadio value="artist" :label="t('songList.sort.byArtist')" />
+                      <SRadio value="album" :label="t('songList.sort.byAlbum')" />
+                      <SRadio value="path" :label="t('songList.sort.byPath')" />
+                      <SRadio value="duration" :label="t('songList.sort.byDuration')" />
+                      <SRadio value="size" :label="t('songList.sort.bySize')" />
+                      <SRadio value="mtime" :label="t('songList.sort.byMtime')" />
+                      <SRadio value="ctime" :label="t('songList.sort.byCtime')" />
+                      <SRadio value="track" :label="t('songList.sort.byTrack')" />
+                    </SRadioGroup>
+
+                    <div class="h-px bg-outline-variant/25" />
+
+                    <div class="flex items-center gap-2 text-xs">
+                      <IconArrowUpAz class="size-3.5" />
+                      <span>{{ t("songList.sort.order") }}</span>
+                    </div>
+                    <SRadioGroup
+                      v-model:value="sortOrder"
+                      size="small"
+                      :disabled="sortField === 'none'"
+                    >
+                      <SRadio value="asc" :label="t('songList.sort.asc')" />
+                      <SRadio value="desc" :label="t('songList.sort.desc')" />
+                    </SRadioGroup>
+                  </div>
+                </SPopover>
+                <div v-else class="w-full h-full px-1.5 py-1">
+                  {{ t("songList.title") }}
+                </div>
+              </div>
+              <slot name="headerActions" />
+              <div v-if="$slots.headerActions" class="min-w-4 flex-1" />
+            </div>
+            <div v-if="showAlbum" class="hidden md:block flex-1 min-w-0">
+              {{ t("songList.album") }}
+            </div>
+            <div class="w-7 shrink-0 text-center whitespace-nowrap">
+              {{ t("songList.actions") }}
+            </div>
+            <div class="w-7 shrink-0" />
+            <div v-if="showDuration" class="hidden sm:block w-16 shrink-0 text-center">
+              {{ t("songList.duration") }}
+            </div>
+            <div v-if="showSize" class="hidden md:block w-16 shrink-0 text-center">
+              {{ t("songList.size") }}
+            </div>
+          </div>
+        </div>
+      </DefineListHeader>
       <SVirtualList
         ref="virtualListRef"
         :items="sortedItems"
@@ -459,7 +648,7 @@ defineExpose({
         :padding-bottom="listPaddingBottom"
         :get-item-key="(item: Track) => item.id"
         :item-fixed="!useVariableRowHeight"
-        :keep-header-on-empty="!!searchQuery"
+        :keep-header-on-empty="!!searchQuery || scrollableHeader"
         height="100%"
         @scroll="onScroll"
         @reach-bottom="emit('reachBottom')"
@@ -475,189 +664,17 @@ defineExpose({
           </div>
         </template>
 
-        <template #header>
+        <template v-if="!scrollableHeader" #header>
+          <ListHeader />
+        </template>
 
-          <slot name="topInfo" />
+        <template v-if="scrollableHeader" #scrollHeader>
+          <slot name="scrollHeader" />
+        </template>
 
-          <div class="pr-1.5">
-
-            <div
-              v-if="batch.active.value"
-              class="flex items-center flex-wrap gap-1.5 sm:gap-2 pl-3 pr-3 mx-3 min-h-10 py-1 text-sm"
-            >
-              <div v-if="showIndex" class="w-8 shrink-0 flex items-center justify-center">
-                <SCheckbox
-                  :checked="batch.isAllSelected.value"
-                  :indeterminate="batch.isPartial.value"
-                  size="small"
-                  @update:checked="batch.toggleSelectAll"
-                  @click.stop
-                />
-              </div>
-              <span class="text-on-surface-variant tabular-nums shrink-0">
-                {{ t("songList.batch.selected", { count: batch.selectedCount.value }) }}
-              </span>
-              <SDivider vertical />
-              <SButton
-                variant="ghost"
-                size="small"
-                :disabled="batch.selectedCount.value === 0"
-                @click="batch.invertSelection"
-              >
-                <template #icon><IconLucideArrowLeftRight class="size-3.5" /></template>
-                <span>{{ t("songList.batch.invert") }}</span>
-              </SButton>
-              <SButton
-                variant="ghost"
-                size="small"
-                :disabled="batch.selectedCount.value === 0"
-                @click="batch.addToQueue"
-              >
-                <template #icon><IconLucideListEnd class="size-3.5" /></template>
-                <span>{{ t("songList.batch.addToQueue") }}</span>
-              </SButton>
-              <SButton
-                v-if="source !== 'local' && settings.system.download.enabled"
-                variant="ghost"
-                size="small"
-                :disabled="batch.selectedCount.value === 0"
-                @click="batch.batchDownload"
-              >
-                <template #icon><IconLucideDownload class="size-3.5" /></template>
-                <span>{{ t("songList.batch.download") }}</span>
-              </SButton>
-              <SButton
-                v-if="source === 'local'"
-                variant="ghost"
-                size="small"
-                :disabled="batch.selectedCount.value === 0"
-                @click="openBatchClassicalEditor"
-              >
-                <template #icon><IconLucidePencil class="size-3.5" /></template>
-                <span>{{ t("classical.editor.batchAction") }}</span>
-              </SButton>
-              <SButton
-                v-if="source === 'local' || source === 'netease'"
-                variant="ghost"
-                size="small"
-                :disabled="batch.selectedCount.value === 0"
-                @click="openPicker(batch.selectedItems.value)"
-              >
-                <template #icon><IconLucideListPlus class="size-3.5" /></template>
-                <span>{{ t("collection.addTo", { type: t("collection.playlist") }) }}</span>
-              </SButton>
-              <SButton
-                v-if="batch.canRemove.value"
-                variant="ghost"
-                size="small"
-                :disabled="batch.selectedCount.value === 0"
-                @click="batch.batchRemove"
-              >
-                <template #icon><IconLucideListMinus class="size-3.5" /></template>
-                <span>
-                  {{ t("collection.removeFrom", { type: batch.collectionTypeLabel.value }) }}
-                </span>
-              </SButton>
-              <SButton
-                v-if="batch.canRemoveFromCloud.value"
-                type="error"
-                variant="ghost"
-                size="small"
-                :disabled="batch.selectedCount.value === 0"
-                @click="batch.batchRemoveFromCloud"
-              >
-                <template #icon><IconLucideCloudOff class="size-3.5" /></template>
-                <span>{{ t("cloud.removeAction") }}</span>
-              </SButton>
-              <SDivider vertical />
-              <SButton variant="ghost" size="small" @click="batch.exit">
-                <template #icon><IconLucideX class="size-3.5" /></template>
-                <span>{{ t("songList.batch.exit") }}</span>
-              </SButton>
-            </div>
-
-            <div
-              v-else
-              class="flex items-center gap-3 pl-3 pr-6 mx-3 h-10 text-sm text-on-surface-variant/60"
-            >
-              <div v-if="showIndex" class="w-8 shrink-0 flex items-center justify-center">
-                <span>#</span>
-              </div>
-              <div class="flex-1 min-w-0 flex items-center gap-3">
-                <div
-                  class="min-w-0"
-                  :class="$slots.headerActions ? 'shrink-0 max-w-[min(50%,28rem)]' : 'flex-1'"
-                >
-                  <SPopover
-                    v-if="enableSort"
-                    :side-offset="6"
-                    trigger="click"
-                    side="bottom"
-                    align="start"
-                    block
-                  >
-                    <template #trigger>
-                      <div
-                        class="w-full h-full px-1.5 py-1 rounded-md cursor-pointer transition-colors hover:bg-on-surface/8"
-                      >
-                        {{ sortTitleText }}
-                      </div>
-                    </template>
-                    <div class="w-60 flex flex-col gap-3 text-sm">
-                      <div class="flex items-center gap-2 text-xs">
-                        <IconArrowUpDown class="size-3.5" />
-                        <span>{{ t("songList.sort.mode") }}</span>
-                      </div>
-                      <SRadioGroup v-model:value="sortField" size="small">
-                        <SRadio value="none" :label="t('songList.sort.default')" />
-                        <SRadio value="title" :label="t('songList.sort.byTitle')" />
-                        <SRadio value="artist" :label="t('songList.sort.byArtist')" />
-                        <SRadio value="album" :label="t('songList.sort.byAlbum')" />
-                        <SRadio value="path" :label="t('songList.sort.byPath')" />
-                        <SRadio value="duration" :label="t('songList.sort.byDuration')" />
-                        <SRadio value="size" :label="t('songList.sort.bySize')" />
-                        <SRadio value="mtime" :label="t('songList.sort.byMtime')" />
-                        <SRadio value="ctime" :label="t('songList.sort.byCtime')" />
-                        <SRadio value="track" :label="t('songList.sort.byTrack')" />
-                      </SRadioGroup>
-
-                      <div class="h-px bg-outline-variant/25" />
-
-                      <div class="flex items-center gap-2 text-xs">
-                        <IconArrowUpAz class="size-3.5" />
-                        <span>{{ t("songList.sort.order") }}</span>
-                      </div>
-                      <SRadioGroup
-                        v-model:value="sortOrder"
-                        size="small"
-                        :disabled="sortField === 'none'"
-                      >
-                        <SRadio value="asc" :label="t('songList.sort.asc')" />
-                        <SRadio value="desc" :label="t('songList.sort.desc')" />
-                      </SRadioGroup>
-                    </div>
-                  </SPopover>
-                  <div v-else class="w-full h-full px-1.5 py-1">
-                    {{ t("songList.title") }}
-                  </div>
-                </div>
-                <slot name="headerActions" />
-                <div v-if="$slots.headerActions" class="min-w-4 flex-1" />
-              </div>
-              <div v-if="showAlbum" class="hidden md:block flex-1 min-w-0">
-                {{ t("songList.album") }}
-              </div>
-              <div class="w-7 shrink-0 text-center whitespace-nowrap">
-                {{ t("songList.actions") }}
-              </div>
-              <div class="w-7 shrink-0" />
-              <div v-if="showDuration" class="hidden sm:block w-16 shrink-0 text-center">
-                {{ t("songList.duration") }}
-              </div>
-              <div v-if="showSize" class="hidden md:block w-16 shrink-0 text-center">
-                {{ t("songList.size") }}
-              </div>
-            </div>
+        <template v-if="scrollableHeader" #stickyHeader>
+          <div class="bg-surface/95 backdrop-blur-sm">
+            <ListHeader />
           </div>
         </template>
 

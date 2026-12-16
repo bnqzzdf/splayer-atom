@@ -43,18 +43,25 @@ const emit = defineEmits<{
 
 const wrapperRef = ref<HTMLElement | null>(null);
 const scrollRef = ref<HTMLElement | null>(null);
+const scrollHeaderRef = ref<HTMLElement | null>(null);
+const stickyHeaderRef = ref<HTMLElement | null>(null);
 const contentRef = ref<HTMLElement | null>(null);
 const itemRefs = ref<HTMLElement[]>([]);
 
 const scrollTop = ref(0);
 
 const { height: scrollViewportHeight } = useElementSize(scrollRef);
+const { height: scrollHeaderHeight } = useElementSize(scrollHeaderRef);
+const { height: stickyHeaderHeight } = useElementSize(stickyHeaderRef);
 
 const containerHeightStyle = computed(() =>
   typeof props.height === "number" ? `${props.height}px` : props.height,
 );
 
 const viewportHeight = computed(() => scrollViewportHeight.value || 0);
+const topScrollOffset = computed(
+  () => props.paddingTop + (scrollHeaderHeight.value || 0) + (stickyHeaderHeight.value || 0),
+);
 
 const itemHeights = shallowRef<number[]>([]);
 const itemTops = shallowRef<number[]>([]);
@@ -103,7 +110,7 @@ const calculateVisibleRange = (currentScrollTop: number): void => {
   const vHeight = viewportHeight.value;
   if (!vHeight) return;
 
-  const effectiveScroll = Math.max(0, currentScrollTop - props.paddingTop);
+  const effectiveScroll = Math.max(0, currentScrollTop - topScrollOffset.value);
 
   let startIndex = 0;
   let endIndex = 0;
@@ -255,7 +262,7 @@ const scrollToIndex = (index: number, behavior: ScrollBehavior = "auto"): void =
     if (itemTops.value.length <= targetIndex) initializeHeights();
     top = itemTops.value[targetIndex] || 0;
   }
-  scrollToPosition(top, behavior);
+  scrollToPosition(top + (scrollHeaderHeight.value || 0) + props.paddingTop, behavior);
 };
 
 const getScrollTop = (): number => scrollTop.value;
@@ -294,7 +301,7 @@ watch(
   },
 );
 
-watch(viewportHeight, () => {
+watch([viewportHeight, scrollHeaderHeight, stickyHeaderHeight], () => {
   calculateVisibleRange(scrollTop.value);
 });
 
@@ -365,7 +372,21 @@ defineExpose({
       <div v-if="keepHeaderOnEmpty && $slots.header" class="shrink-0">
         <slot name="header" />
       </div>
-      <div class="flex-1 flex items-center justify-center">
+      <div
+        v-if="keepHeaderOnEmpty && ($slots.scrollHeader || $slots.stickyHeader)"
+        class="flex-1 min-h-0 overflow-y-auto flex flex-col"
+      >
+        <div v-if="$slots.scrollHeader" ref="scrollHeaderRef" class="shrink-0">
+          <slot name="scrollHeader" />
+        </div>
+        <div v-if="$slots.stickyHeader" ref="stickyHeaderRef" class="sticky top-0 z-10 shrink-0">
+          <slot name="stickyHeader" />
+        </div>
+        <div class="flex-1 flex items-center justify-center py-8">
+          <slot name="empty" />
+        </div>
+      </div>
+      <div v-else class="flex-1 flex items-center justify-center">
         <slot name="empty" />
       </div>
     </template>
@@ -384,6 +405,12 @@ defineExpose({
         ]"
         @scroll="handleScroll"
       >
+        <div v-if="$slots.scrollHeader" ref="scrollHeaderRef" class="shrink-0">
+          <slot name="scrollHeader" />
+        </div>
+        <div v-if="$slots.stickyHeader" ref="stickyHeaderRef" class="sticky top-0 z-10 shrink-0">
+          <slot name="stickyHeader" />
+        </div>
         <div
           v-show="items.length > 0"
           :style="{

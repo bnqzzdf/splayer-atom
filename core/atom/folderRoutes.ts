@@ -48,12 +48,16 @@ const errorResponse = (c: Context, error: unknown) => {
   if (isDiskIoError(error)) {
     return c.json({ error: message, code: "EIO" }, 503);
   }
+  const errnoCode =
+    error && typeof error === "object" && "code" in error
+      ? String((error as { code?: unknown }).code ?? "")
+      : "";
   const status =
     message === "FOLDER_CURSOR_STALE"
       ? 409
       : message.includes("OUTSIDE_LIBRARY_ROOT")
         ? 403
-        : message.includes("NOT_FOUND")
+        : message.includes("NOT_FOUND") || errnoCode === "ENOENT"
           ? 404
           : 400;
   return c.json({ error: message }, status);

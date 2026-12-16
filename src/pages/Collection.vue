@@ -22,10 +22,12 @@ import { loadCollection as loadCollectionService } from "@/services/collection";
 import { getCollectionShareUrl } from "@/utils/format/shareUrl";
 import { htmlToText } from "@/utils/format/html";
 import { canNavigateToResource, navigateToArtist } from "@/utils/navigate";
+import { createReusableTemplate } from "@vueuse/core";
 import { useCopyText } from "@/composables/useCopyText";
 import { useCollectionSubscribe } from "@/composables/collection/useCollectionSubscribe";
 import { usePlaylistManage } from "@/composables/collection/usePlaylistManage";
 import { buildDownloadQualityItems, useDownload } from "@/composables/useDownload";
+import { useResponsiveLayout } from "@/composables/useResponsiveLayout";
 import { toast } from "@/composables/useToast";
 import { useSettingsStore } from "@/stores/settings";
 import { getQualityLabel, type QualityLevel } from "@/utils/quality";
@@ -58,6 +60,16 @@ const { enqueueMany: enqueueDownloads } = useDownload();
 const settings = useSettingsStore();
 const libraryStore = useLibraryStore();
 const playlistStore = usePlaylistStore();
+const { isMobile } = useResponsiveLayout();
+const [DefineBoxSetBadge, BoxSetBadge] = createReusableTemplate({ inheritAttrs: false });
+const [DefineArtistsRow, ArtistsRow] = createReusableTemplate<{ compact?: boolean }>({
+  inheritAttrs: false,
+});
+const [DefineFactsRow, FactsRow] = createReusableTemplate<{ compact?: boolean }>({
+  inheritAttrs: false,
+});
+const [DefineDiscSelector, DiscSelector] = createReusableTemplate({ inheritAttrs: false });
+const [DefineTrackControls, TrackControls] = createReusableTemplate({ inheritAttrs: false });
 
 const source = route.params.source as TrackSource;
 const type = route.params.type as CollectionType;
@@ -90,6 +102,7 @@ const reorderingPlaylist = ref(false);
 const descriptionText = computed(() => htmlToText(collection.value?.description));
 
 const handleListScroll = (event: Event) => {
+  if (isMobile.value) return;
   const scrollTop = (event.target as HTMLElement).scrollTop;
   if (!collapsed.value && scrollTop > 10) {
     collapsed.value = true;
@@ -183,16 +196,14 @@ const creatorText = computed(() => {
   return artistText.value || collection.value?.creator || "";
 });
 
-const HEADER_ARTIST_LIMIT = 3;
+const HEADER_ARTIST_LIMIT = 2;
 const LARGE_BOX_DISC_THRESHOLD = 8;
 
 const allArtists = computed<Artist[]>(() => collection.value?.artists ?? []);
-const visibleHeaderArtists = computed<Artist[]>(() =>
-  allArtists.value.slice(0, HEADER_ARTIST_LIMIT),
-);
-const hiddenArtistCount = computed(() =>
-  Math.max(0, allArtists.value.length - HEADER_ARTIST_LIMIT),
-);
+const visibleArtistsFor = (compact = false): Artist[] =>
+  allArtists.value.slice(0, compact ? 1 : HEADER_ARTIST_LIMIT);
+const hiddenArtistCountFor = (compact = false): number =>
+  Math.max(0, allArtists.value.length - (compact ? 1 : HEADER_ARTIST_LIMIT));
 
 const albumYear = computed(() => {
   if (type !== "album" || !collection.value) return "";
@@ -798,11 +809,27 @@ const collectionActions = computed<ControlAction[]>(() => {
       icon: markRaw(IconLucideListChecks),
       enabled: !!collection.value?.tracks.length,
     }),
+    createControlAction({
+      id: "editClassicalMetadata",
+      label: t("classical.editor.openAction"),
+      icon: markRaw(IconLucidePencil),
+      separator: true,
+      visible: isLocalAlbum.value,
+      enabled: !!collection.value?.tracks.length,
+    }),
+    createControlAction({
+      id: "musicbrainzIdentify",
+      label: t("classical.editor.musicbrainzAction"),
+      icon: markRaw(IconLucideSparkles),
+      visible: isLocalAlbum.value,
+      enabled: !!collection.value?.tracks.length,
+    }),
     downloadAlbumAction.value,
     createControlAction({
       id: "openContainingFolder",
       label: t("folder.openContaining"),
       icon: markRaw(IconLucideFolderOpen),
+      separator: true,
       visible: source === "local" && type === "album",
       enabled: !!collection.value?.tracks.length && !folderOpening.value,
     }),
@@ -810,6 +837,7 @@ const collectionActions = computed<ControlAction[]>(() => {
       id: "edit",
       label: editLabel.value,
       icon: markRaw(IconLucidePencil),
+      separator: true,
       visible: manage.canManage.value,
       coreCommand: `${manageCommandPrefix}.update`,
     }),
@@ -817,7 +845,6 @@ const collectionActions = computed<ControlAction[]>(() => {
       id: "delete",
       label: t("collection.delete", { type: typeLabel.value }),
       icon: markRaw(IconLucideTrash2),
-      separator: true,
       visible: manage.canManage.value,
       danger: true,
       coreCommand: `${manageCommandPrefix}.delete`,
@@ -826,6 +853,7 @@ const collectionActions = computed<ControlAction[]>(() => {
       id: "copyTitle",
       label: t(`collection.context.${type}.copyTitle`),
       icon: markRaw(IconCopy),
+      separator: true,
     }),
     createControlAction({
       id: "copyId",
@@ -851,12 +879,6 @@ const addToQueueAction = computed(() =>
 const subscribeAction = computed(() =>
   collectionActions.value.find((action) => action.id === "toggleSubscribe"),
 );
-const batchManageAction = computed(() =>
-  collectionActions.value.find((action) => action.id === "batchManage"),
-);
-const openFolderAction = computed(() =>
-  collectionActions.value.find((action) => action.id === "openContainingFolder"),
-);
 const moreMenuItems = computed(() =>
   controlActionsToMenuItems(
     collectionActions.value.filter(
@@ -865,9 +887,7 @@ const moreMenuItems = computed(() =>
           "playAll",
           "addToQueue",
           "toggleSubscribe",
-          "batchManage",
           "downloadAlbum",
-          "openContainingFolder",
         ].includes(action.id),
     ),
   ),
@@ -888,6 +908,12 @@ const handleCollectionAction = (key: string): void => {
       break;
     case "batchManage":
       songListRef.value?.enterBatch();
+      break;
+    case "editClassicalMetadata":
+      openClassicalEditor("edit");
+      break;
+    case "musicbrainzIdentify":
+      openClassicalEditor("musicbrainz");
       break;
     case "openContainingFolder":
       void handleOpenAlbumFolder();
@@ -934,28 +960,328 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="flex flex-col h-full">
+    <DefineBoxSetBadge>
+      <div v-if="isLocalAlbum && classicalDetail?.boxSetId" class="inline-flex max-w-full items-center">
+        <button
+          type="button"
+          class="inline-flex max-w-full items-center gap-1.5 rounded-full border border-solid border-primary/30 bg-primary/10 px-2.5 sm:px-3 py-0.5 sm:py-1 text-xs font-medium text-primary transition-colors hover:bg-primary/18"
+          @click="openParentBoxSet"
+        >
+          <IconLucidePackage class="size-3.5 shrink-0" />
+          <span class="truncate">
+            {{
+              t("classical.boxSets.belongsTo", {
+                title: classicalDetail.boxSetTitle || classicalDetail.boxSetId,
+              })
+            }}
+          </span>
+          <span
+            v-if="classicalDetail.boxSetDiscOrder"
+            class="shrink-0 opacity-80"
+          >
+            · {{ t("classical.boxSets.discOrder", { order: classicalDetail.boxSetDiscOrder }) }}
+          </span>
+          <IconLucideChevronRight class="size-3.5 shrink-0" />
+        </button>
+      </div>
+    </DefineBoxSetBadge>
 
-    <div v-if="collection" class="shrink-0 px-5 pb-2">
+    <DefineArtistsRow v-slot="{ compact }">
+      <div
+        v-if="type === 'album' && visibleArtistsFor(compact).length"
+        class="flex min-w-0 flex-nowrap items-center gap-1.5 overflow-hidden text-on-surface-variant/80"
+        :class="compact ? 'text-xs leading-snug' : 'text-sm sm:text-base'"
+      >
+        <template
+          v-for="(artist, index) in visibleArtistsFor(compact)"
+          :key="`${artist.id ?? ''}:${artist.name}`"
+        >
+          <button
+            type="button"
+            class="min-w-0 truncate transition-colors"
+            :class="[
+              compact ? 'flex-1 text-left' : 'max-w-[min(22rem,45vw)]',
+              canOpenArtist(artist)
+                ? 'cursor-pointer hover:text-primary focus-visible:text-primary'
+                : 'cursor-default',
+            ]"
+            :disabled="!canOpenArtist(artist)"
+            @click="openArtist(artist)"
+          >
+            {{ artist.name }}
+          </button>
+          <span
+            v-if="index < visibleArtistsFor(compact).length - 1"
+            class="shrink-0 text-on-surface-variant/35"
+          >
+            /
+          </span>
+        </template>
+        <SPopover
+          v-if="hiddenArtistCountFor(compact) > 0"
+          v-model:open="performersPopoverOpen"
+          trigger="click"
+          side="bottom"
+          align="start"
+          content-class="w-72 max-h-72 overflow-y-auto p-3"
+        >
+          <template #trigger>
+            <button
+              type="button"
+              class="shrink-0 inline-flex items-center rounded-full border border-solid border-on-surface/15 bg-on-surface/5 px-2 py-0.5 text-xs font-medium text-on-surface-variant transition-colors hover:border-primary/30 hover:text-primary"
+            >
+              {{ t("classical.morePerformers", { count: hiddenArtistCountFor(compact) }) }}
+            </button>
+          </template>
+          <div class="mb-2 text-xs font-semibold text-on-surface-variant/70">
+            {{ t("classical.allPerformers") }} ({{ allArtists.length }})
+          </div>
+          <div class="flex flex-wrap gap-1.5">
+            <button
+              v-for="artist in allArtists"
+              :key="`all:${artist.id ?? ''}:${artist.name}`"
+              type="button"
+              class="rounded-full bg-on-surface/6 px-2.5 py-1 text-xs text-on-surface transition-colors"
+              :class="
+                canOpenArtist(artist)
+                  ? 'cursor-pointer hover:bg-primary/14 hover:text-primary'
+                  : 'cursor-default opacity-70'
+              "
+              :disabled="!canOpenArtist(artist)"
+              @click="
+                performersPopoverOpen = false;
+                openArtist(artist);
+              "
+            >
+              {{ artist.name }}
+            </button>
+          </div>
+        </SPopover>
+      </div>
+      <p
+        v-else-if="creatorText"
+        class="truncate text-on-surface-variant/80"
+        :class="compact ? 'text-xs' : 'text-sm sm:text-base'"
+      >
+        {{ creatorText }}
+      </p>
+    </DefineArtistsRow>
+
+    <DefineFactsRow>
+      <div
+        v-if="primaryFacts.length || formatChips.length || secondaryFacts.length"
+        class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs sm:text-sm text-on-surface-variant/60"
+      >
+        <template v-for="(fact, index) in primaryFacts" :key="`${fact}:${index}`">
+          <span class="shrink-0">{{ fact }}</span>
+          <span v-if="index < primaryFacts.length - 1" class="text-on-surface-variant/25">
+            ·
+          </span>
+        </template>
+        <span
+          v-if="primaryFacts.length && (formatChips.length || secondaryFacts.length)"
+          class="text-on-surface-variant/25"
+        >
+          ·
+        </span>
+        <STag
+          v-for="fmt in formatChips"
+          :key="fmt"
+          type="primary"
+          size="small"
+          round
+        >
+          {{ fmt }}
+        </STag>
+        <template v-for="(fact, index) in secondaryFacts" :key="`${fact}:${index}`">
+          <span v-if="index > 0 || formatChips.length > 0" class="text-on-surface-variant/25">
+            ·
+          </span>
+          <span class="truncate">{{ fact }}</span>
+        </template>
+      </div>
+    </DefineFactsRow>
+
+    <DefineDiscSelector>
+      <div
+        v-if="discOptions.length > 1 && isLargeBoxSet"
+        class="flex max-w-full flex-wrap items-center gap-1.5"
+      >
+        <button
+          type="button"
+          class="h-8 shrink-0 rounded-full border border-solid px-3 text-sm transition-colors"
+          :class="
+            selectedDisc === 'all'
+              ? 'border-primary/30 bg-primary/12 text-on-surface font-medium'
+              : 'border-on-surface/15 bg-on-surface/3 text-on-surface-variant hover:bg-on-surface/6'
+          "
+          @click="selectedDisc = 'all'"
+        >
+          {{ t("collection.allDiscs") }} · {{ collection?.tracks.length ?? 0 }}
+        </button>
+        <div
+          class="inline-flex min-w-0 max-w-full items-center gap-0.5 rounded-full border border-solid border-on-surface/15 bg-on-surface/3 p-0.5"
+        >
+          <SButton
+            v-if="selectedDiscItem"
+            variant="ghost"
+            circle
+            size="tiny"
+            :disabled="selectedDiscPosition <= 0"
+            @click="stepSelectedDisc(-1)"
+          >
+            <template #icon><IconLucideChevronLeft class="size-3.5" /></template>
+          </SButton>
+          <button
+            type="button"
+            class="flex h-7 min-w-0 max-w-[min(360px,62vw)] items-center gap-1.5 rounded-full px-3 text-sm transition-colors hover:bg-on-surface/6"
+            :class="selectedDiscItem ? 'text-on-surface font-medium' : 'text-on-surface-variant'"
+            @click="discDrawerOpen = true"
+          >
+            <IconLucideDisc3 class="size-3.5 shrink-0 text-primary" />
+            <span class="truncate">
+              <template v-if="selectedDiscItem">
+                {{
+                  t("classical.discCountOf", {
+                    current: selectedDiscItem.disc,
+                    total: discOptions.length,
+                  })
+                }}
+                <template v-if="selectedDiscItem.subtitle">
+                  · {{ selectedDiscItem.subtitle }}
+                </template>
+              </template>
+              <template v-else>
+                {{ t("classical.selectDisc") }} ({{ discOptions.length }})
+              </template>
+            </span>
+          </button>
+          <SButton
+            v-if="selectedDiscItem"
+            variant="ghost"
+            circle
+            size="tiny"
+            :disabled="selectedDiscPosition >= discOptions.length - 1"
+            @click="stepSelectedDisc(1)"
+          >
+            <template #icon><IconLucideChevronRight class="size-3.5" /></template>
+          </SButton>
+        </div>
+      </div>
+
+      <div
+        v-else-if="discOptions.length > 1"
+        class="inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-full border border-solid border-on-surface/15 bg-on-surface/3 p-0.5"
+      >
+        <button
+          type="button"
+          class="h-8 shrink-0 rounded-full px-3 text-sm transition-colors"
+          :class="
+            selectedDisc === 'all'
+              ? 'bg-primary/12 text-on-surface font-medium'
+              : 'text-on-surface-variant hover:bg-on-surface/6'
+          "
+          @click="selectedDisc = 'all'"
+        >
+          {{ t("collection.allDiscs") }} · {{ collection?.tracks.length ?? 0 }}
+        </button>
+        <button
+          v-for="option in discOptions"
+          :key="option.disc"
+          type="button"
+          class="inline-flex h-8 max-w-52 shrink-0 items-center gap-1 rounded-full px-3 text-sm transition-colors"
+          :class="
+            selectedDisc === String(option.disc)
+              ? 'bg-primary/12 text-on-surface font-medium'
+              : 'text-on-surface-variant hover:bg-on-surface/6'
+          "
+          :title="
+            option.subtitle
+              ? `${t('songList.disc', { number: option.disc })} · ${option.subtitle}`
+              : t('songList.disc', { number: option.disc })
+          "
+          @click="selectedDisc = String(option.disc)"
+        >
+          <span class="shrink-0">{{ t("songList.disc", { number: option.disc }) }}</span>
+          <span v-if="option.subtitle" class="min-w-0 truncate text-xs opacity-75">
+            · {{ option.subtitle }}
+          </span>
+          <span v-else class="shrink-0 text-xs opacity-65">· {{ option.count }}</span>
+        </button>
+      </div>
+    </DefineDiscSelector>
+
+    <DefineTrackControls>
+      <SInput
+        v-model="searchQuery"
+        :placeholder="t('collection.filterTracks')"
+        clearable
+        round
+        size="small"
+        class="flex-1 min-w-[130px] sm:flex-none sm:w-44 lg:w-52"
+        data-search-input
+      >
+        <template #prefix>
+          <IconLucideSearch class="size-3.5 text-on-surface-variant/45 shrink-0" />
+        </template>
+      </SInput>
+      <div
+        v-if="hasClassicalGrouping"
+        data-testid="collection-view-mode"
+        class="inline-flex shrink-0 items-center rounded-full border border-solid border-on-surface/15 bg-on-surface/3 p-0.5 text-xs"
+      >
+        <button
+          type="button"
+          data-testid="view-mode-work"
+          class="inline-flex items-center gap-1 rounded-full px-2.5 py-1 transition-colors cursor-pointer border-none"
+          :class="
+            groupByWorkActive
+              ? 'bg-primary/14 text-primary font-medium'
+              : 'bg-transparent text-on-surface-variant hover:text-on-surface'
+          "
+          @click="groupByWorkEnabled = true"
+        >
+          <IconLucideLayers class="size-3.5 shrink-0" />
+          <span>{{ t("classical.viewByWork") }}</span>
+        </button>
+        <button
+          type="button"
+          data-testid="view-mode-track"
+          class="inline-flex items-center gap-1 rounded-full px-2.5 py-1 transition-colors cursor-pointer border-none"
+          :class="
+            !groupByWorkActive
+              ? 'bg-primary/14 text-primary font-medium'
+              : 'bg-transparent text-on-surface-variant hover:text-on-surface'
+          "
+          @click="groupByWorkEnabled = false"
+        >
+          <IconLucideList class="size-3.5 shrink-0" />
+          <span>{{ t("classical.viewByTrack") }}</span>
+        </button>
+      </div>
+    </DefineTrackControls>
+
+    <div v-if="collection && (!isMobile || collection.tracks.length === 0)" class="shrink-0 px-5 pb-2">
       <div
         class="flex flex-col sm:flex-row mt-2 transition-[gap,margin] duration-300"
-        :class="collapsed ? 'gap-3' : 'gap-6'"
+        :class="collapsed ? 'gap-3' : 'gap-5'"
       >
 
         <SImg
           :src="collection.cover"
           :alt="collection.title"
           class="rounded-xl shrink-0 transition-[width,height] duration-300"
-          :class="collapsed ? 'size-16 sm:size-20' : 'size-36 sm:size-60'"
+          :class="collapsed ? 'size-16 sm:size-20' : 'size-32 sm:size-44 lg:size-48'"
         />
 
-        <div class="flex-1 flex flex-col min-w-0 py-1">
+        <div class="flex-1 flex flex-col sm:justify-center min-w-0 py-0.5">
           <div
             class="flex flex-col transition-[gap] duration-300"
-            :class="collapsed ? 'gap-0.5' : 'gap-2.5'"
+            :class="collapsed ? 'gap-0.5' : 'gap-2'"
           >
             <h1
               class="min-w-0 font-bold text-on-surface lh-snug transition-[font-size,line-height] duration-300"
-              :class="collapsed ? 'text-xl truncate' : 'text-2xl sm:text-3xl lg:text-4xl line-clamp-2 break-words'"
+              :class="collapsed ? 'text-xl truncate' : 'text-2xl lg:text-3xl line-clamp-2 break-words'"
               :title="collection.title"
             >
               {{ collection.title }}
@@ -964,141 +1290,10 @@ onBeforeUnmount(() => {
               class="grid transition-[grid-template-rows,opacity] duration-300"
               :class="collapsed ? 'grid-rows-[0fr] opacity-0' : 'grid-rows-[1fr] opacity-100'"
             >
-              <div class="overflow-hidden flex flex-col gap-2.5">
-                <div v-if="isLocalAlbum && classicalDetail?.boxSetId" class="flex flex-wrap items-center">
-                  <button
-                    type="button"
-                    class="inline-flex max-w-full items-center gap-1.5 rounded-full border border-solid border-primary/30 bg-primary/10 px-3 py-1 text-xs font-medium text-primary transition-colors hover:bg-primary/18"
-                    @click="openParentBoxSet"
-                  >
-                    <IconLucidePackage class="size-3.5 shrink-0" />
-                    <span class="truncate">
-                      {{
-                        t("classical.boxSets.belongsTo", {
-                          title: classicalDetail.boxSetTitle || classicalDetail.boxSetId,
-                        })
-                      }}
-                    </span>
-                    <span
-                      v-if="classicalDetail.boxSetDiscOrder"
-                      class="shrink-0 opacity-80"
-                    >
-                      · {{ t("classical.boxSets.discOrder", { order: classicalDetail.boxSetDiscOrder }) }}
-                    </span>
-                    <IconLucideChevronRight class="size-3.5 shrink-0" />
-                  </button>
-                </div>
-
-                <div
-                  v-if="type === 'album' && visibleHeaderArtists.length"
-                  class="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-base sm:text-lg text-on-surface-variant/80"
-                >
-                  <template
-                    v-for="(artist, index) in visibleHeaderArtists"
-                    :key="`${artist.id ?? ''}:${artist.name}`"
-                  >
-                    <button
-                      type="button"
-                      class="min-w-0 truncate transition-colors"
-                      :class="
-                        canOpenArtist(artist)
-                          ? 'cursor-pointer hover:text-primary focus-visible:text-primary'
-                          : 'cursor-default'
-                      "
-                      :disabled="!canOpenArtist(artist)"
-                      @click="openArtist(artist)"
-                    >
-                      {{ artist.name }}
-                    </button>
-                    <span
-                      v-if="index < visibleHeaderArtists.length - 1"
-                      class="text-on-surface-variant/35"
-                    >
-                      /
-                    </span>
-                  </template>
-                  <SPopover
-                    v-if="hiddenArtistCount > 0"
-                    v-model:open="performersPopoverOpen"
-                    trigger="click"
-                    side="bottom"
-                    align="start"
-                    content-class="w-72 max-h-72 overflow-y-auto p-3"
-                  >
-                    <template #trigger>
-                      <button
-                        type="button"
-                        class="ml-1 inline-flex items-center rounded-full border border-solid border-on-surface/15 bg-on-surface/5 px-2.5 py-0.5 text-xs font-medium text-on-surface-variant transition-colors hover:border-primary/30 hover:text-primary"
-                      >
-                        {{ t("classical.morePerformers", { count: hiddenArtistCount }) }}
-                      </button>
-                    </template>
-                    <div class="mb-2 text-xs font-semibold text-on-surface-variant/70">
-                      {{ t("classical.allPerformers") }} ({{ allArtists.length }})
-                    </div>
-                    <div class="flex flex-wrap gap-1.5">
-                      <button
-                        v-for="artist in allArtists"
-                        :key="`all:${artist.id ?? ''}:${artist.name}`"
-                        type="button"
-                        class="rounded-full bg-on-surface/6 px-2.5 py-1 text-xs text-on-surface transition-colors"
-                        :class="
-                          canOpenArtist(artist)
-                            ? 'cursor-pointer hover:bg-primary/14 hover:text-primary'
-                            : 'cursor-default opacity-70'
-                        "
-                        :disabled="!canOpenArtist(artist)"
-                        @click="
-                          performersPopoverOpen = false;
-                          openArtist(artist);
-                        "
-                      >
-                        {{ artist.name }}
-                      </button>
-                    </div>
-                  </SPopover>
-                </div>
-                <p
-                  v-else-if="creatorText"
-                  class="truncate text-base sm:text-lg text-on-surface-variant/80"
-                >
-                  {{ creatorText }}
-                </p>
-
-
-                <div
-                  v-if="primaryFacts.length"
-                  class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm text-on-surface-variant/55"
-                >
-                  <template v-for="(fact, index) in primaryFacts" :key="`${fact}:${index}`">
-                    <span class="shrink-0">{{ fact }}</span>
-                    <span v-if="index < primaryFacts.length - 1" class="text-on-surface-variant/25">
-                      ·
-                    </span>
-                  </template>
-                </div>
-                <div
-                  v-if="formatChips.length || secondaryFacts.length"
-                  class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5 text-sm text-on-surface-variant/55"
-                >
-                  <STag
-                    v-for="fmt in formatChips"
-                    :key="fmt"
-                    type="primary"
-                    size="small"
-                    round
-                  >
-                    {{ fmt }}
-                  </STag>
-                  <template v-for="(fact, index) in secondaryFacts" :key="`${fact}:${index}`">
-                    <span v-if="index > 0 || formatChips.length > 0" class="text-on-surface-variant/25">
-                      ·
-                    </span>
-                    <span class="truncate">{{ fact }}</span>
-                  </template>
-                </div>
-
-
+              <div class="overflow-hidden flex flex-col gap-1.5">
+                <BoxSetBadge />
+                <ArtistsRow />
+                <FactsRow />
                 <SButton
                   v-if="descriptionText"
                   variant="text"
@@ -1110,7 +1305,7 @@ onBeforeUnmount(() => {
                   @click="descriptionOpen = true"
                 >
                   <span
-                    class="line-clamp-3 min-w-0 whitespace-normal leading-5 text-on-surface-variant/65 transition-colors duration-200 group-hover:text-on-surface-variant group-focus-visible:text-on-surface-variant"
+                    class="line-clamp-2 min-w-0 whitespace-normal leading-5 text-on-surface-variant/65 transition-colors duration-200 group-hover:text-on-surface-variant group-focus-visible:text-on-surface-variant"
                   >
                     {{ descriptionText }}
                   </span>
@@ -1119,118 +1314,12 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-
-
-
-          <div class="mt-4 sm:mt-auto flex flex-col items-start gap-3">
-            <div
-              v-if="discOptions.length > 1 && isLargeBoxSet && !collapsed"
-              class="flex max-w-full flex-wrap items-center gap-1.5"
-            >
-              <button
-                type="button"
-                class="h-8 shrink-0 rounded-full border border-solid px-3 text-sm transition-colors"
-                :class="
-                  selectedDisc === 'all'
-                    ? 'border-primary/30 bg-primary/12 text-on-surface font-medium'
-                    : 'border-on-surface/15 bg-on-surface/3 text-on-surface-variant hover:bg-on-surface/6'
-                "
-                @click="selectedDisc = 'all'"
-              >
-                {{ t("collection.allDiscs") }} · {{ collection?.tracks.length ?? 0 }}
-              </button>
-              <div
-                class="inline-flex min-w-0 max-w-full items-center gap-0.5 rounded-full border border-solid border-on-surface/15 bg-on-surface/3 p-0.5"
-              >
-                <SButton
-                  v-if="selectedDiscItem"
-                  variant="ghost"
-                  circle
-                  size="tiny"
-                  :disabled="selectedDiscPosition <= 0"
-                  @click="stepSelectedDisc(-1)"
-                >
-                  <template #icon><IconLucideChevronLeft class="size-3.5" /></template>
-                </SButton>
-                <button
-                  type="button"
-                  class="flex h-7 min-w-0 max-w-[min(360px,70vw)] items-center gap-1.5 rounded-full px-3 text-sm transition-colors hover:bg-on-surface/6"
-                  :class="selectedDiscItem ? 'text-on-surface font-medium' : 'text-on-surface-variant'"
-                  @click="discDrawerOpen = true"
-                >
-                  <IconLucideDisc3 class="size-3.5 shrink-0 text-primary" />
-                  <span class="truncate">
-                    <template v-if="selectedDiscItem">
-                      {{
-                        t("classical.discCountOf", {
-                          current: selectedDiscItem.disc,
-                          total: discOptions.length,
-                        })
-                      }}
-                      <template v-if="selectedDiscItem.subtitle">
-                        · {{ selectedDiscItem.subtitle }}
-                      </template>
-                    </template>
-                    <template v-else>
-                      {{ t("classical.selectDisc") }} ({{ discOptions.length }})
-                    </template>
-                  </span>
-                </button>
-                <SButton
-                  v-if="selectedDiscItem"
-                  variant="ghost"
-                  circle
-                  size="tiny"
-                  :disabled="selectedDiscPosition >= discOptions.length - 1"
-                  @click="stepSelectedDisc(1)"
-                >
-                  <template #icon><IconLucideChevronRight class="size-3.5" /></template>
-                </SButton>
-              </div>
-            </div>
-
-            <div
-              v-else-if="discOptions.length > 1 && !collapsed"
-              class="inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-full border border-solid border-on-surface/15 bg-on-surface/3 p-0.5"
-            >
-              <button
-                type="button"
-                class="h-8 shrink-0 rounded-full px-3 text-sm transition-colors"
-                :class="
-                  selectedDisc === 'all'
-                    ? 'bg-primary/12 text-on-surface font-medium'
-                    : 'text-on-surface-variant hover:bg-on-surface/6'
-                "
-                @click="selectedDisc = 'all'"
-              >
-                {{ t("collection.allDiscs") }} · {{ collection?.tracks.length ?? 0 }}
-              </button>
-              <button
-                v-for="option in discOptions"
-                :key="option.disc"
-                type="button"
-                class="inline-flex h-8 max-w-52 shrink-0 items-center gap-1 rounded-full px-3 text-sm transition-colors"
-                :class="
-                  selectedDisc === String(option.disc)
-                    ? 'bg-primary/12 text-on-surface font-medium'
-                    : 'text-on-surface-variant hover:bg-on-surface/6'
-                "
-                :title="
-                  option.subtitle
-                    ? `${t('songList.disc', { number: option.disc })} · ${option.subtitle}`
-                    : t('songList.disc', { number: option.disc })
-                "
-                @click="selectedDisc = String(option.disc)"
-              >
-                <span class="shrink-0">{{ t("songList.disc", { number: option.disc }) }}</span>
-                <span v-if="option.subtitle" class="min-w-0 truncate text-xs opacity-75">
-                  · {{ option.subtitle }}
-                </span>
-                <span v-else class="shrink-0 text-xs opacity-65">· {{ option.count }}</span>
-              </button>
-            </div>
-
-            <div class="flex flex-wrap items-center gap-2 sm:gap-3">
+          <div
+            data-testid="collection-desktop-actions"
+            class="flex flex-col items-start gap-3"
+            :class="collapsed ? 'mt-2' : 'mt-3 sm:mt-4'"
+          >
+            <div class="flex flex-wrap items-center gap-2 sm:gap-2.5">
               <SButton
                 type="primary"
                 variant="secondary"
@@ -1253,17 +1342,6 @@ onBeforeUnmount(() => {
                   <IconLucideListEnd />
                 </template>
                 {{ t("collection.addToQueue") }}
-              </SButton>
-              <SButton
-                variant="secondary"
-                round
-                :disabled="!batchManageAction?.enabled"
-                @click="handleCollectionAction('batchManage')"
-              >
-                <template #icon>
-                  <IconLucideListChecks />
-                </template>
-                {{ t("songList.batch.manage") }}
               </SButton>
               <SDropdownMenu
                 v-if="downloadAlbumAction.visible"
@@ -1318,64 +1396,18 @@ onBeforeUnmount(() => {
                 }}
               </SButton>
               <SButton
-                v-if="isLocalAlbum && collection?.tracks.length"
-                variant="secondary"
-                round
-                @click="openClassicalEditor('edit')"
-              >
-                <template #icon><IconLucidePencil /></template>
-                {{ t("classical.editor.openAction") }}
-              </SButton>
-              <SButton
-                v-if="isLocalAlbum && collection?.tracks.length"
-                variant="secondary"
-                round
-                @click="openClassicalEditor('musicbrainz')"
-              >
-                <template #icon><IconLucideSparkles /></template>
-                {{ t("classical.editor.musicbrainzAction") }}
-              </SButton>
-              <SButton
                 v-if="albumMaterials.length > 0"
                 variant="secondary"
                 round
+                data-testid="collection-booklet-btn"
+                :title="t('classical.bookletsAndMaterials')"
+                :aria-label="t('classical.bookletsAndMaterials')"
                 @click="materialViewerOpen = true"
               >
                 <template #icon>
                   <IconLucideBookOpen />
                 </template>
-                <span>{{ t("classical.bookletsAndMaterials") }}</span>
-                <span
-                  class="ml-0.5 inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-primary/18 px-1 text-[11px] font-semibold tabular-nums text-primary"
-                >
-                  {{ materialBadgeCount }}
-                </span>
-              </SButton>
-              <SButton
-                v-if="hasClassicalGrouping"
-                :type="groupByWorkActive ? 'primary' : 'default'"
-                variant="secondary"
-                round
-                @click="groupByWorkEnabled = !groupByWorkEnabled"
-              >
-                <template #icon>
-                  <IconLucideLayers v-if="groupByWorkActive" />
-                  <IconLucideList v-else />
-                </template>
-                {{ groupByWorkActive ? t("classical.groupByWork") : t("classical.flatTracks") }}
-              </SButton>
-              <SButton
-                v-if="openFolderAction?.visible"
-                variant="secondary"
-                round
-                :disabled="!openFolderAction?.enabled"
-                :loading="folderOpening"
-                @click="handleCollectionAction('openContainingFolder')"
-              >
-                <template #icon>
-                  <IconLucideFolderOpen />
-                </template>
-                {{ t("folder.openContaining") }}
+                <span class="text-xs font-semibold tabular-nums">{{ materialBadgeCount }}</span>
               </SButton>
               <SDropdownMenu
                 v-if="moreMenuItems.length > 0"
@@ -1384,7 +1416,7 @@ onBeforeUnmount(() => {
                 @select="handleCollectionAction"
               >
                 <template #trigger>
-                  <SButton variant="secondary" circle>
+                  <SButton variant="secondary" circle data-testid="collection-more-trigger">
                     <template #icon>
                       <IconLucideEllipsis />
                     </template>
@@ -1419,6 +1451,7 @@ onBeforeUnmount(() => {
           :disc-subtitles="classicalDetail?.discSubtitles"
           :allow-work-reorder="isLocalPlaylist"
           :allow-track-reorder="isLocalPlaylist"
+          :scrollable-header="isMobile"
           enable-sort
           :sort-scope="type === 'album' ? 'album' : 'playlist'"
           @scroll="handleListScroll"
@@ -1429,19 +1462,189 @@ onBeforeUnmount(() => {
           @move-track="handleMovePlaylistTrack"
           @metadata-saved="loadCollection"
         >
-          <template #headerActions>
-            <SInput
-              v-model="searchQuery"
-              :placeholder="t('collection.filterTracks')"
-              clearable
-              round
-              class="w-36 sm:w-44 lg:w-52"
-              data-search-input
-            >
-              <template #prefix>
-                <IconLucideSearch class="size-4 text-on-surface-variant/40 shrink-0" />
-              </template>
-            </SInput>
+          <template v-if="isMobile" #scrollHeader>
+            <div data-testid="collection-mobile-header" class="px-4 pt-2 pb-2">
+              <div class="flex items-center gap-3.5">
+                <SImg
+                  :src="collection.cover"
+                  :alt="collection.title"
+                  class="size-24 rounded-xl shrink-0"
+                />
+                <div class="min-w-0 flex-1 flex flex-col justify-center gap-1">
+                  <h1
+                    class="min-w-0 text-base font-bold leading-snug text-on-surface line-clamp-2 break-words"
+                    :title="collection.title"
+                  >
+                    {{ collection.title }}
+                  </h1>
+                  <ArtistsRow :compact="true" />
+                  <div
+                    v-if="primaryFacts.length"
+                    class="truncate text-xs text-on-surface-variant/60"
+                  >
+                    {{ primaryFacts.join(" · ") }}
+                  </div>
+                </div>
+              </div>
+              <div
+                v-if="formatChips.length || secondaryFacts.length || (isLocalAlbum && classicalDetail?.boxSetId)"
+                data-testid="collection-mobile-meta"
+                class="mt-2.5 flex flex-wrap items-center gap-2 text-xs text-on-surface-variant/60"
+              >
+                <STag
+                  v-for="fmt in formatChips"
+                  :key="fmt"
+                  type="primary"
+                  size="small"
+                  round
+                >
+                  {{ fmt }}
+                </STag>
+                <template v-for="(fact, index) in secondaryFacts" :key="`${fact}:${index}`">
+                  <span class="truncate">{{ fact }}</span>
+                </template>
+                <BoxSetBadge />
+              </div>
+              <SButton
+                v-if="descriptionText"
+                variant="text"
+                size="auto"
+                block
+                static
+                class="mt-1.5 overflow-hidden text-left text-xs"
+                :aria-label="t('collection.viewIntroduction')"
+                @click="descriptionOpen = true"
+              >
+                <span class="line-clamp-2 min-w-0 whitespace-normal leading-4 text-on-surface-variant/65">
+                  {{ descriptionText }}
+                </span>
+              </SButton>
+              <div class="mt-3 flex items-center gap-2">
+                <SButton
+                  type="primary"
+                  variant="secondary"
+                  round
+                  class="flex-1 min-w-0"
+                  :disabled="!playAllAction?.enabled"
+                  @click="handleCollectionAction('playAll')"
+                >
+                  <template #icon>
+                    <IconLucidePlay />
+                  </template>
+                  {{ t("common.playAll") }}
+                </SButton>
+                <SButton
+                  variant="secondary"
+                  circle
+                  :title="t('collection.addToQueue')"
+                  :aria-label="t('collection.addToQueue')"
+                  :disabled="!addToQueueAction?.enabled"
+                  @click="handleCollectionAction('addToQueue')"
+                >
+                  <template #icon>
+                    <IconLucideListEnd />
+                  </template>
+                </SButton>
+                <SDropdownMenu
+                  v-if="downloadAlbumAction.visible"
+                  :items="controlActionsToMenuItems(downloadAlbumAction.children ?? [])"
+                  align="end"
+                  @select="handleCollectionAction"
+                >
+                  <template #trigger>
+                    <SButton
+                      variant="secondary"
+                      circle
+                      :title="t('collection.downloadAlbum')"
+                      :aria-label="t('collection.downloadAlbum')"
+                      :disabled="!downloadAlbumAction.enabled"
+                    >
+                      <template #icon><IconLucideDownload /></template>
+                    </SButton>
+                  </template>
+                </SDropdownMenu>
+                <SButton
+                  v-if="subscribeAction?.visible"
+                  variant="secondary"
+                  circle
+                  :title="
+                    t(
+                      subscribe.isSubscribed.value
+                        ? 'collection.unsubscribe'
+                        : 'collection.subscribe',
+                    )
+                  "
+                  :disabled="!subscribeAction?.enabled"
+                  @click="handleCollectionAction('toggleSubscribe')"
+                >
+                  <template #icon>
+                    <IconMaterialSymbolsFavoriteRounded v-if="subscribe.isSubscribed.value" />
+                    <IconMaterialSymbolsFavoriteOutlineRounded v-else />
+                  </template>
+                </SButton>
+                <SButton
+                  v-if="isLocalAlbum"
+                  :type="isLocalAlbumFavorite ? 'primary' : 'default'"
+                  variant="secondary"
+                  circle
+                  :title="
+                    t(
+                      isLocalAlbumFavorite
+                        ? 'classical.favorites.unfavorite'
+                        : 'classical.favorites.favorite',
+                    )
+                  "
+                  :loading="albumFavoriteBusy"
+                  @click="toggleLocalAlbumFavorite"
+                >
+                  <template #icon>
+                    <IconMaterialSymbolsFavoriteRounded v-if="isLocalAlbumFavorite" />
+                    <IconMaterialSymbolsFavoriteOutlineRounded v-else />
+                  </template>
+                </SButton>
+                <SButton
+                  v-if="albumMaterials.length > 0"
+                  variant="secondary"
+                  round
+                  :title="t('classical.bookletsAndMaterials')"
+                  @click="materialViewerOpen = true"
+                >
+                  <template #icon>
+                    <IconLucideBookOpen />
+                  </template>
+                  <span class="text-xs font-semibold tabular-nums">{{ materialBadgeCount }}</span>
+                </SButton>
+                <SDropdownMenu
+                  v-if="moreMenuItems.length > 0"
+                  :items="moreMenuItems"
+                  align="end"
+                  @select="handleCollectionAction"
+                >
+                  <template #trigger>
+                    <SButton variant="secondary" circle data-testid="collection-more-trigger">
+                      <template #icon>
+                        <IconLucideEllipsis />
+                      </template>
+                    </SButton>
+                  </template>
+                </SDropdownMenu>
+              </div>
+            </div>
+          </template>
+
+          <template v-if="!isMobile" #headerActions>
+            <div class="flex items-center gap-2 min-w-0 shrink-0">
+              <TrackControls />
+            </div>
+          </template>
+
+          <template v-if="isMobile || discOptions.length > 1" #topInfo>
+            <div class="flex flex-col gap-2 px-4 sm:px-5 pt-2 pb-1.5">
+              <div v-if="isMobile" class="flex items-center justify-between gap-2">
+                <TrackControls />
+              </div>
+              <DiscSelector v-if="discOptions.length > 1" />
+            </div>
           </template>
         </SongList>
       </div>

@@ -179,4 +179,33 @@ const router = createRouter({
   ],
 });
 
+const CHUNK_RELOAD_STORAGE_KEY = "splayer:router-chunk-reloaded-at";
+
+const reloadOnceForStaleChunk = (): void => {
+  if (typeof window === "undefined") return;
+  const now = Date.now();
+  const last = Number(sessionStorage.getItem(CHUNK_RELOAD_STORAGE_KEY) || "0");
+  if (Number.isFinite(last) && now - last < 10_000) return;
+  sessionStorage.setItem(CHUNK_RELOAD_STORAGE_KEY, String(now));
+  window.location.reload();
+};
+
+if (typeof window !== "undefined") {
+  window.addEventListener("vite:preloadError", (event) => {
+    event.preventDefault();
+    reloadOnceForStaleChunk();
+  });
+}
+
+router.onError((error) => {
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  if (
+    /Failed to fetch dynamically imported module|Importing a module script failed|Unable to preload CSS/i.test(
+      message,
+    )
+  ) {
+    reloadOnceForStaleChunk();
+  }
+});
+
 export default router;

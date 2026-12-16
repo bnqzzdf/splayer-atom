@@ -1887,6 +1887,8 @@
   "classical": {
     "groupByWork": "按作品分组",
     "flatTracks": "扁平曲目",
+    "viewByWork": "按作品",
+    "viewByTrack": "按曲目",
     "playWork": "播放作品",
     "playWorkNext": "下一部播放",
     "queueWork": "作品加入队列",
@@ -1899,7 +1901,7 @@
     "noMatchingDiscs": "没有匹配的碟片",
     "allPerformers": "全部演职员",
     "morePerformers": "+{count} 位",
-    "bookletsAndMaterials": "册页 / 资料",
+    "bookletsAndMaterials": "册页",
     "movementsCount": "{count} 个乐章",
     "materials": {
       "title": "册页与资料",
