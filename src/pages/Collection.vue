@@ -879,17 +879,40 @@ const addToQueueAction = computed(() =>
 const subscribeAction = computed(() =>
   collectionActions.value.find((action) => action.id === "toggleSubscribe"),
 );
-const moreMenuItems = computed(() =>
+const batchManageAction = computed(() =>
+  collectionActions.value.find((action) => action.id === "batchManage"),
+);
+const openFolderAction = computed(() =>
+  collectionActions.value.find((action) => action.id === "openContainingFolder"),
+);
+const copyTitleAction = computed(() =>
+  collectionActions.value.find((action) => action.id === "copyTitle"),
+);
+
+const DESKTOP_PRIMARY_ACTION_IDS = new Set([
+  "playAll",
+  "addToQueue",
+  "toggleSubscribe",
+  "downloadAlbum",
+  "batchManage",
+  "openContainingFolder",
+  "copyTitle",
+]);
+const MOBILE_PRIMARY_ACTION_IDS = new Set([
+  "playAll",
+  "addToQueue",
+  "toggleSubscribe",
+  "downloadAlbum",
+]);
+
+const desktopMoreMenuItems = computed(() =>
   controlActionsToMenuItems(
-    collectionActions.value.filter(
-      (action) =>
-        ![
-          "playAll",
-          "addToQueue",
-          "toggleSubscribe",
-          "downloadAlbum",
-        ].includes(action.id),
-    ),
+    collectionActions.value.filter((action) => !DESKTOP_PRIMARY_ACTION_IDS.has(action.id)),
+  ),
+);
+const mobileMoreMenuItems = computed(() =>
+  controlActionsToMenuItems(
+    collectionActions.value.filter((action) => !MOBILE_PRIMARY_ACTION_IDS.has(action.id)),
   ),
 );
 
@@ -1319,7 +1342,7 @@ onBeforeUnmount(() => {
             class="flex flex-col items-start gap-3"
             :class="collapsed ? 'mt-2' : 'mt-3 sm:mt-4'"
           >
-            <div class="flex flex-wrap items-center gap-2 sm:gap-2.5">
+            <div class="flex flex-wrap items-center gap-2">
               <SButton
                 type="primary"
                 variant="secondary"
@@ -1332,17 +1355,20 @@ onBeforeUnmount(() => {
                 </template>
                 {{ t("common.playAll") }}
               </SButton>
-              <SButton
-                variant="secondary"
-                round
-                :disabled="!addToQueueAction?.enabled"
-                @click="handleCollectionAction('addToQueue')"
-              >
-                <template #icon>
-                  <IconLucideListEnd />
-                </template>
-                {{ t("collection.addToQueue") }}
-              </SButton>
+              <STooltip :content="t('collection.addToQueue')">
+                <SButton
+                  variant="secondary"
+                  circle
+                  data-testid="collection-queue-btn"
+                  :aria-label="t('collection.addToQueue')"
+                  :disabled="!addToQueueAction?.enabled"
+                  @click="handleCollectionAction('addToQueue')"
+                >
+                  <template #icon>
+                    <IconLucideListEnd />
+                  </template>
+                </SButton>
+              </STooltip>
               <SDropdownMenu
                 v-if="downloadAlbumAction.visible"
                 :items="controlActionsToMenuItems(downloadAlbumAction.children ?? [])"
@@ -1350,77 +1376,167 @@ onBeforeUnmount(() => {
                 @select="handleCollectionAction"
               >
                 <template #trigger>
-                  <SButton variant="secondary" round :disabled="!downloadAlbumAction.enabled">
-                    <template #icon><IconLucideDownload /></template>
-                    {{ t("collection.downloadAlbum") }}
-                  </SButton>
+                  <STooltip :content="t('collection.downloadAlbum')">
+                    <SButton
+                      variant="secondary"
+                      circle
+                      :aria-label="t('collection.downloadAlbum')"
+                      :disabled="!downloadAlbumAction.enabled"
+                    >
+                      <template #icon><IconLucideDownload /></template>
+                    </SButton>
+                  </STooltip>
                 </template>
               </SDropdownMenu>
-              <SButton
-                v-if="subscribeAction?.visible"
-                variant="secondary"
-                round
-                :disabled="!subscribeAction?.enabled"
-                @click="handleCollectionAction('toggleSubscribe')"
+              <STooltip
+                v-if="batchManageAction?.visible !== false"
+                :content="t('songList.batch.manage')"
               >
-                <template #icon>
-                  <IconMaterialSymbolsFavoriteRounded v-if="subscribe.isSubscribed.value" />
-                  <IconMaterialSymbolsFavoriteOutlineRounded v-else />
-                </template>
-                {{
+                <SButton
+                  variant="secondary"
+                  circle
+                  data-testid="collection-batch-btn"
+                  :aria-label="t('songList.batch.manage')"
+                  :disabled="!batchManageAction?.enabled"
+                  @click="handleCollectionAction('batchManage')"
+                >
+                  <template #icon>
+                    <IconLucideListChecks />
+                  </template>
+                </SButton>
+              </STooltip>
+              <STooltip
+                v-if="openFolderAction?.visible"
+                :content="t('folder.openContaining')"
+              >
+                <SButton
+                  variant="secondary"
+                  circle
+                  data-testid="collection-folder-btn"
+                  :aria-label="t('folder.openContaining')"
+                  :disabled="!openFolderAction?.enabled"
+                  :loading="folderOpening"
+                  @click="handleCollectionAction('openContainingFolder')"
+                >
+                  <template #icon>
+                    <IconLucideFolderOpen />
+                  </template>
+                </SButton>
+              </STooltip>
+              <STooltip
+                v-if="copyTitleAction?.visible !== false"
+                :content="copyTitleAction?.label ?? ''"
+              >
+                <SButton
+                  variant="secondary"
+                  circle
+                  data-testid="collection-copy-title-btn"
+                  :aria-label="copyTitleAction?.label ?? ''"
+                  @click="handleCollectionAction('copyTitle')"
+                >
+                  <template #icon>
+                    <IconCopy />
+                  </template>
+                </SButton>
+              </STooltip>
+              <STooltip
+                v-if="subscribeAction?.visible"
+                :content="
                   t(
                     subscribe.isSubscribed.value
-                      ? "collection.unsubscribe"
-                      : "collection.subscribe",
+                      ? 'collection.unsubscribe'
+                      : 'collection.subscribe',
                   )
-                }}
-              </SButton>
-              <SButton
-                v-if="isLocalAlbum"
-                :type="isLocalAlbumFavorite ? 'primary' : 'default'"
-                variant="secondary"
-                round
-                :loading="albumFavoriteBusy"
-                @click="toggleLocalAlbumFavorite"
+                "
               >
-                <template #icon>
-                  <IconMaterialSymbolsFavoriteRounded v-if="isLocalAlbumFavorite" />
-                  <IconMaterialSymbolsFavoriteOutlineRounded v-else />
-                </template>
-                {{
+                <SButton
+                  :type="subscribe.isSubscribed.value ? 'primary' : 'default'"
+                  variant="secondary"
+                  circle
+                  data-testid="collection-subscribe-btn"
+                  :aria-label="
+                    t(
+                      subscribe.isSubscribed.value
+                        ? 'collection.unsubscribe'
+                        : 'collection.subscribe',
+                    )
+                  "
+                  :disabled="!subscribeAction?.enabled"
+                  @click="handleCollectionAction('toggleSubscribe')"
+                >
+                  <template #icon>
+                    <IconMaterialSymbolsFavoriteRounded v-if="subscribe.isSubscribed.value" />
+                    <IconMaterialSymbolsFavoriteOutlineRounded v-else />
+                  </template>
+                </SButton>
+              </STooltip>
+              <STooltip
+                v-if="isLocalAlbum"
+                :content="
                   t(
                     isLocalAlbumFavorite
-                      ? "classical.favorites.unfavorite"
-                      : "classical.favorites.favorite",
+                      ? 'classical.favorites.unfavorite'
+                      : 'classical.favorites.favorite',
                   )
-                }}
-              </SButton>
-              <SButton
-                v-if="albumMaterials.length > 0"
-                variant="secondary"
-                round
-                data-testid="collection-booklet-btn"
-                :title="t('classical.bookletsAndMaterials')"
-                :aria-label="t('classical.bookletsAndMaterials')"
-                @click="materialViewerOpen = true"
+                "
               >
-                <template #icon>
-                  <IconLucideBookOpen />
-                </template>
-                <span class="text-xs font-semibold tabular-nums">{{ materialBadgeCount }}</span>
-              </SButton>
+                <SButton
+                  :type="isLocalAlbumFavorite ? 'primary' : 'default'"
+                  variant="secondary"
+                  circle
+                  data-testid="collection-favorite-btn"
+                  :aria-label="
+                    t(
+                      isLocalAlbumFavorite
+                        ? 'classical.favorites.unfavorite'
+                        : 'classical.favorites.favorite',
+                    )
+                  "
+                  :loading="albumFavoriteBusy"
+                  @click="toggleLocalAlbumFavorite"
+                >
+                  <template #icon>
+                    <IconMaterialSymbolsFavoriteRounded v-if="isLocalAlbumFavorite" />
+                    <IconMaterialSymbolsFavoriteOutlineRounded v-else />
+                  </template>
+                </SButton>
+              </STooltip>
+              <STooltip
+                v-if="albumMaterials.length > 0"
+                :content="t('classical.bookletsAndMaterials')"
+              >
+                <SButton
+                  variant="secondary"
+                  round
+                  data-testid="collection-booklet-btn"
+                  :aria-label="t('classical.bookletsAndMaterials')"
+                  @click="materialViewerOpen = true"
+                >
+                  <template #icon>
+                    <IconLucideBookOpen />
+                  </template>
+                  <span class="text-xs font-semibold tabular-nums">{{ materialBadgeCount }}</span>
+                </SButton>
+              </STooltip>
               <SDropdownMenu
-                v-if="moreMenuItems.length > 0"
-                :items="moreMenuItems"
+                v-if="desktopMoreMenuItems.length > 0"
+                :items="desktopMoreMenuItems"
                 align="start"
                 @select="handleCollectionAction"
               >
                 <template #trigger>
-                  <SButton variant="secondary" circle data-testid="collection-more-trigger">
-                    <template #icon>
-                      <IconLucideEllipsis />
-                    </template>
-                  </SButton>
+                  <STooltip :content="t('common.more')">
+                    <SButton
+                      variant="secondary"
+                      circle
+                      data-testid="collection-more-trigger"
+                      :aria-label="t('common.more')"
+                    >
+                      <template #icon>
+                        <IconLucideEllipsis />
+                      </template>
+                    </SButton>
+                  </STooltip>
                 </template>
               </SDropdownMenu>
             </div>
@@ -1615,8 +1731,8 @@ onBeforeUnmount(() => {
                   <span class="text-xs font-semibold tabular-nums">{{ materialBadgeCount }}</span>
                 </SButton>
                 <SDropdownMenu
-                  v-if="moreMenuItems.length > 0"
-                  :items="moreMenuItems"
+                  v-if="mobileMoreMenuItems.length > 0"
+                  :items="mobileMoreMenuItems"
                   align="end"
                   @select="handleCollectionAction"
                 >

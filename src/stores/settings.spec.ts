@@ -135,6 +135,8 @@ describe("sidebar navigation migration", () => {
       showName: true,
       keys: ["/", "/platforms", "/albums/local"],
     });
+    expect(result[1].keys).not.toContain("/liked");
+    expect(result[1].keys).toContain("/favorites");
   });
 
   it("用户调整过在线平台位置后，迁移不再干预其顺序", () => {

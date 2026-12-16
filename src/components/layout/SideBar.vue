@@ -13,15 +13,12 @@ import { useProviderSessionsStore } from "@/stores/providerSessions";
 import { ALL_PLATFORMS } from "@shared/types/platform";
 import { useDownloadStore } from "@/stores/download";
 import { useStreamingStore } from "@/stores/streaming";
-import { useHeartMode } from "@/composables/useHeartMode";
 import { useSettingsDialog } from "@/settings/useSettingsDialog";
-import * as player from "@/core/player";
 import IconLucideListMusic from "~icons/lucide/list-music";
 import IconLucidePlus from "~icons/lucide/plus";
 import IconLucideChevronDown from "~icons/lucide/chevron-down";
 import IconLucideEyeOff from "~icons/lucide/eye-off";
 import IconLucideSettings2 from "~icons/lucide/settings-2";
-import IconSpHeartMode from "~icons/sp/heart-mode";
 import SButton from "@/components/ui/SButton.vue";
 import SPopselect from "@/components/ui/SPopselect.vue";
 
@@ -60,13 +57,7 @@ const hasAuthenticatedPlatform = computed(() =>
 );
 const downloadStore = useDownloadStore();
 const streamingStore = useStreamingStore();
-const { enterHeartMode } = useHeartMode();
 const settingsDialog = useSettingsDialog();
-
-const toggleHeartMode = useThrottleFn((): void => {
-  if (status.heartMode) player.exitHeartMode();
-  else void enterHeartMode();
-}, 800);
 
 const sourceOptions = computed<SSelectOption[]>(() => [
   { value: "local", label: t("collection.localPlaylist") },
@@ -170,20 +161,6 @@ const subscribedItems = computed<SMenuItem[]>(() => {
   );
 });
 
-const renderHeartModeTrailing = () =>
-  h(
-    SButton,
-    {
-      type: status.heartMode ? "primary" : "default",
-      variant: "tertiary",
-      size: 26,
-      iconSize: 16,
-      round: true,
-      onClick: toggleHeartMode,
-    },
-    { icon: () => h(IconSpHeartMode) },
-  );
-
 const renderDownloadTrailing = () =>
   h(
     "span",
@@ -210,7 +187,6 @@ const navItems = computed<SMenuItem[]>(() => {
       if (key === "/streaming" && !streamingStore.hasServer) continue;
       if (key === "/stats" && !appearance.showStatsInSidebar) continue;
       const item: SMenuItem = { key, label: t(entry.labelKey), icon: markRaw(entry.icon) };
-      if (key === "/liked") item.trailing = renderHeartModeTrailing;
       if (key === "/download" && downloadStore.activeCount > 0)
         item.trailing = renderDownloadTrailing;
       items.push(item);

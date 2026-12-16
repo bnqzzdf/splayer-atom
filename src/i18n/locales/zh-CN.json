@@ -604,6 +604,7 @@
     "empty": "这里还空空如也，去发现一些喜欢的内容吧",
     "notLogin": "登录后才能查看收藏的内容",
     "tabs": {
+      "songs": "单曲",
       "playlist": "歌单",
       "album": "专辑",
       "artist": "歌手"
@@ -2211,11 +2212,12 @@
       "subComposers": "作曲家",
       "subAlbums": "专辑",
       "subPerformers": "演绎者",
+      "subTracks": "曲目",
       "favorite": "收藏",
       "unfavorite": "取消收藏",
       "added": "已添加到本机收藏",
       "removed": "已从本机收藏移除",
-      "emptyLocal": "还没有本机收藏，可在作品、录音、作曲家、专辑或演绎者页面点击收藏"
+      "emptyLocal": "还没有本机收藏，可在作品、录音、专辑、作曲家、演绎者或曲目上点击红心收藏"
     },
     "playlist": {
       "addWorkToPlaylist": "作品加入歌单",

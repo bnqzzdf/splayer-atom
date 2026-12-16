@@ -212,6 +212,10 @@ const mountCollection = async () => {
           props: ["items"],
           template: `<div data-testid="dropdown-menu" :data-keys="(items || []).map(i => i.key).join(',')"><slot name="trigger" /></div>`,
         },
+        STooltip: {
+          props: ["content"],
+          template: `<span class="tooltip-stub" :data-tooltip="content"><slot /></span>`,
+        },
         SDialog: true,
         SDrawer: true,
         SFormItem: true,
@@ -224,6 +228,9 @@ const mountCollection = async () => {
         IconLucideListEnd: true,
         IconLucideDownload: true,
         IconLucideBookOpen: true,
+        IconLucideListChecks: true,
+        IconLucideFolderOpen: true,
+        IconCopy: true,
         IconLucideEllipsis: true,
         IconLucideSearch: true,
         IconLucideLayers: true,
@@ -279,7 +286,7 @@ describe("Collection desktop & mobile responsive header layout", () => {
     wrapper.unmount();
   });
 
-  it("moves secondary actions to overflow menu, uses compact booklet button, and places controls in headerActions on desktop", async () => {
+  it("keeps playAll as sole text pill, exposes non-write icon buttons with tooltips, and places controls in headerActions on desktop", async () => {
     mocks.isMobile = false;
     const wrapper = await mountCollection();
 
@@ -288,24 +295,67 @@ describe("Collection desktop & mobile responsive header layout", () => {
     expect(actionBar.classes()).toContain("sm:mt-4");
     expect(actionBar.classes()).not.toContain("sm:mt-auto");
     expect(actionBar.text()).toContain("播放全部");
-    expect(actionBar.text()).toContain("添加到队列");
-    expect(actionBar.text()).toContain("收藏");
+    expect(actionBar.text()).not.toContain("添加到队列");
+    expect(actionBar.text()).not.toContain("收藏");
     expect(actionBar.text()).not.toContain("册页 / 资料");
     expect(actionBar.text()).not.toContain("批量管理");
     expect(actionBar.text()).not.toContain("编辑古典元数据");
     expect(actionBar.text()).not.toContain("MusicBrainz 识别");
     expect(actionBar.text()).not.toContain("打开所在文件夹");
 
+    expect(actionBar.find('[data-testid="collection-queue-btn"]').attributes("aria-label")).toBe(
+      "添加到队列",
+    );
+    expect(actionBar.find('[data-testid="collection-favorite-btn"]').attributes("aria-label")).toBe(
+      "收藏",
+    );
+    expect(actionBar.find('[data-testid="collection-batch-btn"]').attributes("aria-label")).toBe(
+      "批量管理",
+    );
+    expect(actionBar.find('[data-testid="collection-folder-btn"]').attributes("aria-label")).toBe(
+      "打开所在文件夹",
+    );
+    expect(actionBar.find('[data-testid="collection-copy-title-btn"]').attributes("aria-label")).toBe(
+      "复制专辑名称",
+    );
+
+    const tooltipTexts = actionBar
+      .findAll(".tooltip-stub")
+      .map((node) => node.attributes("data-tooltip"));
+    expect(tooltipTexts).toEqual(
+      expect.arrayContaining([
+        "添加到队列",
+        "收藏",
+        "册页",
+        "批量管理",
+        "打开所在文件夹",
+        "复制专辑名称",
+        "更多",
+      ]),
+    );
+
     const bookletBtn = actionBar.find('[data-testid="collection-booklet-btn"]');
     expect(bookletBtn.exists()).toBe(true);
-    expect(bookletBtn.attributes("title")).toBe("册页");
+    expect(bookletBtn.attributes("aria-label")).toBe("册页");
     expect(bookletBtn.text().trim()).toBe("1");
 
+    const orderedTestIds = actionBar
+      .findAll("[data-testid]")
+      .map((node) => node.attributes("data-testid"));
+    expect(orderedTestIds.indexOf("collection-copy-title-btn")).toBeLessThan(
+      orderedTestIds.indexOf("collection-favorite-btn"),
+    );
+    expect(orderedTestIds.indexOf("collection-favorite-btn")).toBeLessThan(
+      orderedTestIds.indexOf("collection-booklet-btn"),
+    );
+
     const moreMenu = actionBar.find('[data-testid="dropdown-menu"]');
-    expect(moreMenu.attributes("data-keys")).toContain("batchManage");
-    expect(moreMenu.attributes("data-keys")).toContain("editClassicalMetadata");
-    expect(moreMenu.attributes("data-keys")).toContain("musicbrainzIdentify");
-    expect(moreMenu.attributes("data-keys")).toContain("openContainingFolder");
+    const desktopKeys = moreMenu.attributes("data-keys")?.split(",") ?? [];
+    expect(desktopKeys).toContain("editClassicalMetadata");
+    expect(desktopKeys).toContain("musicbrainzIdentify");
+    expect(desktopKeys).not.toContain("batchManage");
+    expect(desktopKeys).not.toContain("openContainingFolder");
+    expect(desktopKeys).not.toContain("copyTitle");
 
     const songList = wrapper.find('[data-testid="song-list-stub"]');
     expect(songList.attributes("data-scrollable-header")).toBe("false");

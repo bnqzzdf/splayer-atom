@@ -849,6 +849,7 @@ export const useLibraryStore = defineStore("library", () => {
     artistAvatars,
     likedOrderedIds,
     likedIdSet,
+    loadLikes,
     isLiked,
     toggleLike,
     favoriteKeys,

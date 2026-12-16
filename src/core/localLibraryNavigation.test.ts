@@ -19,12 +19,15 @@ const performerDetailSource = read("pages/PerformerDetail.vue");
 const workDetailSource = read("pages/WorkDetail.vue");
 const favoritesSource = read("pages/Favorites.vue");
 const collectionSource = read("pages/Collection.vue");
+const sideBarSource = read("components/layout/SideBar.vue");
 const controlEventClientSource = read("core/controlEventClient.ts");
 
-test("legacy /library, /songs, and /artists/local routes redirect cleanly to classical views", () => {
+test("legacy /library, /songs, /artists/local, and /liked routes redirect cleanly", () => {
   assert.match(routerSource, /path: "songs",\s*redirect: "\/albums\/local"/);
   assert.match(routerSource, /path: "library",\s*redirect: "\/albums\/local"/);
   assert.match(routerSource, /path: "artists\/local",\s*redirect: "\/performers"/);
+  assert.match(routerSource, /path: "liked",\s*redirect:\s*\{\s*path: "\/favorites"/);
+  assert.doesNotMatch(sideBarSource, /renderHeartModeTrailing|useHeartMode/);
 });
 
 test("LocalList is a pure album browsing page while local library maintenance lives in Settings", () => {

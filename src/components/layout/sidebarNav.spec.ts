@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { resolveSidebarActiveKey } from "./sidebarNav";
+import { resolveSidebarActiveKey, SIDEBAR_NAV_META } from "./sidebarNav";
 
 const MENU_KEYS = [
   "/",
   "/albums/local",
   "/folders",
   "/stats",
-  "/liked",
   "/favorites",
   "/history",
   "/composers",
@@ -43,5 +42,10 @@ describe("resolveSidebarActiveKey", () => {
     expect(resolveSidebarActiveKey("/library/audit", MENU_KEYS)).toBe("");
     expect(resolveSidebarActiveKey("/search", MENU_KEYS)).toBe("");
     expect(resolveSidebarActiveKey("/daily", MENU_KEYS)).toBe("");
+  });
+
+  it("unifies liked and favorites into the /favorites sidebar entry", () => {
+    expect(SIDEBAR_NAV_META["/liked"]).toBeUndefined();
+    expect(SIDEBAR_NAV_META["/favorites"]?.labelKey).toBe("nav.favorites");
   });
 });

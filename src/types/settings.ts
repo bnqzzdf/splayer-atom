@@ -85,7 +85,7 @@ export const DEFAULT_SIDEBAR_NAV_GROUPS: SidebarNavGroup[] = [
   {
     name: "",
     showName: false,
-    keys: ["/liked", "/favorites", "/cloud", "/download", "/streaming", "/history"],
+    keys: ["/favorites", "/cloud", "/download", "/streaming", "/history"],
   },
 ];
 

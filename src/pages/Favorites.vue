@@ -9,10 +9,12 @@ import type {
   WorkRecordingItem,
   WorkSummary,
 } from "@shared/types/library";
+import type { PlaybackContext, Track } from "@shared/types/player";
 import type { CoverItem } from "@/types/artist";
 import { createControlAction, type ControlAction } from "@/actions/model";
 import { useUserStore } from "@/stores/user";
 import { useLibraryStore } from "@/stores/library";
+import { useLibraryTracks } from "@/composables/useLibraryTracks";
 import { useFloatingPlayerBar } from "@/composables/useFloatingPlayerBar";
 import { toast } from "@/composables/useToast";
 import { navigateToAlbum } from "@/utils/navigate";
@@ -24,6 +26,7 @@ import {
   playlistToCoverItem,
 } from "@/utils/format/coverItem";
 import CoverList from "@/components/list/CoverList.vue";
+import SongList from "@/components/list/SongList.vue";
 import IconLucideListMusic from "~icons/lucide/list-music";
 import IconLucideDisc3 from "~icons/lucide/disc-3";
 import IconLucideUser from "~icons/lucide/user";
@@ -31,6 +34,10 @@ import IconLucideFeather from "~icons/lucide/feather";
 import IconLucideLayers from "~icons/lucide/layers";
 import IconLucidePlay from "~icons/lucide/play";
 import IconLucideUsers from "~icons/lucide/users";
+import IconLucideMusic from "~icons/lucide/music";
+import IconLucideListChecks from "~icons/lucide/list-checks";
+import IconLucideRefreshCw from "~icons/lucide/refresh-cw";
+import IconLucideSearch from "~icons/lucide/search";
 import IconMaterialSymbolsFavorite from "~icons/material-symbols/favorite-rounded";
 import IconMaterialSymbolsFavoriteOutline from "~icons/material-symbols/favorite-outline-rounded";
 
@@ -42,22 +49,25 @@ const libraryStore = useLibraryStore();
 const { isFloatingBar } = useFloatingPlayerBar();
 
 type FavScope = "local" | "online";
-type LocalSubTab = "works" | "recordings" | "composers" | "albums" | "performers";
-type FavTab = "playlist" | "album" | "artist";
+type LocalSubTab = "works" | "recordings" | "albums" | "composers" | "performers" | "tracks";
+type FavTab = "songs" | "playlist" | "album" | "artist";
 
 const LOCAL_SUB_TABS: readonly LocalSubTab[] = [
   "works",
   "recordings",
-  "composers",
   "albums",
+  "composers",
   "performers",
+  "tracks",
 ];
-const TAB_KEYS: readonly FavTab[] = ["playlist", "album", "artist"];
+const TAB_KEYS: readonly FavTab[] = ["songs", "album", "artist", "playlist"];
 
-const activeScope = computed<FavScope>(() => (route.query.scope === "online" ? "online" : "local"));
+const activeScope = computed<FavScope>(() =>
+  user.isLoggedIn && route.query.scope === "online" ? "online" : "local",
+);
 
 const onScopeSwitch = (key: string): void => {
-  const nextScope: FavScope = key === "online" ? "online" : "local";
+  const nextScope: FavScope = key === "online" && user.isLoggedIn ? "online" : "local";
   router.replace({ query: { ...route.query, scope: nextScope } });
 };
 
@@ -66,67 +76,105 @@ const scopeTabs = computed(() => [
   { key: "online" satisfies FavScope, label: t("classical.favorites.tabOnline") },
 ]);
 
+const localLoading = ref(false);
+const playingWorkId = ref<string | null>(null);
+const localSnapshot = computed(() => libraryStore.favoritesSnapshot);
+const trackSearchQuery = ref("");
+const localSongListRef = shallowRef<InstanceType<typeof SongList> | null>(null);
+const onlineSongListRef = shallowRef<InstanceType<typeof SongList> | null>(null);
+
+const localSubCount = (key: LocalSubTab): number => {
+  const s = localSnapshot.value;
+  switch (key) {
+    case "works":
+      return s?.works.length ?? 0;
+    case "recordings":
+      return s?.recordings.length ?? 0;
+    case "composers":
+      return s?.composers.length ?? 0;
+    case "albums":
+      return s?.albums.length ?? 0;
+    case "performers":
+      return s?.performers.length ?? 0;
+    case "tracks":
+      return libraryStore.likedOrderedIds.length;
+  }
+};
+
 const localSubTab = computed<LocalSubTab>(() => {
   const sub = route.query.sub;
-  return typeof sub === "string" && (LOCAL_SUB_TABS as readonly string[]).includes(sub)
-    ? (sub as LocalSubTab)
-    : "works";
+  if (typeof sub === "string" && (LOCAL_SUB_TABS as readonly string[]).includes(sub)) {
+    return sub as LocalSubTab;
+  }
+  return LOCAL_SUB_TABS.find((key) => localSubCount(key) > 0) ?? "works";
 });
 
 const onLocalSubTabSwitch = (key: string): void => {
   router.replace({ query: { ...route.query, scope: "local", sub: key } });
 };
 
-const localLoading = ref(false);
-const playingWorkId = ref<string | null>(null);
-const localSnapshot = computed(() => libraryStore.favoritesSnapshot);
-
 const refreshLocalFavorites = async (force = false): Promise<void> => {
   localLoading.value = true;
   try {
-    await libraryStore.loadFavorites(force);
+    await Promise.all([libraryStore.loadFavorites(force), libraryStore.loadLikes()]);
   } finally {
     localLoading.value = false;
   }
 };
 
-const localSubTabs = computed(() => {
-  const s = localSnapshot.value;
-  return [
-    {
-      key: "works" satisfies LocalSubTab,
-      label: `${t("classical.favorites.subWorks")} (${s?.works.length ?? 0})`,
-    },
-    {
-      key: "recordings" satisfies LocalSubTab,
-      label: `${t("classical.favorites.subRecordings")} (${s?.recordings.length ?? 0})`,
-    },
-    {
-      key: "composers" satisfies LocalSubTab,
-      label: `${t("classical.favorites.subComposers")} (${s?.composers.length ?? 0})`,
-    },
-    {
-      key: "albums" satisfies LocalSubTab,
-      label: `${t("classical.favorites.subAlbums")} (${s?.albums.length ?? 0})`,
-    },
-    {
-      key: "performers" satisfies LocalSubTab,
-      label: `${t("classical.favorites.subPerformers")} (${s?.performers.length ?? 0})`,
-    },
-  ];
+const localSubTabs = computed(() => [
+  {
+    key: "works" satisfies LocalSubTab,
+    label: `${t("classical.favorites.subWorks")} (${localSubCount("works")})`,
+  },
+  {
+    key: "recordings" satisfies LocalSubTab,
+    label: `${t("classical.favorites.subRecordings")} (${localSubCount("recordings")})`,
+  },
+  {
+    key: "albums" satisfies LocalSubTab,
+    label: `${t("classical.favorites.subAlbums")} (${localSubCount("albums")})`,
+  },
+  {
+    key: "composers" satisfies LocalSubTab,
+    label: `${t("classical.favorites.subComposers")} (${localSubCount("composers")})`,
+  },
+  {
+    key: "performers" satisfies LocalSubTab,
+    label: `${t("classical.favorites.subPerformers")} (${localSubCount("performers")})`,
+  },
+  {
+    key: "tracks" satisfies LocalSubTab,
+    label: `${t("classical.favorites.subTracks")} (${localSubCount("tracks")})`,
+  },
+]);
+
+const localTotalCount = computed(() =>
+  LOCAL_SUB_TABS.reduce((sum, key) => sum + localSubCount(key), 0),
+);
+
+useLibraryTracks(() => activeScope.value === "local" && localSubTab.value === "tracks");
+
+const localLikedTracks = computed<Track[]>(() => {
+  const byId = new Map<string, Track>(libraryStore.tracks.map((track) => [track.id, track]));
+  const list: Track[] = [];
+  for (const id of libraryStore.likedOrderedIds) {
+    const track = byId.get(id);
+    if (track) list.push(track);
+  }
+  return list;
 });
 
-const localTotalCount = computed(() => {
-  const s = localSnapshot.value;
-  if (!s) return 0;
-  return (
-    s.works.length +
-    s.recordings.length +
-    s.composers.length +
-    s.albums.length +
-    s.performers.length
-  );
-});
+const localTracksPlaybackContext = computed<PlaybackContext>(() => ({
+  originId: "liked",
+  originType: "page",
+  originName: t("favorites.title"),
+}));
+
+const handlePlayLocalTracks = (): void => {
+  if (localLikedTracks.value.length === 0) return;
+  player.playFrom(localLikedTracks.value, 0, localTracksPlaybackContext.value);
+};
 
 const removeLocalFavorite = async (
   entityType: LibraryFavoriteEntityType,
@@ -223,7 +271,7 @@ const activeTab = computed<FavTab>(() => {
   const tab = route.query.tab;
   return typeof tab === "string" && (TAB_KEYS as readonly string[]).includes(tab)
     ? (tab as FavTab)
-    : "playlist";
+    : "songs";
 });
 
 const onTabSwitch = (key: string): void => {
@@ -231,10 +279,35 @@ const onTabSwitch = (key: string): void => {
 };
 
 const tabs = computed(() => [
-  { key: "playlist" satisfies FavTab, label: t("favorites.tabs.playlist") },
+  { key: "songs" satisfies FavTab, label: t("favorites.tabs.songs") },
   { key: "album" satisfies FavTab, label: t("favorites.tabs.album") },
   { key: "artist" satisfies FavTab, label: t("favorites.tabs.artist") },
+  { key: "playlist" satisfies FavTab, label: t("favorites.tabs.playlist") },
 ]);
+
+watch(
+  () => [activeScope.value, activeTab.value, user.isLoggedIn, user.likedPlaylistId] as const,
+  ([scope, nextTab, loggedIn, plId]) => {
+    if (scope !== "online" || nextTab !== "songs" || !loggedIn || !plId) return;
+    user.ensureLikedPlaylist();
+  },
+  { immediate: true },
+);
+
+const onlineSongsPlaybackContext = computed<PlaybackContext | undefined>(() => {
+  if (!user.likedPlaylistId) return undefined;
+  return {
+    provider: "netease",
+    originId: user.likedPlaylistId,
+    originType: "playlist",
+    originName: t("favorites.title"),
+  };
+});
+
+const handlePlayOnlineSongs = (): void => {
+  if (user.likedPlaylistTracks.length === 0) return;
+  player.playFrom(user.likedPlaylistTracks, 0, onlineSongsPlaybackContext.value);
+};
 
 const playlistItems = computed<CoverItem[]>(() =>
   user.subscribedPlaylists.map((pl) => ({
@@ -255,6 +328,11 @@ const currentItems = computed<CoverItem[]>(() => {
 
 const countMeta = computed(() => {
   switch (activeTab.value) {
+    case "songs":
+      return {
+        icon: IconLucideMusic,
+        text: t("common.totalSongs", { count: user.likedPlaylistTracks.length }),
+      };
     case "album":
       return {
         icon: IconLucideDisc3,
@@ -294,6 +372,7 @@ const favoriteActions = (_item: CoverItem): ControlAction[] => [
 const handleFavoriteAction = async (actionId: string, item: CoverItem): Promise<void> => {
   if (actionId !== "unsubscribe") return;
   const type = activeTab.value;
+  if (type === "songs") return;
   try {
     if (type === "playlist") await user.togglePlaylistSubscribe(item.id, false);
     else if (type === "album") await user.toggleAlbumSubscribe(item.id, false);
@@ -323,7 +402,7 @@ const handleFavoriteAction = async (actionId: string, item: CoverItem): Promise<
             </span>
           </Transition>
         </div>
-        <div class="w-48 shrink-0">
+        <div v-if="user.isLoggedIn" data-testid="favorites-scope-toggle" class="w-48 shrink-0">
           <STabs
             :model-value="activeScope"
             :tabs="scopeTabs"
@@ -345,7 +424,7 @@ const handleFavoriteAction = async (actionId: string, item: CoverItem): Promise<
 
     <template v-if="activeScope === 'local'">
       <div
-        v-if="localLoading && !localSnapshot"
+        v-if="localLoading && !localSnapshot && libraryStore.likedOrderedIds.length === 0"
         class="flex flex-1 items-center justify-center gap-2 text-sm text-on-surface-variant/55"
       >
         <SLoading class="size-5" />
@@ -359,6 +438,70 @@ const handleFavoriteAction = async (actionId: string, item: CoverItem): Promise<
         <div class="text-center text-on-surface-variant/55">
           <IconMaterialSymbolsFavoriteOutline class="mx-auto mb-3 size-12 opacity-30" />
           <div class="text-sm">{{ t("classical.favorites.emptyLocal") }}</div>
+        </div>
+      </div>
+
+      <div v-else-if="localSubTab === 'tracks'" class="flex flex-1 min-h-0 flex-col">
+        <div class="shrink-0 flex flex-wrap items-center justify-between gap-2 px-5 pt-1 pb-2">
+          <div class="flex items-center gap-2">
+            <SButton
+              type="primary"
+              variant="secondary"
+              round
+              :disabled="localLikedTracks.length === 0"
+              @click="handlePlayLocalTracks"
+            >
+              <template #icon><IconLucidePlay /></template>
+              {{ t("common.playAll") }}
+            </SButton>
+            <STooltip :content="t('songList.batch.manage')">
+              <SButton
+                variant="secondary"
+                circle
+                :aria-label="t('songList.batch.manage')"
+                :disabled="localLikedTracks.length === 0"
+                @click="localSongListRef?.enterBatch()"
+              >
+                <template #icon><IconLucideListChecks /></template>
+              </SButton>
+            </STooltip>
+          </div>
+          <SInput
+            v-model="trackSearchQuery"
+            :placeholder="t('common.search')"
+            clearable
+            round
+            size="small"
+            class="w-full sm:w-48"
+            data-search-input
+          >
+            <template #prefix>
+              <IconLucideSearch class="size-3.5 text-on-surface-variant/45 shrink-0" />
+            </template>
+          </SInput>
+        </div>
+
+        <div v-if="localLikedTracks.length > 0" class="flex-1 min-h-0">
+          <SongList
+            ref="localSongListRef"
+            :items="localLikedTracks"
+            :search-query="trackSearchQuery"
+            :show-size="false"
+            source="local"
+            enable-sort
+            sort-scope="liked"
+            :playback-context="localTracksPlaybackContext"
+          />
+        </div>
+        <div
+          v-else-if="libraryStore.likedOrderedIds.length > 0 && libraryStore.tracksLoadState === 'loading'"
+          class="flex flex-1 items-center justify-center gap-2 text-sm text-on-surface-variant/55"
+        >
+          <SLoading class="size-5" />
+          {{ t("common.loading") }}
+        </div>
+        <div v-else class="flex flex-1 items-center justify-center text-sm text-on-surface-variant/50">
+          {{ t("favorites.empty") }}
         </div>
       </div>
 
@@ -642,7 +785,85 @@ const handleFavoriteAction = async (actionId: string, item: CoverItem): Promise<
       </div>
 
       <Transition v-else name="fade" mode="out-in" :duration="150">
-        <div v-if="currentItems.length > 0" :key="activeTab" class="flex-1 min-h-0">
+        <div v-if="activeTab === 'songs'" key="songs" class="flex-1 min-h-0 flex flex-col">
+          <div class="shrink-0 flex flex-wrap items-center justify-between gap-2 px-5 pt-1 pb-2">
+            <div class="flex items-center gap-2">
+              <SButton
+                type="primary"
+                variant="secondary"
+                round
+                :disabled="user.likedPlaylistTracks.length === 0"
+                @click="handlePlayOnlineSongs"
+              >
+                <template #icon><IconLucidePlay /></template>
+                {{ t("common.playAll") }}
+              </SButton>
+              <STooltip :content="t('common.refreshCache')">
+                <SButton
+                  variant="secondary"
+                  circle
+                  :aria-label="t('common.refreshCache')"
+                  @click="user.ensureLikedPlaylist(true)"
+                >
+                  <template #icon><IconLucideRefreshCw /></template>
+                </SButton>
+              </STooltip>
+              <STooltip :content="t('songList.batch.manage')">
+                <SButton
+                  variant="secondary"
+                  circle
+                  :aria-label="t('songList.batch.manage')"
+                  :disabled="user.likedPlaylistTracks.length === 0"
+                  @click="onlineSongListRef?.enterBatch()"
+                >
+                  <template #icon><IconLucideListChecks /></template>
+                </SButton>
+              </STooltip>
+            </div>
+            <SInput
+              v-model="trackSearchQuery"
+              :placeholder="t('common.search')"
+              clearable
+              round
+              size="small"
+              class="w-full sm:w-48"
+              data-search-input
+            >
+              <template #prefix>
+                <IconLucideSearch class="size-3.5 text-on-surface-variant/45 shrink-0" />
+              </template>
+            </SInput>
+          </div>
+          <div v-if="user.likedPlaylistTracks.length > 0" class="flex-1 min-h-0">
+            <SongList
+              ref="onlineSongListRef"
+              :items="user.likedPlaylistTracks"
+              :search-query="trackSearchQuery"
+              source="netease"
+              :collection-id="user.likedPlaylistId ?? undefined"
+              :playback-context="onlineSongsPlaybackContext"
+              collection-type="playlist"
+              enable-sort
+              sort-scope="liked"
+            />
+          </div>
+          <div
+            v-else-if="user.likedPlaylistLoading"
+            class="flex-1 flex items-center justify-center"
+          >
+            <div class="text-center text-on-surface-variant/60">
+              <SLoading class="text-4xl text-primary/70 mb-4 mx-auto block" />
+              <div class="text-sm">{{ t("common.loading") }}</div>
+            </div>
+          </div>
+          <div v-else class="flex-1 flex items-center justify-center">
+            <div class="text-center text-on-surface-variant/50">
+              <IconMaterialSymbolsFavoriteOutline class="size-12 mx-auto mb-3 opacity-30" />
+              <div class="text-sm">{{ t("liked.empty.online") }}</div>
+            </div>
+          </div>
+        </div>
+        <div v-else-if="currentItems.length > 0" :key="activeTab" class="flex-1 min-h-0">
           <CoverList
             :items="currentItems"
             :type="activeTab === 'artist' ? 'artist' : 'default'"

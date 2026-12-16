@@ -604,6 +604,7 @@
     "empty": "Nothing here yet — go explore and save something you like",
     "notLogin": "Sign in to see your favorites",
     "tabs": {
+      "songs": "Songs",
       "playlist": "Playlists",
       "album": "Albums",
       "artist": "Artists"
@@ -2211,11 +2212,12 @@
       "subComposers": "Composers",
       "subAlbums": "Albums",
       "subPerformers": "Performers",
+      "subTracks": "Tracks",
       "favorite": "Favorite",
       "unfavorite": "Unfavorite",
       "added": "Added to local favorites",
       "removed": "Removed from local favorites",
-      "emptyLocal": "No local favorites yet — star works, recordings, composers, albums, or performers to save them here"
+      "emptyLocal": "No local favorites yet — heart works, recordings, albums, composers, performers, or tracks to save them here"
     },
     "playlist": {
       "addWorkToPlaylist": "Add work to playlist",

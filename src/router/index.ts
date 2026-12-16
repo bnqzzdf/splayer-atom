@@ -42,8 +42,7 @@ const router = createRouter({
         },
         {
           path: "liked",
-          name: "liked",
-          component: () => import("@/pages/Liked.vue"),
+          redirect: { path: "/favorites", query: { scope: "local", sub: "tracks" } },
         },
         {
           path: "history",

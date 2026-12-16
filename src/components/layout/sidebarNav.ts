@@ -9,7 +9,6 @@ import IconLucideFolder from "~icons/lucide/folder";
 import IconLucideChartPie from "~icons/lucide/chart-pie";
 import IconLucideLibrary from "~icons/lucide/library";
 import IconMaterialSymbolsFavoriteOutline from "~icons/material-symbols/favorite-outline-rounded";
-import IconLucideStar from "~icons/lucide/star";
 import IconLucideHistory from "~icons/lucide/history";
 import IconLucideDownload from "~icons/lucide/download";
 import IconLucideCloud from "~icons/lucide/cloud";
@@ -33,12 +32,11 @@ const SIDEBAR_NAV_ENTRIES: SidebarNavEntry[] = [
   { key: "/folders", labelKey: "folder.label", icon: IconLucideFolder, hideable: true },
   { key: "/stats", labelKey: "stats.label", icon: IconLucideChartPie, hideable: true },
   {
-    key: "/liked",
-    labelKey: "nav.liked",
+    key: "/favorites",
+    labelKey: "nav.favorites",
     icon: IconMaterialSymbolsFavoriteOutline,
     hideable: true,
   },
-  { key: "/favorites", labelKey: "nav.favorites", icon: IconLucideStar, hideable: true },
   { key: "/cloud", labelKey: "nav.cloud", icon: IconLucideCloud, hideable: true },
   { key: "/download", labelKey: "nav.download", icon: IconLucideDownload, hideable: true },
   { key: "/streaming", labelKey: "nav.streaming", icon: IconLucideLibrary, hideable: true },
