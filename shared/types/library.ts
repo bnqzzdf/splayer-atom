@@ -268,6 +268,8 @@ export interface BoxSetDiscItem {
   discOrder: number;
   discLabel?: string;
   dirName?: string;
+  sectionTitle?: string;
+  sectionOrder?: number;
   cover?: string;
   year?: number;
   trackCount: number;
@@ -287,6 +289,7 @@ export interface BoxSetWorkEntry {
   albumTitle: string;
   discOrder: number;
   discLabel?: string;
+  sectionTitle?: string;
   trackCount: number;
   durationMs: number;
   trackIds: string[];

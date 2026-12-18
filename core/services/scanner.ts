@@ -37,7 +37,6 @@ import { parseArtists, parseAlbum } from "@main/utils/metadata";
 import {
   createLocalAlbumId,
   inferDiscNumberFromPath,
-  isDiscDirectoryName,
   localAlbumRoot,
 } from "@main/utils/localAlbum";
 import { computeWorkId, extractCatalogToken } from "@main/utils/classicalGrouping";
@@ -76,16 +75,23 @@ type ScannedTrackWithClassical = JsScannedTrack & {
 };
 
 const MATERIAL_SUBDIRS = new Set([
+  "art",
   "scans",
+  "scan",
   "artwork",
   "booklet",
   "booklets",
+  "cover",
   "covers",
+  "images",
   "pictures",
+  "docs",
+  "pdf",
   "liner notes",
   "封面",
   "画册",
   "说明书",
+  "册页",
 ]);
 
 const SCAN_IMAGE_EXTS = new Set(["jpg", "jpeg", "png", "webp", "gif", "bmp"]);
@@ -623,57 +629,68 @@ const collectMaterialsInDir = async (
   }
 };
 
-const discoverMaterialsForAlbumRoot = async (
-  albumId: string,
-  albumRoot: string,
-  scanDirs: string[],
-  realRoots: string[],
-): Promise<AlbumMaterialItem[]> => {
-  const found = new Map<string, AlbumMaterialItem>();
-  const dirsToScan = new Set<string>([albumRoot]);
-
+const collectMaterialSubdirs = async (
+  baseDir: string,
+  maxNestedDepth = 1,
+): Promise<string[]> => {
+  const dirs: string[] = [];
+  let topEntries;
   try {
-    const entries = await fs.readdir(albumRoot, { withFileTypes: true });
-    for (const entry of entries) {
-      if (!entry.isDirectory()) continue;
-      const child = path.resolve(albumRoot, entry.name);
-      const lower = entry.name.trim().toLowerCase();
-      if (MATERIAL_SUBDIRS.has(lower)) {
-        dirsToScan.add(child);
-      } else if (isDiscDirectoryName(entry.name)) {
-        dirsToScan.add(child);
-        try {
-          const discEntries = await fs.readdir(child, { withFileTypes: true });
-          for (const sub of discEntries) {
-            if (sub.isDirectory() && MATERIAL_SUBDIRS.has(sub.name.trim().toLowerCase())) {
-              dirsToScan.add(path.resolve(child, sub.name));
-            }
-          }
-        } catch {
-          // 忽略不可读子目录
-        }
+    topEntries = await fs.readdir(baseDir, { withFileTypes: true });
+  } catch (error) {
+    recordScanIoError(baseDir, error);
+    return dirs;
+  }
+  for (const entry of topEntries) {
+    if (!entry.isDirectory()) continue;
+    if (!MATERIAL_SUBDIRS.has(entry.name.trim().toLowerCase())) continue;
+    const matDir = path.resolve(baseDir, entry.name);
+    dirs.push(matDir);
+    if (maxNestedDepth <= 0) continue;
+    try {
+      const subEntries = await fs.readdir(matDir, { withFileTypes: true });
+      for (const sub of subEntries) {
+        if (!sub.isDirectory() || sub.name.startsWith(".")) continue;
+        dirs.push(path.resolve(matDir, sub.name));
       }
+    } catch {
+      // 忽略不可读子目录
     }
-  } catch {
-    return [];
   }
+  return dirs;
+};
 
-  const parentDir = path.dirname(albumRoot);
-  const parentIsScanRoot = scanDirs.some((dir) => pathKey(dir) === pathKey(parentDir));
-  if (
-    parentDir !== albumRoot &&
-    !parentIsScanRoot &&
-    pathInScanDirs(parentDir, scanDirs) &&
-    isDiscDirectoryName(path.basename(albumRoot))
-  ) {
-    dirsToScan.add(parentDir);
+const scanDirMaterialsCached = async (
+  dir: string,
+  realRoots: string[],
+  dirCache: Map<string, AlbumMaterialItem[]>,
+): Promise<AlbumMaterialItem[]> => {
+  const key = pathKey(dir);
+  const cached = dirCache.get(key);
+  if (cached) return cached;
+  const out = new Map<string, AlbumMaterialItem>();
+  await collectMaterialsInDir(dir, "__template__", realRoots, out);
+  const list = [...out.values()];
+  dirCache.set(key, list);
+  return list;
+};
+
+const appendRebasedMaterials = (
+  albumId: string,
+  items: AlbumMaterialItem[],
+  out: Map<string, AlbumMaterialItem>,
+  filter?: (item: AlbumMaterialItem) => boolean,
+): void => {
+  for (const item of items) {
+    if (filter && !filter(item)) continue;
+    const key = pathKey(item.path);
+    if (out.has(key)) continue;
+    out.set(key, {
+      ...item,
+      id: createHash("sha256").update(`${albumId}\0${item.path}`).digest("hex").slice(0, 16),
+      albumId,
+    });
   }
-
-  for (const dir of dirsToScan) {
-    await collectMaterialsInDir(dir, albumId, realRoots, found);
-  }
-
-  return [...found.values()];
 };
 
 const materialsEqual = (a: AlbumMaterialItem[], b: AlbumMaterialItem[]): boolean => {
@@ -685,10 +702,11 @@ const materialsEqual = (a: AlbumMaterialItem[], b: AlbumMaterialItem[]): boolean
   return left.every((value, idx) => value === right[idx]);
 };
 
-const syncAlbumMaterials = async (
+// 严格按专辑自身音轨物理目录收集资料，杜绝跨兄弟 CD 目录互相污染
+export const syncAlbumMaterials = async (
   dirs: string[],
-  unavailableDirs: string[],
-  generation: number,
+  unavailableDirs: string[] = [],
+  generation = scanGeneration,
 ): Promise<boolean> => {
   const realRoots: string[] = [];
   for (const dir of dirs) {
@@ -700,34 +718,68 @@ const syncAlbumMaterials = async (
   }
   if (realRoots.length === 0) return false;
 
-  const albumRoots = new Map<string, string>();
+  const albumTrackDirs = new Map<string, Map<string, string>>();
+  const albumPrimaryRoot = new Map<string, string>();
+  const rootOwnerAlbums = new Map<string, Set<string>>();
+
   for (const track of getAllTracks()) {
     const source = track.cuePath ?? track.cueAudioPath ?? track.path;
     if (!source || !track.album?.id) continue;
     const physical = sacdIsoPathFromVirtual(source) ?? source;
     if (!pathInScanDirs(physical, dirs)) continue;
     if (unavailableDirs.some((dir) => pathInScanDirs(physical, [dir]))) continue;
-    if (!albumRoots.has(track.album.id)) {
-      albumRoots.set(track.album.id, localAlbumRoot(physical));
-    }
+
+    const albumId = track.album.id;
+    const ownDir = path.resolve(path.dirname(physical));
+    const dirMap = albumTrackDirs.get(albumId) ?? new Map<string, string>();
+    dirMap.set(pathKey(ownDir), ownDir);
+    albumTrackDirs.set(albumId, dirMap);
+
+    const albumRoot = localAlbumRoot(physical);
+    if (!albumPrimaryRoot.has(albumId)) albumPrimaryRoot.set(albumId, albumRoot);
+    const rootKey = pathKey(albumRoot);
+    const owners = rootOwnerAlbums.get(rootKey) ?? new Set<string>();
+    owners.add(albumId);
+    rootOwnerAlbums.set(rootKey, owners);
   }
 
   const updates = new Map<string, AlbumMaterialItem[]>();
-  const rootCache = new Map<string, AlbumMaterialItem[]>();
-  for (const [albumId, albumRoot] of albumRoots) {
+  const dirCache = new Map<string, AlbumMaterialItem[]>();
+
+  for (const [albumId, ownDirMap] of albumTrackDirs) {
     if (generation !== scanGeneration) return false;
-    const rootKey = pathKey(albumRoot);
-    let discovered = rootCache.get(rootKey);
-    if (!discovered) {
-      discovered = await discoverMaterialsForAlbumRoot(albumId, albumRoot, dirs, realRoots);
-      rootCache.set(rootKey, discovered);
-    } else {
-      discovered = discovered.map((item) => ({
-        ...item,
-        id: createHash("sha256").update(`${albumId}\0${item.path}`).digest("hex").slice(0, 16),
-        albumId,
-      }));
+    const found = new Map<string, AlbumMaterialItem>();
+    const dirsToScan = new Map<string, string>();
+
+    for (const [dirKey, ownDir] of ownDirMap) {
+      dirsToScan.set(dirKey, ownDir);
+      for (const subDir of await collectMaterialSubdirs(ownDir, 1)) {
+        dirsToScan.set(pathKey(subDir), subDir);
+      }
     }
+
+    const albumRoot = albumPrimaryRoot.get(albumId);
+    const rootKey = albumRoot ? pathKey(albumRoot) : "";
+    const ownersCount = rootKey ? (rootOwnerAlbums.get(rootKey)?.size ?? 0) : 0;
+
+    if (albumRoot && !ownDirMap.has(rootKey)) {
+      if (ownersCount === 1) {
+        dirsToScan.set(rootKey, albumRoot);
+        for (const subDir of await collectMaterialSubdirs(albumRoot, 1)) {
+          dirsToScan.set(pathKey(subDir), subDir);
+        }
+      } else if (ownersCount > 1) {
+        const sharedRootItems = await scanDirMaterialsCached(albumRoot, realRoots, dirCache);
+        appendRebasedMaterials(albumId, sharedRootItems, found, (item) => item.kind === "booklet_pdf");
+      }
+    }
+
+    for (const dir of dirsToScan.values()) {
+      const items = await scanDirMaterialsCached(dir, realRoots, dirCache);
+      appendRebasedMaterials(albumId, items, found);
+    }
+
+    const discovered = [...found.values()];
     const existing = getAlbumMaterials(albumId);
     if (!materialsEqual(existing, discovered)) {
       updates.set(albumId, discovered);
@@ -852,10 +904,10 @@ export const syncSidecarMetadataForDirs = async (
   );
 };
 
-const syncBoxSetRootMaterials = async (
+export const syncBoxSetRootMaterials = async (
   dirs: string[],
-  unavailableDirs: string[],
-  generation: number,
+  unavailableDirs: string[] = [],
+  generation = scanGeneration,
 ): Promise<boolean> => {
   const realRoots: string[] = [];
   for (const dir of dirs) {
@@ -880,16 +932,8 @@ const syncBoxSetRootMaterials = async (
 
     const found = new Map<string, AlbumMaterialItem>();
     const dirsToScan = new Set<string>([box.rootDir]);
-    try {
-      const entries = await fs.readdir(box.rootDir, { withFileTypes: true });
-      for (const entry of entries) {
-        if (entry.isDirectory() && MATERIAL_SUBDIRS.has(entry.name.trim().toLowerCase())) {
-          dirsToScan.add(path.resolve(box.rootDir, entry.name));
-        }
-      }
-    } catch (error) {
-      recordScanIoError(box.rootDir, error);
-      continue;
+    for (const subDir of await collectMaterialSubdirs(box.rootDir, 1)) {
+      dirsToScan.add(subDir);
     }
     for (const dir of dirsToScan) {
       await collectMaterialsInDir(dir, box.id, realRoots, found);

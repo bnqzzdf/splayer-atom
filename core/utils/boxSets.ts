@@ -11,6 +11,8 @@ export interface BoxSetCandidateAlbum {
   albumId: string;
   title: string;
   albumDir: string;
+  discDir?: string;
+  discNumber?: number;
   cover?: string;
   label?: string;
   catalogNumber?: string;
@@ -82,6 +84,36 @@ const SERIES_PREFIX_CUE_PATTERN =
 const SERIES_SUFFIX_CUE_PATTERN =
   /(?:\bComplete\s+(?:Recordings|Collection|Works|Edition|RCA|Decca|DG|EMI|Philips)\b|\bCollector'?s?\s+Edition\b|\bAnniversary\s+Edition\b|\bBox\s*Set\b|录音全集|全集|套装)/i;
 
+const STRIPPABLE_CONTAINER_DIR_NAMES = new Set([
+  "flac",
+  "dsd",
+  "sacd",
+  "alac",
+  "wav",
+  "aiff",
+  "ape",
+  "wv",
+  "mp3",
+  "aac",
+  "audio",
+  "music",
+  "discs",
+  "cds",
+  "rips",
+  "lossless",
+  "hi-res",
+  "hires",
+]);
+
+const SECTION_RANGE_PREFIX =
+  /^\s*[\[(]\s*0*\d{1,3}\s*[-–—~]\s*0*\d{1,3}\s*[\])]\s*[-–—:.]?\s*/;
+
+const cleanSectionTitle = (rawName: string): string => {
+  const trimmed = rawName.trim();
+  const cleaned = trimmed.replace(SECTION_RANGE_PREFIX, "").trim();
+  return cleaned.length >= 2 ? cleaned : trimmed;
+};
+
 const normalizeDirPath = (dir: string): string => {
   const trimmed = dir.trim();
   if (!trimmed) return "";
@@ -105,6 +137,21 @@ export const extractLeadingDiscOrder = (
   const prefixMatch = /^(?:CD|Disc|Disk|Vol\.?|Volume|SACD|DVD|Part|Book)\s*0*\d{1,3}/i.exec(trimmed);
   const label = prefixMatch ? prefixMatch[0].replace(/\s+/g, " ").trim() : `CD ${order}`;
   return { order, label };
+};
+
+// Deliberately excludes No. and Pt. so symphony/movement numbers never pose as box volumes.
+const INLINE_VOLUME_PATTERN =
+  /(?:^|[\s,:(（\-–—])((?:Vol\.?|Volume|CD|Disc|Disk|SACD|Book)\s*0*(\d{1,3}))(?=$|[\s,:;.)）\-–—])/i;
+
+const extractInlineVolumeOrder = (
+  text: string | undefined,
+): { order: number; label: string } | null => {
+  if (!text) return null;
+  const match = INLINE_VOLUME_PATTERN.exec(text.trim());
+  if (!match) return null;
+  const order = Number(match[2]);
+  if (!Number.isInteger(order) || order <= 0 || order > 999) return null;
+  return { order, label: match[1]!.replace(/\s+/g, " ").trim() };
 };
 
 const extractSeriesCandidate = (
@@ -200,38 +247,118 @@ const buildDetectedBoxSet = (
 ): DetectedBoxSet => {
   const finalTitle = renameTitle?.trim() || title.trim();
   const id = makeBoxSetId(targetKey);
+  const normalizedRootDir = rootDir ? normalizeDirPath(rootDir) : "";
+  const isDirAnchored =
+    targetKey.startsWith("dir:") &&
+    Boolean(normalizedRootDir) &&
+    !GENERIC_PARENT_DIR_NAMES.has(path.basename(normalizedRootDir).toLowerCase());
 
-  const annotated = members.map((album) => {
-    const dirName = album.albumDir ? path.basename(album.albumDir) : undefined;
-    const fromDir = extractLeadingDiscOrder(dirName);
-    const fromTitle = fromDir ? null : extractLeadingDiscOrder(album.title);
-    const parsed = fromDir ?? fromTitle;
-    return { album, dirName, parsed };
+  const withDiscNums = members.filter(
+    (m) => typeof m.discNumber === "number" && Number.isInteger(m.discNumber) && m.discNumber > 0,
+  );
+  const distinctDiscNums = new Set(withDiscNums.map((m) => m.discNumber!));
+  const hasDistinctDiscNumbers =
+    withDiscNums.length >= Math.ceil(members.length * 0.5) &&
+    distinctDiscNums.size >= 2 &&
+    distinctDiscNums.size >= Math.ceil(withDiscNums.length * 0.75);
+
+  const inlineOrders = members.map((m) => extractInlineVolumeOrder(m.title));
+  const validInline = inlineOrders.filter((p): p is { order: number; label: string } => p !== null);
+  const distinctInlineOrders = new Set(validInline.map((p) => p.order));
+  const hasDistinctInlineVolumes =
+    validInline.length >= Math.ceil(members.length * 0.5) &&
+    distinctInlineOrders.size >= 2 &&
+    distinctInlineOrders.size >= Math.ceil(validInline.length * 0.75);
+
+  const annotated = members.map((album, index) => {
+    const physicalDir = normalizeDirPath(album.discDir || album.albumDir);
+    const relPath =
+      normalizedRootDir && physicalDir && isUnderRoot(physicalDir, normalizedRootDir)
+        ? path.relative(normalizedRootDir, physicalDir).replace(/\\/g, "/")
+        : physicalDir;
+    const physicalDirBase = physicalDir ? path.basename(physicalDir) : undefined;
+    const albumDirBase = album.albumDir ? path.basename(album.albumDir) : undefined;
+    const parsed =
+      extractLeadingDiscOrder(physicalDirBase) ??
+      (hasDistinctDiscNumbers && album.discNumber && album.discNumber > 0
+        ? { order: album.discNumber, label: `CD ${album.discNumber}` }
+        : null) ??
+      extractLeadingDiscOrder(albumDirBase) ??
+      extractLeadingDiscOrder(album.title) ??
+      (hasDistinctInlineVolumes ? inlineOrders[index]! : null);
+    return {
+      album,
+      relPath,
+      dirName: physicalDirBase ?? albumDirBase,
+      parsed,
+    };
   });
 
   annotated.sort((a, b) => {
     const orderA = a.parsed?.order ?? Number.MAX_SAFE_INTEGER;
     const orderB = b.parsed?.order ?? Number.MAX_SAFE_INTEGER;
     if (orderA !== orderB) return orderA - orderB;
-    const dirCmp = (a.dirName ?? "").localeCompare(b.dirName ?? "", undefined, { numeric: true });
-    if (dirCmp !== 0) return dirCmp;
-    return a.album.title.localeCompare(b.album.title, undefined, { numeric: true });
+    if (isDirAnchored) {
+      const relCmp = a.relPath.localeCompare(b.relPath, undefined, { numeric: true });
+      if (relCmp !== 0) return relCmp;
+      const dirCmp = (a.dirName ?? "").localeCompare(b.dirName ?? "", undefined, { numeric: true });
+      if (dirCmp !== 0) return dirCmp;
+      return a.album.title.localeCompare(b.album.title, undefined, { numeric: true });
+    }
+    const titleCmp = a.album.title.localeCompare(b.album.title, undefined, { numeric: true });
+    if (titleCmp !== 0) return titleCmp;
+    return (a.dirName ?? "").localeCompare(b.dirName ?? "", undefined, { numeric: true });
   });
 
-  const discs: BoxSetDiscItem[] = annotated.map(({ album, dirName, parsed }, idx) => ({
-    albumId: album.albumId,
-    title: album.title,
-    discOrder: parsed?.order ?? idx + 1,
-    discLabel: parsed?.label ?? `CD ${idx + 1}`,
-    dirName,
-    cover: album.cover,
-    year: album.year,
-    trackCount: album.trackCount,
-    durationMs: album.durationMs,
-    composerSummary: album.composerSummary,
-    workCount: album.workCount,
-    formats: album.formats,
-  }));
+  const segmentLists = annotated.map((item) =>
+    normalizedRootDir && item.relPath ? item.relPath.split("/").filter(Boolean) : [],
+  );
+  const nonEmptyLists = segmentLists.filter((segs) => segs.length > 0);
+  if (
+    nonEmptyLists.length > 0 &&
+    nonEmptyLists.every((segs) => segs.length >= 2) &&
+    new Set(nonEmptyLists.map((segs) => segs[0]!.toLowerCase())).size === 1 &&
+    STRIPPABLE_CONTAINER_DIR_NAMES.has(nonEmptyLists[0]![0]!.toLowerCase())
+  ) {
+    for (const segs of segmentLists) segs.shift();
+  }
+
+  const rawSections = segmentLists.map((segs) => (segs.length >= 2 ? segs[0]!.trim() : ""));
+  const distinctSections = new Set(rawSections.filter(Boolean));
+  const coveredCount = rawSections.filter(Boolean).length;
+  const useSections =
+    isDirAnchored &&
+    distinctSections.size >= 2 &&
+    coveredCount >= Math.ceil(annotated.length * 0.5);
+
+  const sectionOrderMap = new Map<string, number>();
+  if (useSections) {
+    for (const raw of rawSections) {
+      if (raw && !sectionOrderMap.has(raw)) {
+        sectionOrderMap.set(raw, sectionOrderMap.size + 1);
+      }
+    }
+  }
+
+  const discs: BoxSetDiscItem[] = annotated.map(({ album, dirName, parsed }, idx) => {
+    const rawSection = useSections ? rawSections[idx] : "";
+    return {
+      albumId: album.albumId,
+      title: album.title,
+      discOrder: parsed?.order ?? idx + 1,
+      discLabel: parsed?.label ?? `CD ${idx + 1}`,
+      dirName,
+      sectionTitle: rawSection ? cleanSectionTitle(rawSection) : undefined,
+      sectionOrder: rawSection ? sectionOrderMap.get(rawSection) : undefined,
+      cover: album.cover,
+      year: album.year,
+      trackCount: album.trackCount,
+      durationMs: album.durationMs,
+      composerSummary: album.composerSummary,
+      workCount: album.workCount,
+      formats: album.formats,
+    };
+  });
 
   const years = members.map((m) => m.year).filter((y): y is number => y != null && y > 0);
   const formatSet = new Set<string>();
@@ -312,13 +439,15 @@ export const detectBoxSets = (
     if (inc.targetKey.startsWith("dir:")) {
       rootDir = normalizeDirPath(inc.targetKey.slice(4));
       members = albums.filter(
-        (album) => !claimedAlbumIds.has(album.albumId) && isUnderRoot(normalizeDirPath(album.albumDir), rootDir),
+        (album) =>
+          !claimedAlbumIds.has(album.albumId) &&
+          isUnderRoot(normalizeDirPath(album.discDir || album.albumDir), rootDir),
       );
       if (!defaultTitle) defaultTitle = path.basename(rootDir) || "Box Set";
     } else if (inc.albumIds && inc.albumIds.length > 0) {
       const idSet = new Set(inc.albumIds);
       members = albums.filter((album) => !claimedAlbumIds.has(album.albumId) && idSet.has(album.albumId));
-      rootDir = commonParentDir(members.map((m) => m.albumDir));
+      rootDir = commonParentDir(members.map((m) => m.discDir || m.albumDir));
       if (!defaultTitle) defaultTitle = members[0]?.title || "Box Set";
     }
 

@@ -1908,6 +1908,7 @@
       "title": "Booklet & Materials",
       "primarySection": "PDF Booklets & Scans",
       "secondarySection": "Additional Text & Logs",
+      "rootGroup": "Root",
       "booklet": "PDF Booklet",
       "scan": "Scan",
       "linerText": "Liner Notes",
@@ -2277,7 +2278,10 @@
       "alreadyInBoxSet": "In a box set",
       "createSubmit": "Create Box Set",
       "createSuccess": "Created box set \"{title}\"",
-      "noMatchingAlbums": "No scanned albums found in the selected folder"
+      "noMatchingAlbums": "No scanned albums found in the selected folder",
+      "allSections": "All",
+      "otherSection": "Other",
+      "discRange": "CD {min}–{max}"
     },
     "sidecar": {
       "exportAction": "Export Sidecar JSON",

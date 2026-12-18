@@ -235,3 +235,190 @@ test("manual box_set_overrides support include, rename, and exclude", () => {
   assert.equal(detected[0]!.summary.title, "My Custom 2-CD Set");
   assert.equal(detected[0]!.summary.discCount, 2);
 });
+
+test("multi-layer box set preserves discDir order, extracts official sections, and falls back to DISCNUMBER", () => {
+  const root = "/music/Beethoven - BTHVN 2020 - The New Complete Edition (118 CD) (FLAC_split)";
+  const orchestralParent = `${root}/FLAC/(001-023) Orchestral Music`;
+  const stageParent = `${root}/FLAC/(024-031) Music for the Stage`;
+
+  // Deliberately pass out-of-order members whose albumDir was stripped by localAlbumRoot()
+  const albums: BoxSetCandidateAlbum[] = [
+    makeAlbum({
+      albumId: "cd-25",
+      title: "Dances & Marches WoO 7, 8",
+      albumDir: stageParent,
+      discDir: `${stageParent}/CD 025`,
+      discNumber: 25,
+    }),
+    makeAlbum({
+      albumId: "cd-24",
+      title: "Ritterballett / The Creatures of Prometheus",
+      albumDir: stageParent,
+      discDir: `${stageParent}/CD 024`,
+      discNumber: 24,
+    }),
+    makeAlbum({
+      albumId: "cd-3",
+      title: "Coriolan / Symphony No. 5",
+      albumDir: orchestralParent,
+      discDir: `${orchestralParent}/CD 003`,
+      discNumber: 3,
+    }),
+    makeAlbum({
+      albumId: "cd-1",
+      title: "Symphonies nos. 1 & 2",
+      albumDir: orchestralParent,
+      discDir: `${orchestralParent}/CD 001`,
+      discNumber: 1,
+    }),
+    makeAlbum({
+      albumId: "cd-2",
+      title: "Symphonies nos. 3 & 4",
+      albumDir: orchestralParent,
+      discDir: `${orchestralParent}/CD 002`,
+      discNumber: 2,
+    }),
+  ];
+
+  const overrides: BoxSetOverrideRecord[] = [
+    {
+      targetKey: makeBoxSetDirKey(root),
+      action: "include",
+      title: "BTHVN 2020",
+      updatedAt: 100,
+    },
+  ];
+
+  const detected = detectBoxSets(albums, ["/music"], overrides);
+  assert.equal(detected.length, 1);
+  const discs = detected[0]!.discs;
+  assert.deepEqual(
+    discs.map((d) => [d.albumId, d.discOrder, d.dirName, d.sectionTitle, d.sectionOrder]),
+    [
+      ["cd-1", 1, "CD 001", "Orchestral Music", 1],
+      ["cd-2", 2, "CD 002", "Orchestral Music", 1],
+      ["cd-3", 3, "CD 003", "Orchestral Music", 1],
+      ["cd-24", 24, "CD 024", "Music for the Stage", 2],
+      ["cd-25", 25, "CD 025", "Music for the Stage", 2],
+    ],
+  );
+
+  // When folders have no leading CD number, distinct DISCNUMBER values still sort discs accurately
+  const unnumberedAlbums: BoxSetCandidateAlbum[] = [
+    makeAlbum({
+      albumId: "u-3",
+      title: "Zeta Quartet",
+      albumDir: "/music/UnnumberedBox/Zeta",
+      discDir: "/music/UnnumberedBox/Zeta",
+      discNumber: 3,
+    }),
+    makeAlbum({
+      albumId: "u-1",
+      title: "Alpha Overture",
+      albumDir: "/music/UnnumberedBox/Omega",
+      discDir: "/music/UnnumberedBox/Omega",
+      discNumber: 1,
+    }),
+    makeAlbum({
+      albumId: "u-2",
+      title: "Beta Concerto",
+      albumDir: "/music/UnnumberedBox/Beta",
+      discDir: "/music/UnnumberedBox/Beta",
+      discNumber: 2,
+    }),
+  ];
+  const unnumbered = detectBoxSets(unnumberedAlbums, ["/music"], [
+    { targetKey: makeBoxSetDirKey("/music/UnnumberedBox"), action: "include", updatedAt: 100 },
+  ]);
+  assert.deepEqual(
+    unnumbered[0]!.discs.map((d) => d.albumId),
+    ["u-1", "u-2", "u-3"],
+  );
+});
+
+test("scattered auto-series and album-selection manual box sets omit artist folder sections and sort by Vol/title", () => {
+  const bachAlbums: BoxSetCandidateAlbum[] = [
+    makeAlbum({
+      albumId: "bach-1",
+      title: "Bach 333: 4-Part Chorales (Vol. 1)",
+      albumDir: "/music/Tidal/albums/Augsburger Domsingknaben/2018 - Chorales Vol 1",
+    }),
+    makeAlbum({
+      albumId: "bach-2",
+      title: "Bach 333: Organ Works",
+      albumDir: "/music/Tidal/albums/Christian Schmitt/2018 - Organ Works",
+    }),
+    makeAlbum({
+      albumId: "bach-3",
+      title: "Bach 333: Harpsichord Works",
+      albumDir: "/music/Tidal/albums/Justin Taylor/2018 - Harpsichord Works",
+    }),
+    makeAlbum({
+      albumId: "bach-4",
+      title: "Bach 333: Bach à la Jazz",
+      albumDir: "/music/Tidal/albums/Various Artists/2018 - Bach a la Jazz",
+    }),
+  ];
+
+  const ansermetAlbums: BoxSetCandidateAlbum[] = [
+    makeAlbum({
+      albumId: "ans-7",
+      title: "Ernest Ansermet Collection, Vol. 7 : Hommage à l'Espagne",
+      albumDir: "/music/Tidal/albums/Arthur Rubinstein, Ernest Ansermet/2017 - Vol 7",
+    }),
+    makeAlbum({
+      albumId: "ans-3",
+      title: "Ernest Ansermet Collection, Vol. 3 : Piano Concerto No. 5 and Symphony No. 5",
+      albumDir: "/music/Tidal/albums/Ernest Ansermet, Rudolf Serkin/2016 - Vol 3",
+    }),
+    makeAlbum({
+      albumId: "ans-1",
+      title: "Ernest Ansermet Collection, Vol. 1: Les illuminations et War Requiem, Pt. 1",
+      albumDir: "/music/Tidal/albums/Ernest Ansermet/2016 - Vol 1",
+    }),
+    makeAlbum({
+      albumId: "ans-2",
+      title: "Ernest Ansermet Collection, Vol. 2: War Requiem, Pt. 2",
+      albumDir: "/music/Tidal/albums/Ernest Ansermet/2016 - Vol 2",
+    }),
+  ];
+
+  const overrides: BoxSetOverrideRecord[] = [
+    {
+      targetKey: "manual:ansermet",
+      action: "include",
+      title: "Ernest Ansermet Collection",
+      albumIds: ["ans-7", "ans-3", "ans-1", "ans-2"],
+      updatedAt: 100,
+    },
+  ];
+
+  const detected = detectBoxSets([...bachAlbums, ...ansermetAlbums], ["/music"], overrides);
+  const bach = detected.find((b) => b.summary.title === "Bach 333");
+  const ansermet = detected.find((b) => b.summary.title === "Ernest Ansermet Collection");
+  assert.ok(bach);
+  assert.ok(ansermet);
+
+  assert.equal(
+    bach.discs.every((d) => d.sectionTitle === undefined && d.sectionOrder === undefined),
+    true,
+  );
+  assert.deepEqual(
+    bach.discs.map((d) => d.albumId),
+    ["bach-1", "bach-4", "bach-3", "bach-2"],
+  );
+
+  assert.equal(
+    ansermet.discs.every((d) => d.sectionTitle === undefined && d.sectionOrder === undefined),
+    true,
+  );
+  assert.deepEqual(
+    ansermet.discs.map((d) => [d.albumId, d.discOrder, d.discLabel]),
+    [
+      ["ans-1", 1, "Vol. 1"],
+      ["ans-2", 2, "Vol. 2"],
+      ["ans-3", 3, "Vol. 3"],
+      ["ans-7", 7, "Vol. 7"],
+    ],
+  );
+});

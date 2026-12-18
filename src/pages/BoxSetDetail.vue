@@ -5,6 +5,7 @@ import type {
   BoxSetSource,
   BoxSetWorkEntry,
 } from "@shared/types/library";
+import { createReusableTemplate } from "@vueuse/core";
 import { libraryClient } from "@/core/libraryClient";
 import { useLibraryStore } from "@/stores/library";
 import { useFloatingPlayerBar } from "@/composables/useFloatingPlayerBar";
@@ -14,6 +15,7 @@ import { formatTime } from "@/utils/time";
 import * as player from "@/core/player";
 import MaterialViewerDialog from "@/components/library/MaterialViewerDialog.vue";
 import IconBookOpen from "~icons/lucide/book-open";
+import IconChevronDown from "~icons/lucide/chevron-down";
 import IconDisc3 from "~icons/lucide/disc-3";
 import IconLayers from "~icons/lucide/layers";
 import IconListEnd from "~icons/lucide/list-end";
@@ -35,10 +37,15 @@ const libraryStore = useLibraryStore();
 const { isFloatingBar } = useFloatingPlayerBar();
 
 const boxSetId = computed(() => decodeURIComponent(String(route.params.id ?? "")));
+const [DefineDiscCard, DiscCard] = createReusableTemplate<{ disc: BoxSetDiscItem }>({
+  inheritAttrs: false,
+});
 const detail = shallowRef<BoxSetDetail | null>(null);
 const loading = ref(false);
 const error = ref("");
 const activeTab = ref<ViewTab>("jackets");
+const selectedSection = ref<string>("all");
+const collapsedSections = ref<Set<string>>(new Set());
 const searchQuery = ref("");
 const materialViewerOpen = ref(false);
 const renameOpen = ref(false);
@@ -80,6 +87,8 @@ watch(
   boxSetId,
   () => {
     activeTab.value = "jackets";
+    selectedSection.value = "all";
+    collapsedSections.value = new Set();
     searchQuery.value = "";
     void loadDetail();
   },
@@ -107,11 +116,95 @@ const discWorksIndex = computed(() => {
   return map;
 });
 
+interface BoxSetSectionGroup {
+  key: string;
+  title: string;
+  discs: BoxSetDiscItem[];
+  minDisc: number;
+  maxDisc: number;
+  totalDurationMs: number;
+}
+
+const buildSectionGroups = (discs: BoxSetDiscItem[]): BoxSetSectionGroup[] => {
+  const map = new Map<
+    string,
+    {
+      title: string;
+      order: number;
+      discs: BoxSetDiscItem[];
+      minDisc: number;
+      maxDisc: number;
+      totalDurationMs: number;
+    }
+  >();
+  for (const disc of discs) {
+    const raw = disc.sectionTitle?.trim() || "";
+    const key = raw || "__other__";
+    const title = raw || t("classical.boxSets.otherSection");
+    const order = disc.sectionOrder ?? (raw ? Number.MAX_SAFE_INTEGER - 1 : Number.MAX_SAFE_INTEGER);
+    const existing = map.get(key);
+    if (existing) {
+      existing.discs.push(disc);
+      existing.minDisc = Math.min(existing.minDisc, disc.discOrder);
+      existing.maxDisc = Math.max(existing.maxDisc, disc.discOrder);
+      existing.totalDurationMs += disc.durationMs;
+      existing.order = Math.min(existing.order, order);
+    } else {
+      map.set(key, {
+        title,
+        order,
+        discs: [disc],
+        minDisc: disc.discOrder,
+        maxDisc: disc.discOrder,
+        totalDurationMs: disc.durationMs,
+      });
+    }
+  }
+  return [...map.entries()]
+    .sort((a, b) => a[1].order - b[1].order || a[1].minDisc - b[1].minDisc)
+    .map(([key, item]) => ({
+      key,
+      title: item.title,
+      discs: item.discs,
+      minDisc: item.minDisc,
+      maxDisc: item.maxDisc,
+      totalDurationMs: item.totalDurationMs,
+    }));
+};
+
+const namedSectionCount = computed(
+  () =>
+    new Set(
+      (detail.value?.discs ?? [])
+        .map((d) => d.sectionTitle?.trim())
+        .filter((v): v is string => Boolean(v)),
+    ).size,
+);
+
+const hasSections = computed(() => namedSectionCount.value >= 2);
+
+const allSections = computed<BoxSetSectionGroup[]>(() =>
+  hasSections.value ? buildSectionGroups(detail.value?.discs ?? []) : [],
+);
+
+const discSectionKey = (disc: BoxSetDiscItem): string => disc.sectionTitle?.trim() || "__other__";
+
+const toggleSectionCollapse = (key: string): void => {
+  const next = new Set(collapsedSections.value);
+  if (next.has(key)) next.delete(key);
+  else next.add(key);
+  collapsedSections.value = next;
+};
+
 const filteredDiscs = computed<BoxSetDiscItem[]>(() => {
   const discs = detail.value?.discs ?? [];
+  const sectionScoped =
+    hasSections.value && selectedSection.value !== "all"
+      ? discs.filter((disc) => discSectionKey(disc) === selectedSection.value)
+      : discs;
   const q = searchQuery.value.trim().toLowerCase();
-  if (!q) return discs;
-  return discs.filter((disc) => {
+  if (!q) return sectionScoped;
+  return sectionScoped.filter((disc) => {
     const workText = (discWorksIndex.value.get(disc.albumId) ?? []).join(" ");
     const haystack = [
       String(disc.discOrder),
@@ -119,6 +212,7 @@ const filteredDiscs = computed<BoxSetDiscItem[]>(() => {
       `disc ${disc.discOrder}`,
       `第${disc.discOrder}碟`,
       disc.discLabel,
+      disc.sectionTitle,
       disc.title,
       disc.dirName,
       disc.composerSummary,
@@ -132,16 +226,27 @@ const filteredDiscs = computed<BoxSetDiscItem[]>(() => {
   });
 });
 
+const visibleSectionGroups = computed<BoxSetSectionGroup[]>(() =>
+  hasSections.value && selectedSection.value === "all"
+    ? buildSectionGroups(filteredDiscs.value)
+    : [],
+);
+
 const filteredWorks = computed<BoxSetWorkEntry[]>(() => {
   const works = detail.value?.works ?? [];
+  const sectionScoped =
+    hasSections.value && selectedSection.value !== "all"
+      ? works.filter((work) => (work.sectionTitle?.trim() || "__other__") === selectedSection.value)
+      : works;
   const q = searchQuery.value.trim().toLowerCase();
-  if (!q) return works;
-  return works.filter((work) => {
+  if (!q) return sectionScoped;
+  return sectionScoped.filter((work) => {
     const haystack = [
       String(work.discOrder),
       `cd ${work.discOrder}`,
       `disc ${work.discOrder}`,
       work.discLabel,
+      work.sectionTitle,
       work.title,
       work.composerName,
       work.catalogNumber,
@@ -291,6 +396,73 @@ const submitDissolve = async (): Promise<void> => {
 
 <template>
   <div class="flex h-full flex-col">
+    <DefineDiscCard v-slot="{ disc }">
+      <article
+        :key="disc.albumId"
+        role="button"
+        tabindex="0"
+        data-testid="boxset-disc-card"
+        class="group flex cursor-pointer flex-col overflow-hidden rounded-2xl border border-solid border-primary/12 bg-surface-panel transition-all hover:border-primary/35 hover:bg-primary/5"
+        @click="openDiscAlbum(disc)"
+        @keydown.enter="openDiscAlbum(disc)"
+      >
+        <div class="relative aspect-square w-full overflow-hidden bg-on-surface/6">
+          <SImg
+            v-if="disc.cover"
+            :src="disc.cover"
+            :alt="disc.title"
+            class="size-full transition-transform duration-300 group-hover:scale-103"
+          />
+          <div
+            v-else
+            class="flex size-full items-center justify-center text-on-surface-variant/30"
+          >
+            <IconDisc3 class="size-12" />
+          </div>
+          <span
+            class="absolute top-2 left-2 rounded-full bg-black/72 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-white backdrop-blur-md"
+          >
+            {{ disc.discLabel || `CD ${disc.discOrder}` }}
+          </span>
+        </div>
+        <div class="flex flex-1 flex-col gap-1 p-3">
+          <h2
+            class="line-clamp-2 break-words text-sm font-semibold leading-snug text-on-surface group-hover:text-primary"
+            :title="disc.title"
+          >
+            {{ disc.title }}
+          </h2>
+          <div
+            v-if="disc.composerSummary"
+            class="truncate text-xs text-on-surface-variant/75"
+          >
+            {{ disc.composerSummary }}
+          </div>
+          <div class="mt-auto flex flex-wrap items-center gap-x-1.5 gap-y-0.5 pt-1 text-[11px] text-on-surface-variant/60 tabular-nums">
+            <span v-if="disc.workCount > 0">
+              {{ t("classical.composers.worksCount", { count: disc.workCount }) }}
+            </span>
+            <span v-if="disc.workCount > 0">·</span>
+            <span>{{ t("common.totalSongs", { count: disc.trackCount }) }}</span>
+            <template v-if="disc.durationMs > 0">
+              <span>·</span>
+              <span>{{ formatTime(disc.durationMs) }}</span>
+            </template>
+          </div>
+          <div v-if="disc.formats.length" class="flex flex-wrap gap-1 pt-1">
+            <STag
+              v-for="fmt in disc.formats.slice(0, 2)"
+              :key="fmt"
+              type="default"
+              size="small"
+              round
+            >
+              {{ fmt }}
+            </STag>
+          </div>
+        </div>
+      </article>
+    </DefineDiscCard>
     <template v-if="detail">
       <div
         class="h-full overflow-y-auto px-5 pt-3"
@@ -423,76 +595,90 @@ const submitDissolve = async (): Promise<void> => {
             </SInput>
           </div>
 
+          <div
+            v-if="hasSections"
+            data-testid="boxset-section-pills"
+            class="flex flex-wrap items-center gap-1.5"
+          >
+            <button
+              type="button"
+              data-testid="boxset-section-pill-all"
+              class="inline-flex items-center gap-1.5 rounded-full border border-solid px-3 py-1 text-xs font-medium transition-colors cursor-pointer"
+              :class="
+                selectedSection === 'all'
+                  ? 'border-primary/40 bg-primary/14 text-primary'
+                  : 'border-on-surface/12 bg-on-surface/4 text-on-surface-variant hover:border-on-surface/25 hover:text-on-surface'
+              "
+              @click="selectedSection = 'all'"
+            >
+              <span>{{ t("classical.boxSets.allSections") }}</span>
+              <span class="tabular-nums opacity-70">{{ detail.discs.length }}</span>
+            </button>
+            <button
+              v-for="sec in allSections"
+              :key="sec.key"
+              type="button"
+              :data-testid="`boxset-section-pill-${sec.key}`"
+              class="inline-flex items-center gap-1.5 rounded-full border border-solid px-3 py-1 text-xs font-medium transition-colors cursor-pointer"
+              :class="
+                selectedSection === sec.key
+                  ? 'border-primary/40 bg-primary/14 text-primary'
+                  : 'border-on-surface/12 bg-on-surface/4 text-on-surface-variant hover:border-on-surface/25 hover:text-on-surface'
+              "
+              @click="selectedSection = sec.key"
+            >
+              <span class="max-w-52 truncate">{{ sec.title }}</span>
+              <span class="tabular-nums opacity-70">{{ sec.discs.length }}</span>
+            </button>
+          </div>
+
           <template v-if="activeTab === 'jackets'">
             <div
-              v-if="filteredDiscs.length > 0"
+              v-if="hasSections && selectedSection === 'all' && visibleSectionGroups.length > 0"
+              class="flex flex-col gap-6"
+            >
+              <section
+                v-for="sec in visibleSectionGroups"
+                :key="sec.key"
+                :data-testid="`boxset-section-group-${sec.key}`"
+                class="flex flex-col gap-3"
+              >
+                <button
+                  type="button"
+                  :data-testid="`boxset-section-toggle-${sec.key}`"
+                  class="flex items-center justify-between gap-3 rounded-xl border border-solid border-on-surface/10 bg-on-surface/3 px-4 py-2.5 text-left transition-colors hover:border-primary/25 hover:bg-primary/6 cursor-pointer"
+                  @click="toggleSectionCollapse(sec.key)"
+                >
+                  <div class="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+                    <span class="text-sm sm:text-base font-bold text-on-surface">
+                      {{ sec.title }}
+                    </span>
+                    <span class="text-xs tabular-nums text-on-surface-variant/70">
+                      {{ t("classical.boxSets.discRange", { min: sec.minDisc, max: sec.maxDisc }) }}
+                      · {{ t("classical.boxSets.discsBadge", { count: sec.discs.length }) }}
+                      <template v-if="sec.totalDurationMs > 0">
+                        · {{ formatTime(sec.totalDurationMs) }}
+                      </template>
+                    </span>
+                  </div>
+                  <IconChevronDown
+                    class="size-4 shrink-0 text-on-surface-variant/65 transition-transform duration-200"
+                    :class="collapsedSections.has(sec.key) ? '-rotate-90' : ''"
+                  />
+                </button>
+                <div
+                  v-if="!collapsedSections.has(sec.key)"
+                  class="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5"
+                >
+                  <DiscCard v-for="disc in sec.discs" :key="disc.albumId" :disc="disc" />
+                </div>
+              </section>
+            </div>
+            <div
+              v-else-if="filteredDiscs.length > 0"
               class="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5"
             >
-              <article
-                v-for="disc in filteredDiscs"
-                :key="disc.albumId"
-                role="button"
-                tabindex="0"
-                class="group flex cursor-pointer flex-col overflow-hidden rounded-2xl border border-solid border-primary/12 bg-surface-panel transition-all hover:border-primary/35 hover:bg-primary/5"
-                @click="openDiscAlbum(disc)"
-                @keydown.enter="openDiscAlbum(disc)"
-              >
-                <div class="relative aspect-square w-full overflow-hidden bg-on-surface/6">
-                  <SImg
-                    v-if="disc.cover"
-                    :src="disc.cover"
-                    :alt="disc.title"
-                    class="size-full transition-transform duration-300 group-hover:scale-103"
-                  />
-                  <div
-                    v-else
-                    class="flex size-full items-center justify-center text-on-surface-variant/30"
-                  >
-                    <IconDisc3 class="size-12" />
-                  </div>
-                  <span
-                    class="absolute top-2 left-2 rounded-full bg-black/72 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-white backdrop-blur-md"
-                  >
-                    {{ disc.discLabel || `CD ${disc.discOrder}` }}
-                  </span>
-                </div>
-                <div class="flex flex-1 flex-col gap-1 p-3">
-                  <h2
-                    class="line-clamp-2 break-words text-sm font-semibold leading-snug text-on-surface group-hover:text-primary"
-                    :title="disc.title"
-                  >
-                    {{ disc.title }}
-                  </h2>
-                  <div
-                    v-if="disc.composerSummary"
-                    class="truncate text-xs text-on-surface-variant/75"
-                  >
-                    {{ disc.composerSummary }}
-                  </div>
-                  <div class="mt-auto flex flex-wrap items-center gap-x-1.5 gap-y-0.5 pt-1 text-[11px] text-on-surface-variant/60 tabular-nums">
-                    <span v-if="disc.workCount > 0">
-                      {{ t("classical.composers.worksCount", { count: disc.workCount }) }}
-                    </span>
-                    <span v-if="disc.workCount > 0">·</span>
-                    <span>{{ t("common.totalSongs", { count: disc.trackCount }) }}</span>
-                    <template v-if="disc.durationMs > 0">
-                      <span>·</span>
-                      <span>{{ formatTime(disc.durationMs) }}</span>
-                    </template>
-                  </div>
-                  <div v-if="disc.formats.length" class="flex flex-wrap gap-1 pt-1">
-                    <STag
-                      v-for="fmt in disc.formats.slice(0, 2)"
-                      :key="fmt"
-                      type="default"
-                      size="small"
-                      round
-                    >
-                      {{ fmt }}
-                    </STag>
-                  </div>
-                </div>
-              </article>
+              <DiscCard v-for="disc in filteredDiscs" :key="disc.albumId" :disc="disc" />
             </div>
             <div
               v-else
@@ -513,6 +699,14 @@ const submitDissolve = async (): Promise<void> => {
                   <div class="flex flex-wrap items-center gap-1.5">
                     <STag type="primary" size="small" round>
                       {{ entry.discLabel || `CD ${entry.discOrder}` }}
+                    </STag>
+                    <STag
+                      v-if="hasSections && selectedSection === 'all' && entry.sectionTitle"
+                      type="default"
+                      size="small"
+                      round
+                    >
+                      {{ entry.sectionTitle }}
                     </STag>
                     <button
                       v-if="entry.composerName"
@@ -597,6 +791,7 @@ const submitDissolve = async (): Promise<void> => {
         v-model:open="materialViewerOpen"
         :materials="detail.materials"
         :title="detail.boxSet.title"
+        :root-dir="detail.boxSet.rootDir"
       />
 
       <SDialog

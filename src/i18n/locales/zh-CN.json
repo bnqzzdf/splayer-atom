@@ -1908,6 +1908,7 @@
       "title": "册页与资料",
       "primarySection": "PDF 册页与扫描图",
       "secondarySection": "附加文本 / 日志",
+      "rootGroup": "根目录",
       "booklet": "PDF 册页",
       "scan": "扫描图",
       "linerText": "文字说明",
@@ -2277,7 +2278,10 @@
       "alreadyInBoxSet": "已在套装中",
       "createSubmit": "创建套装",
       "createSuccess": "已创建套装「{title}」",
-      "noMatchingAlbums": "所选文件夹下未找到已扫描的专辑，请先扫描或选择包含专辑的目录"
+      "noMatchingAlbums": "所选文件夹下未找到已扫描的专辑，请先扫描或选择包含专辑的目录",
+      "allSections": "全部",
+      "otherSection": "其他",
+      "discRange": "CD {min}–{max}"
     },
     "sidecar": {
       "exportAction": "导出侧车 JSON",

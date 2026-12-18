@@ -214,6 +214,8 @@ export const initDatabase = (): void => {
       disc_order INTEGER NOT NULL,
       disc_label TEXT,
       dir_name TEXT,
+      section_title TEXT,
+      section_order INTEGER NOT NULL DEFAULT 0,
       cover TEXT,
       year INTEGER,
       track_count INTEGER NOT NULL DEFAULT 0,
@@ -443,8 +445,8 @@ export const initDatabase = (): void => {
     CREATE INDEX IF NOT EXISTS idx_box_set_discs_album ON box_set_discs(album_id);
     CREATE INDEX IF NOT EXISTS idx_box_set_discs_order ON box_set_discs(box_set_id, disc_order);
   `);
-  // 从 v15 及以前升级到 v16 时重建古典索引，生效乐章正序重排与独奏家补充归集
-  if (migration.previousVersion > 0 && migration.previousVersion < 16) {
+  // 从 v16 及以前升级到 v17 时重建古典索引，修复多层大套装 CD 顺序与官方分辑归集
+  if (migration.previousVersion > 0 && migration.previousVersion < 17) {
     rebuildClassicalIndexes();
   } else {
     ensureClassicalIndexes();

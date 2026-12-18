@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import path from "node:path";
 import type { Album, Artist, Track } from "@shared/types/player";
 import type {
   AlbumMaterialItem,
@@ -896,8 +897,10 @@ export const rebuildClassicalIndexes = (): void => {
     const rawSource = first.row.cue_path ?? first.row.cue_audio_path ?? first.row.path;
     const physicalSource = sacdIsoPathFromVirtual(rawSource) ?? rawSource;
     const albumDir = physicalSource ? localAlbumRoot(physicalSource) : "";
+    const physicalDirs = new Set<string>();
     const formats = new Set<string>();
     const composers = new Map<string, string>();
+    let minDiscNumber: number | undefined;
     let cover: string | undefined;
     let label: string | undefined;
     let catalogNumber: string | undefined;
@@ -905,6 +908,17 @@ export const rebuildClassicalIndexes = (): void => {
     let durationMs = 0;
 
     for (const item of bucket.items) {
+      const itemSource = item.row.cue_path ?? item.row.cue_audio_path ?? item.row.path;
+      const itemPhysical = sacdIsoPathFromVirtual(itemSource) ?? itemSource;
+      if (itemPhysical) physicalDirs.add(path.dirname(itemPhysical));
+      if (
+        typeof item.track.disc === "number" &&
+        Number.isInteger(item.track.disc) &&
+        item.track.disc > 0 &&
+        (minDiscNumber === undefined || item.track.disc < minDiscNumber)
+      ) {
+        minDiscNumber = item.track.disc;
+      }
       durationMs += item.track.duration;
       if (!cover && item.track.cover) cover = item.track.cover;
       if (!label && item.track.label) label = item.track.label;
@@ -920,10 +934,17 @@ export const rebuildClassicalIndexes = (): void => {
       }
     }
 
+    const sortedPhysicalDirs = [...physicalDirs].sort((a, b) =>
+      a.localeCompare(b, undefined, { numeric: true }),
+    );
+    const discDir = sortedPhysicalDirs[0] ?? albumDir;
+
     boxSetCandidates.push({
       albumId,
       title: bucket.albumName,
       albumDir,
+      discDir,
+      discNumber: minDiscNumber,
       cover,
       label,
       catalogNumber,
@@ -1089,9 +1110,9 @@ export const rebuildClassicalIndexes = (): void => {
     `);
     const insertBoxSetDisc = database.prepare(`
       INSERT INTO box_set_discs
-        (box_set_id, album_id, title, disc_order, disc_label, dir_name, cover, year,
-         track_count, duration_ms, composer_summary, work_count, formats_json)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        (box_set_id, album_id, title, disc_order, disc_label, dir_name, section_title, section_order,
+         cover, year, track_count, duration_ms, composer_summary, work_count, formats_json)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     for (const box of detectedBoxSets) {
       const s = box.summary;
@@ -1122,6 +1143,8 @@ export const rebuildClassicalIndexes = (): void => {
           disc.discOrder,
           disc.discLabel ?? null,
           disc.dirName ?? null,
+          disc.sectionTitle ?? null,
+          disc.sectionOrder ?? 0,
           disc.cover ?? null,
           disc.year ?? null,
           disc.trackCount,
@@ -2378,8 +2401,8 @@ export const getBoxSetDetail = (id: string): BoxSetDetail | null => {
 
   const discRows = database
     .prepare(
-      `SELECT album_id, title, disc_order, disc_label, dir_name, cover, year,
-              track_count, duration_ms, composer_summary, work_count, formats_json
+      `SELECT album_id, title, disc_order, disc_label, dir_name, section_title, section_order,
+              cover, year, track_count, duration_ms, composer_summary, work_count, formats_json
        FROM box_set_discs
        WHERE box_set_id = ?
        ORDER BY disc_order ASC, title COLLATE NOCASE ASC`,
@@ -2390,6 +2413,8 @@ export const getBoxSetDetail = (id: string): BoxSetDetail | null => {
     disc_order: number;
     disc_label: string | null;
     dir_name: string | null;
+    section_title: string | null;
+    section_order: number;
     cover: string | null;
     year: number | null;
     track_count: number;
@@ -2405,6 +2430,8 @@ export const getBoxSetDetail = (id: string): BoxSetDetail | null => {
     discOrder: row.disc_order,
     discLabel: row.disc_label ?? undefined,
     dirName: row.dir_name ?? undefined,
+    sectionTitle: row.section_title ?? undefined,
+    sectionOrder: row.section_order > 0 ? row.section_order : undefined,
     cover: row.cover ?? undefined,
     year: row.year ?? undefined,
     trackCount: row.track_count,
@@ -2472,6 +2499,7 @@ export const getBoxSetDetail = (id: string): BoxSetDetail | null => {
         albumTitle: row.album_name,
         discOrder: discInfo?.discOrder ?? row.disc,
         discLabel: discInfo?.discLabel,
+        sectionTitle: discInfo?.sectionTitle,
         trackCount: row.track_count,
         durationMs: row.duration_ms,
         trackIds,
@@ -2487,24 +2515,53 @@ export const getBoxSetDetail = (id: string): BoxSetDetail | null => {
     );
   }
 
-  // 盒装根目录资料（总册 PDF / 封面扫描）优先展示，随后合并各分碟资料并按路径去重
+  // 盒装根目录拥有资料（总册 PDF / art 等）时不再混入上百张已在封面墙展示的分碟 cover.jpg；仅补充各分碟 PDF 册页
+  const compareMaterialPaths = (a: AlbumMaterialItem, b: AlbumMaterialItem): number => {
+    const rel = (item: AlbumMaterialItem): string => {
+      if (boxSet.rootDir) {
+        const r = path.relative(boxSet.rootDir, item.path).replace(/\\/g, "/");
+        if (r && !r.startsWith("..") && !path.isAbsolute(r)) return r;
+      }
+      return item.name;
+    };
+    const relA = rel(a);
+    const relB = rel(b);
+    const depthA = relA.includes("/") ? 1 : 0;
+    const depthB = relB.includes("/") ? 1 : 0;
+    return depthA - depthB || relA.localeCompare(relB, undefined, { numeric: true });
+  };
+
+  const boxMaterials = getAlbumMaterials(id).sort(compareMaterialPaths);
   const materialsByPath = new Map<string, AlbumMaterialItem>();
-  for (const item of getAlbumMaterials(id)) {
+  for (const item of boxMaterials) {
     materialsByPath.set(item.path, item);
   }
   for (const albumId of albumIds) {
+    const discInfo = discByAlbumId.get(albumId);
+    const discPrefix = discInfo?.discLabel || (discInfo ? `CD ${discInfo.discOrder}` : "");
     for (const item of getAlbumMaterials(albumId)) {
+      if (boxMaterials.length > 0 && item.kind !== "booklet_pdf") continue;
       if (!materialsByPath.has(item.path)) {
-        materialsByPath.set(item.path, item);
+        materialsByPath.set(
+          item.path,
+          boxMaterials.length > 0 && discPrefix && !item.name.startsWith(discPrefix)
+            ? { ...item, name: `${discPrefix} · ${item.name}` }
+            : item,
+        );
       }
     }
   }
+
+  const finalMaterials =
+    boxMaterials.length > 0
+      ? [...materialsByPath.values()]
+      : [...materialsByPath.values()].sort(compareMaterialPaths);
 
   return setCachedProjection(`boxSetDetail:${id}`, {
     boxSet,
     discs,
     works,
-    materials: [...materialsByPath.values()],
+    materials: finalMaterials,
   });
 };
 

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { createReusableTemplate } from "@vueuse/core";
 import type { AlbumMaterialItem, AlbumMaterialKind } from "@shared/types/library";
 import { folderBrowserClient } from "@/core/folderBrowserClient";
 import { toast } from "@/composables/useToast";
@@ -23,11 +24,13 @@ const props = withDefaults(
     initialMaterialId?: string | null;
     title?: string;
     cover?: boolean;
+    rootDir?: string;
   }>(),
   {
     initialMaterialId: null,
     title: undefined,
     cover: false,
+    rootDir: undefined,
   },
 );
 
@@ -36,6 +39,39 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
+const [DefineSidebarItem, SidebarItem] = createReusableTemplate<{ item: AlbumMaterialItem }>({
+  inheritAttrs: false,
+});
+
+const normalizeSlashPath = (p: string): string =>
+  p.trim().replace(/\\/g, "/").replace(/\/+$/, "");
+
+const parentSlashDir = (p: string): string => {
+  const norm = normalizeSlashPath(p);
+  const idx = norm.lastIndexOf("/");
+  return idx >= 0 ? norm.slice(0, idx) : "";
+};
+
+const commonDirPrefix = (dirs: string[]): string => {
+  if (dirs.length === 0) return "";
+  const splitList = dirs.map((d) => d.split("/").filter(Boolean));
+  let prefix = splitList[0]!;
+  for (let i = 1; i < splitList.length; i++) {
+    const cur = splitList[i]!;
+    let matchLen = 0;
+    while (matchLen < prefix.length && matchLen < cur.length && prefix[matchLen] === cur[matchLen]) {
+      matchLen++;
+    }
+    prefix = prefix.slice(0, matchLen);
+  }
+  return prefix.length > 0 ? `/${prefix.join("/")}` : "";
+};
+
+interface MaterialSubgroup {
+  key: string;
+  label: string;
+  items: AlbumMaterialItem[];
+}
 
 const primaryMaterials = computed(() =>
   props.materials.filter((item) => item.tier === "primary"),
@@ -43,12 +79,60 @@ const primaryMaterials = computed(() =>
 const secondaryMaterials = computed(() =>
   props.materials.filter((item) => item.tier === "secondary"),
 );
+
+const effectiveRootDir = computed(() => {
+  if (props.rootDir?.trim()) return normalizeSlashPath(props.rootDir);
+  const dirs = primaryMaterials.value.map((item) => parentSlashDir(item.path)).filter(Boolean);
+  return commonDirPrefix(dirs);
+});
+
+const primaryGroups = computed<MaterialSubgroup[]>(() => {
+  const root = effectiveRootDir.value;
+  const map = new Map<string, AlbumMaterialItem[]>();
+  for (const item of primaryMaterials.value) {
+    const dir = parentSlashDir(item.path);
+    let key = "";
+    if (root && dir.startsWith(`${root}/`)) {
+      key = dir.slice(root.length + 1);
+    }
+    const list = map.get(key) ?? [];
+    list.push(item);
+    map.set(key, list);
+  }
+  return [...map.entries()]
+    .sort(([a], [b]) => {
+      if (a === b) return 0;
+      if (a === "") return -1;
+      if (b === "") return 1;
+      return a.localeCompare(b, undefined, { numeric: true });
+    })
+    .map(([key, items]) => ({
+      key,
+      label: key ? key.split("/").join(" / ") : t("classical.materials.rootGroup"),
+      items: [...items].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })),
+    }));
+});
+
+const hasPrimaryGroups = computed(() => primaryGroups.value.length >= 2);
+
+const orderedPrimaryMaterials = computed(() =>
+  primaryGroups.value.flatMap((group) => group.items),
+);
+
 const scanImages = computed(() =>
-  props.materials.filter((item) => item.kind === "scan_image"),
+  orderedPrimaryMaterials.value.filter((item) => item.kind === "scan_image"),
 );
 
 const activeId = ref<string | null>(null);
 const secondaryExpanded = ref(false);
+const collapsedPrimaryGroups = ref<Set<string>>(new Set());
+
+const togglePrimaryGroup = (key: string): void => {
+  const next = new Set(collapsedPrimaryGroups.value);
+  if (next.has(key)) next.delete(key);
+  else next.add(key);
+  collapsedPrimaryGroups.value = next;
+};
 const viewerStageRef = ref<HTMLElement | null>(null);
 const textViewerRef = ref<HTMLElement | null>(null);
 const { isFullscreen, toggle: toggleFullscreen } = useFullscreen(viewerStageRef);
@@ -112,7 +196,9 @@ const activeMaterial = computed<AlbumMaterialItem | null>(() => {
     );
     if (matched) return matched;
   }
-  return primaryMaterials.value[0] ?? secondaryMaterials.value[0] ?? props.materials[0] ?? null;
+  return (
+    orderedPrimaryMaterials.value[0] ?? secondaryMaterials.value[0] ?? props.materials[0] ?? null
+  );
 });
 
 const activeScanIndex = computed(() => {
@@ -200,9 +286,12 @@ const syncInitialSelection = (): void => {
   const matched = requested
     ? props.materials.find((item) => item.id === requested || item.path === requested)
     : undefined;
-  const chosen = matched ?? primaryMaterials.value[0] ?? secondaryMaterials.value[0] ?? null;
+  const chosen =
+    matched ?? orderedPrimaryMaterials.value[0] ?? secondaryMaterials.value[0] ?? null;
   activeId.value = chosen?.id ?? null;
-  secondaryExpanded.value = chosen?.tier === "secondary" || primaryMaterials.value.length === 0;
+  secondaryExpanded.value =
+    chosen?.tier === "secondary" || orderedPrimaryMaterials.value.length === 0;
+  collapsedPrimaryGroups.value = new Set();
   pdfZoom.value = 100;
   imageZoomed.value = false;
 };
@@ -290,48 +379,76 @@ const showSidebar = computed(() => props.materials.length > 1);
       class="flex h-full min-h-0 flex-col md:flex-row bg-surface-alt"
       :class="cover ? 'bg-transparent' : ''"
     >
+      <DefineSidebarItem v-slot="{ item }">
+        <button
+          :key="item.id"
+          type="button"
+          data-testid="material-sidebar-item"
+          class="flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors"
+          :class="
+            activeMaterial.id === item.id
+              ? 'bg-primary/14 text-primary font-medium'
+              : 'text-on-surface hover:bg-on-surface/6'
+          "
+          :title="item.name"
+          @click="selectMaterial(item)"
+        >
+          <img
+            v-if="hasThumbnail(item)"
+            :src="folderBrowserClient.thumbnailUrl(item.path)"
+            :alt="item.name"
+            class="size-9 shrink-0 rounded object-cover bg-on-surface/6"
+            loading="lazy"
+          />
+          <div
+            v-else
+            class="flex size-9 shrink-0 items-center justify-center rounded bg-primary/10 text-primary"
+          >
+            <IconBookOpen v-if="item.kind === 'booklet_pdf'" class="size-4.5" />
+            <IconImage v-else class="size-4.5" />
+          </div>
+          <div class="min-w-0 flex-1">
+            <div class="truncate text-xs leading-snug">{{ item.name }}</div>
+            <div class="truncate text-[11px] text-on-surface-variant/55">
+              {{ kindLabel(item.kind) }} · {{ formatFileSize(item.size) }}
+            </div>
+          </div>
+        </button>
+      </DefineSidebarItem>
       <aside
         v-if="showSidebar"
         class="shrink-0 flex flex-col border-0 border-b md:border-b-0 md:border-r border-solid border-outline-variant/25 md:w-64 max-h-44 md:max-h-none overflow-y-auto p-3 gap-3"
       >
-        <section v-if="primaryMaterials.length > 0" class="flex flex-col gap-1">
+        <section v-if="orderedPrimaryMaterials.length > 0" class="flex flex-col gap-1.5">
           <div class="px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-on-surface-variant/65">
-            {{ t("classical.materials.primarySection") }} ({{ primaryMaterials.length }})
+            {{ t("classical.materials.primarySection") }} ({{ orderedPrimaryMaterials.length }})
           </div>
-          <button
-            v-for="item in primaryMaterials"
-            :key="item.id"
-            type="button"
-            class="flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors"
-            :class="
-              activeMaterial.id === item.id
-                ? 'bg-primary/14 text-primary font-medium'
-                : 'text-on-surface hover:bg-on-surface/6'
-            "
-            :title="item.name"
-            @click="selectMaterial(item)"
-          >
-            <img
-              v-if="hasThumbnail(item)"
-              :src="folderBrowserClient.thumbnailUrl(item.path)"
-              :alt="item.name"
-              class="size-9 shrink-0 rounded object-cover bg-on-surface/6"
-              loading="lazy"
+          <template v-if="hasPrimaryGroups">
+            <div v-for="group in primaryGroups" :key="group.key" class="flex flex-col gap-1">
+              <button
+                type="button"
+                data-testid="material-group-header"
+                class="flex items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-[11px] font-semibold text-on-surface-variant/75 transition-colors hover:bg-on-surface/5 hover:text-on-surface"
+                @click="togglePrimaryGroup(group.key)"
+              >
+                <span class="truncate">{{ group.label }} ({{ group.items.length }})</span>
+                <IconChevronDown
+                  class="size-3.5 shrink-0 transition-transform duration-200"
+                  :class="collapsedPrimaryGroups.has(group.key) ? '-rotate-90' : ''"
+                />
+              </button>
+              <template v-if="!collapsedPrimaryGroups.has(group.key)">
+                <SidebarItem v-for="item in group.items" :key="item.id" :item="item" />
+              </template>
+            </div>
+          </template>
+          <template v-else>
+            <SidebarItem
+              v-for="item in orderedPrimaryMaterials"
+              :key="item.id"
+              :item="item"
             />
-            <div
-              v-else
-              class="flex size-9 shrink-0 items-center justify-center rounded bg-primary/10 text-primary"
-            >
-              <IconBookOpen v-if="item.kind === 'booklet_pdf'" class="size-4.5" />
-              <IconImage v-else class="size-4.5" />
-            </div>
-            <div class="min-w-0 flex-1">
-              <div class="truncate text-xs leading-snug">{{ item.name }}</div>
-              <div class="truncate text-[11px] text-on-surface-variant/55">
-                {{ kindLabel(item.kind) }} · {{ formatFileSize(item.size) }}
-              </div>
-            </div>
-          </button>
+          </template>
         </section>
 
         <section v-if="secondaryMaterials.length > 0" class="flex flex-col gap-1">

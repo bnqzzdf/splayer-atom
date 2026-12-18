@@ -69,7 +69,13 @@ import type {
 } from "@shared/types/playlist";
 import type { TagEditRequest } from "@shared/types/tagEditor";
 import { getPlayer } from "@main/services/engine";
-import { cancelScan, getScanProgress, isScanning, startScan } from "@main/services/scanner";
+import {
+  cancelScan,
+  getScanProgress,
+  isScanning,
+  startScan,
+  syncBoxSetRootMaterials,
+} from "@main/services/scanner";
 import { resolveCoreDirectory } from "@main/services/coreFilesystem";
 import {
   hasNestedScanRoots,
@@ -290,6 +296,16 @@ export const buildAtomCompatRoutes = (): Hono => {
           : undefined,
         title: typeof body.title === "string" ? body.title : undefined,
       });
+      if (body.action === "include") {
+        const scanDirs = store.get("library.scanDirs");
+        if (Array.isArray(scanDirs) && scanDirs.length > 0) {
+          const updatedMaterials = await syncBoxSetRootMaterials(scanDirs);
+          if (updatedMaterials) {
+            publishLibraryRevision();
+            return c.json({ success: true, data: getBoxSets() });
+          }
+        }
+      }
       return c.json({ success: true, data });
     } catch (error) {
       return c.json({ success: false, error: errorMessage(error) }, 400);

@@ -1,6 +1,6 @@
 import type Database from "better-sqlite3";
 
-export const DATABASE_SCHEMA_VERSION = 16;
+export const DATABASE_SCHEMA_VERSION = 17;
 
 export interface MigrationResult {
   previousVersion: number;
@@ -374,6 +374,8 @@ export const migrate = (d: Database.Database): MigrationResult => {
           disc_order INTEGER NOT NULL,
           disc_label TEXT,
           dir_name TEXT,
+          section_title TEXT,
+          section_order INTEGER NOT NULL DEFAULT 0,
           cover TEXT,
           year INTEGER,
           track_count INTEGER NOT NULL DEFAULT 0,
@@ -407,6 +409,15 @@ export const migrate = (d: Database.Database): MigrationResult => {
 
     if (!hasColumn(d, "lyric_match_cache", "extra")) {
       d.exec("ALTER TABLE lyric_match_cache ADD COLUMN extra TEXT");
+    }
+
+    if (hasTable(d, "box_set_discs")) {
+      if (!hasColumn(d, "box_set_discs", "section_title")) {
+        d.exec("ALTER TABLE box_set_discs ADD COLUMN section_title TEXT");
+      }
+      if (!hasColumn(d, "box_set_discs", "section_order")) {
+        d.exec("ALTER TABLE box_set_discs ADD COLUMN section_order INTEGER NOT NULL DEFAULT 0");
+      }
     }
 
     if (v < DATABASE_SCHEMA_VERSION) v = DATABASE_SCHEMA_VERSION;
